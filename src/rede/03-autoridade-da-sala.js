@@ -48,7 +48,10 @@ function netStatusText(){
   return 'Sem autoridade acessível — rolagem oficial indisponível (simulação continua possível)';
 }
 function presenceList(){
-  var list=[{playerId:ME.playerId,name:ME.name,role:isHost()?'mestre':'jogador',me:true}];
+  /* com servidor, o papel é o confirmado na sessão (Frente 12);
+     isHost() local só vale no modo aparelho-do-mestre */
+  var myRole=(typeof CLOUD!=='undefined'&&CLOUD.on&&CLOUD.role)?CLOUD.role:(isHost()?'mestre':'jogador');
+  var list=[{playerId:ME.playerId,name:ME.name,role:myRole,me:true}];
   Object.keys(NET.conns).forEach(function(k){var c=NET.conns[k];if(c.identity)list.push({playerId:c.identity.playerId,name:c.identity.name,role:'jogador'})});
   NET.presence.forEach(function(p){if(!list.some(function(x){return x.playerId===p.playerId}))list.push(p)});
   return list;

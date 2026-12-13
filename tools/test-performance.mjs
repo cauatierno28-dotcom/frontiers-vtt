@@ -25,7 +25,7 @@ const check = (name, ok, extra = '') => {
 /* 1. Abertura: cascata idêntica, ordem de scripts idêntica */
 const index = await readFile(path.join(root, 'dist/index.html'), 'utf8');
 const cssLinks = [...index.matchAll(/rel="stylesheet" href="([^"]+)"/g)].map((m) => m[1]);
-check('abertura liga um CSS só', cssLinks.length === 1 && cssLinks[0] === 'css/frontiers.css', cssLinks.join(','));
+check('abertura liga um CSS só', cssLinks.length === 1 && cssLinks[0] === '/css/frontiers.css', cssLinks.join(','));
 const parts = [];
 for (const name of CSS_PARTS) parts.push(await readFile(path.join(root, 'src/styles', name), 'utf8'));
 const bundleCss = await readFile(path.join(root, 'dist/css/frontiers.css'), 'utf8');
@@ -36,11 +36,11 @@ check('última camada de CSS continua por último na cascata',
 const scripts = [...index.matchAll(/<script([^>]*) src="([^"]+)"/g)];
 check('scripts defer na ordem modal → plus',
   scripts.length === 2 && scripts.every((m) => /\bdefer\b/.test(m[1])) &&
-  scripts[0][2] === 'js/modal-e-rascunhos.js' && scripts[1][2] === 'js/frontiers-plus.js');
+  scripts[0][2] === '/js/modal-e-rascunhos.js' && scripts[1][2] === '/js/frontiers-plus.js');
 check('nenhum recurso externo na abertura', !/(?:src|href)="https?:/.test(index));
 const sw = await readFile(path.join(root, 'dist/sw.js'), 'utf8');
-check('service worker v11 com a casca completa da abertura',
-  sw.includes('frontiers-v11') && sw.includes('css/frontiers.css') &&
+check('service worker v12 com a casca completa da abertura',
+  sw.includes('frontiers-v12') && sw.includes('css/frontiers.css') &&
   sw.includes('js/modal-e-rascunhos.js') && sw.includes('js/frontiers-plus.js') &&
   sw.includes('/api/'));
 

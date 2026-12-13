@@ -1,4 +1,50 @@
 /* ---------- painéis do núcleo: Combate, Fichas, Cenas, Chat, Mais ---------- */
+/* Frente 12 — iniciativa só pelo registro oficial de rolagem
+   (rollFromApp, a mesma porta da bandeja/preparação). Nada de
+   sorteio local: cada entrada carrega o id do registro oficial,
+   o mesmo que aparece no histórico/fila da bandeja. */
+/*PURE-BEGIN*/
+function fxInitiativeEntries(tokens,faces,rollId,makeId){
+  return (tokens||[]).map(function(t,i){
+    return{id:makeId?makeId():('ini-'+t.id),tokenId:t.id,name:t.name,
+      value:Number(faces&&faces[i])||1,rollId:rollId||''};
+  });
+}
+function fxInitiativeChunks(tokens,size){
+  var out=[],list=tokens||[],n=Math.max(1,size||32);
+  for(var i=0;i<list.length;i+=n)out.push(list.slice(i,i+n));
+  return out;
+}
+function fxSortInitiative(ini){
+  var current=ini.entries[ini.turn];
+  ini.entries.sort(function(a,b){return b.value-a.value});
+  if(current){
+    var i=ini.entries.indexOf(current);
+    if(i>=0)ini.turn=i;
+  }
+  return ini;
+}
+/*PURE-END*/
+var CORE_INI_ROLLING=false;
+function coreRollInitiative(tokens,sceneName){
+  if(typeof rollFromApp!=='function'){
+    return Promise.reject(new Error('Registro oficial de dados indisponível agora.'));
+  }
+  var chunks=fxInitiativeChunks(tokens,32);
+  var entries=[];
+  var chain=Promise.resolve();
+  chunks.forEach(function(chunk){
+    chain=chain.then(function(){
+      return rollFromApp(chunk.length+'d20',
+        {reason:'Iniciativa'+(sceneName?' · '+sceneName:''),origin:'iniciativa'})
+        .then(function(res){
+          entries=entries.concat(fxInitiativeEntries(chunk,res.faces,res.id,
+            function(){return coreUid('ini')}));
+        });
+    });
+  });
+  return chain.then(function(){return entries});
+}
 function corePanelHtml(panel){
   if(panel==='Combate')return corePanelCombate();
   if(panel==='Fichas')return corePanelFichas();
@@ -10,32 +56,45 @@ function corePanelCombate(){
   var st=CORE.campaign.state,sc=coreSceneNow(),gm=coreIsGm();
   var ini=st.initiative;
   var entries=ini.entries.slice().sort(function(a,b){return b.value-a.value});
-  return '<h2>Combate</h2><p class="fx-muted">Rodada '+ini.round+' · '+(ini.active?'combate ativo':'fora de combate')+'</p>'+
+  return '<h2>Combate</h2><p class="fx-muted">Rodada '+ini.round+' · '+(ini.active?'combate ativo':'fora de combate')+
+    (ini.rollId?' · registro oficial '+esc(ini.rollId):'')+'</p>'+
     (entries.length?entries.map(function(en,i){
       var t=sc?sc.tokens.filter(function(x){return x.id===en.tokenId})[0]:null;
       return '<div class="core-table-row'+(ini.active&&ini.turn===i?' core-turn':'')+'"><span>'+
         (ini.active&&ini.turn===i?'▶ ':'')+'<strong>'+esc(en.name)+'</strong> · iniciativa '+en.value+
+        (en.rollId?' <span class="fx-muted">('+esc(en.rollId)+')</span>':'')+
         (t&&t.maxHp>0?' · '+t.hp+'/'+t.maxHp+' PV':'')+'</span>'+
         (gm?'<span class="core-row"><button class="fx-btn small" data-core-ini="dmg" data-id="'+esc(en.tokenId)+'">Dano</button>'+
         '<button class="fx-btn small" data-core-ini="remove" data-id="'+esc(en.id)+'">Sair</button></span>':'')+'</div>';
     }).join(''):'<p class="fx-muted">Ninguém na iniciativa ainda.</p>')+
-    (gm?'<div class="core-row"><button class="fx-btn primary" data-core-ini="roll-all">Rolar iniciativa de todos</button>'+
+    (gm?'<div class="core-row"><button class="fx-btn primary" data-core-ini="roll-all"'+(CORE_INI_ROLLING?' disabled':'')+'>'+(CORE_INI_ROLLING?'Rolando no registro oficial…':'Rolar iniciativa de todos (oficial)')+'</button>'+
       '<button class="fx-btn" data-core-ini="next">Próximo turno</button>'+
       '<button class="fx-btn" data-core-ini="end">Encerrar combate</button></div>'+
       '<label class="fx-field">Adicionar peça<select id="core-ini-token">'+
       (sc?sc.tokens.map(function(t){return '<option value="'+esc(t.id)+'">'+esc(t.name)+'</option>'}).join(''):'')+
-      '</select></label><button class="fx-btn small" data-core-ini="add">Adicionar à iniciativa</button>':
+      '</select></label><button class="fx-btn small" data-core-ini="add"'+(CORE_INI_ROLLING?' disabled':'')+'>Adicionar à iniciativa (rola 1d20 oficial)</button>':
       '<p class="fx-muted">O mestre conduz a iniciativa; sua vez aparece destacada.</p>');
 }
 function corePanelFichas(){
   var sc=coreSceneNow(),gm=coreIsGm();
   var tokens=sc?sc.tokens.filter(function(t){return gm||!t.hidden}):[];
-  return '<h2>Fichas</h2>'+(tokens.length?tokens.map(function(t){
+  var selected=tokens.filter(function(t){return t.id===CORE.selectedTokenId})[0]||null;
+  var head='<h2>Fichas</h2>'+
+    '<p class="fx-muted">Aqui fica a <strong>ficha da peça</strong> (compartilhada com a mesa: nome, PV, classe e atributos). '+
+    'A sua <strong>ficha pessoal</strong> livre, com barrinhas, símbolos e o +, fica em Minha mesa e é só sua até você compartilhar um bloco — uma não apaga a outra.</p>'+
+    (selected?'<div class="fx-card"><strong>Peça selecionada: '+esc(selected.name)+'</strong>'+
+      '<p class="fx-muted">Compartilhado com a mesa: posição, PV'+(selected.maxHp>0?' ('+selected.hp+'/'+selected.maxHp+')':'')+
+      ', condições e a ficha da peça abaixo. Privado: sua ficha pessoal de Minha mesa'+
+      (selected.notes&&(gm||selected.ownerId===ME.playerId)?' e as notas desta peça':'')+'.</p>'+
+      '<button class="fx-btn small" data-core-sheet="minha-mesa">Abrir minha ficha pessoal</button></div>'
+      :'<p class="fx-muted">Toque numa peça do tabuleiro para ligar a ficha pessoal a ela aqui.</p>');
+  return head+(tokens.length?tokens.map(function(t){
     var sh=t.sheet||coreSheet({});
     var mine=t.ownerId===ME.playerId,editable=gm||mine;
     return '<article class="fx-card"><h3>'+esc(t.name)+'</h3>'+
       '<p class="fx-muted">'+esc(sh.className||t.kind||'')+' · nível '+(sh.level||1)+
-      (t.maxHp>0?' · '+t.hp+'/'+t.maxHp+' PV':'')+(mine?' · sua peça':'')+'</p>'+
+      (t.maxHp>0?' · '+t.hp+'/'+t.maxHp+' PV':'')+(mine?' · sua peça':'')+
+      ' · ficha da peça compartilhada'+(t.id===CORE.selectedTokenId?' · selecionada no tabuleiro':'')+'</p>'+
       '<div class="core-attrs">'+['for','des','con','int','sab','car'].map(function(k){
         return '<span>'+k.toUpperCase()+' <strong>'+(sh.attrs[k]||10)+'</strong></span>';
       }).join('')+'</div>'+
@@ -49,13 +108,24 @@ function corePanelFichas(){
 function corePanelCenas(){
   var st=CORE.campaign.state,gm=coreIsGm();
   var scenes=gm?st.scenes:st.scenes.filter(function(s){return s.id===st.frontiers.liveSceneId});
-  return '<h2>Cenas</h2>'+scenes.map(function(sc){
+  var liveScene=st.scenes.filter(function(s){return s.id===st.frontiers.liveSceneId})[0];
+  var editingScene=st.scenes.filter(function(s){return s.id===st.activeSceneId})[0];
+  var head='<h2>Cenas</h2>'+(gm?
+    '<p class="fx-muted"><strong>Rascunho (editando):</strong> '+esc(editingScene?editingScene.name:'—')+
+    ' · <strong>Ao vivo / prévia do jogador:</strong> '+esc(liveScene?liveScene.name:'—')+
+    (editingScene&&liveScene&&editingScene.id!==liveScene.id
+      ?'. Os jogadores veem só a cena ao vivo; o rascunho não vaza até você mostrar.'
+      :'. Você está editando a própria cena ao vivo: mudanças valem para a mesa.')+'</p>'
+    :'<p class="fx-muted">Você vê a cena ao vivo: '+esc(liveScene?liveScene.name:'—')+'.</p>');
+  return head+scenes.map(function(sc){
     var live=st.frontiers.liveSceneId===sc.id,active=st.activeSceneId===sc.id;
+    var hiddenCount=sc.tokens.filter(function(t){return t.hidden}).length;
     return '<div class="core-table-row"><span><strong>'+esc(sc.name)+'</strong>'+
-      (live?' · ao vivo':'')+(active&&gm?' · editando':'')+(sc.secret?' · secreta':'')+
-      '<span class="fx-muted"> · '+sc.cols+'×'+sc.rows+' · '+sc.tokens.length+' peças</span></span>'+
-      (gm?'<span class="core-row"><button class="fx-btn small" data-core-scene="edit" data-id="'+esc(sc.id)+'">Editar</button>'+
-      '<button class="fx-btn small primary" data-core-scene="live" data-id="'+esc(sc.id)+'">Mostrar à mesa</button>'+
+      (live?' · ao vivo (prévia do jogador)':' · rascunho')+(active&&gm?' · editando':'')+(sc.secret?' · secreta':'')+
+      '<span class="fx-muted"> · '+sc.cols+'×'+sc.rows+' · '+sc.tokens.length+' peças'+
+      (gm&&hiddenCount?' · '+hiddenCount+' oculta(s) não aparecem para jogadores':'')+'</span></span>'+
+      (gm?'<span class="core-row"><button class="fx-btn small" data-core-scene="edit" data-id="'+esc(sc.id)+'">Editar rascunho</button>'+
+      (live?'':'<button class="fx-btn small primary" data-core-scene="live" data-id="'+esc(sc.id)+'">Mostrar “'+esc(sc.name)+'” à mesa'+(hiddenCount?' ('+hiddenCount+' oculta(s) ficam escondidas)':'')+'</button>')+
       '<button class="fx-btn small" data-core-scene="secret" data-id="'+esc(sc.id)+'">'+(sc.secret?'Revelar':'Ocultar')+'</button>'+
       '<button class="fx-btn small danger" data-core-scene="delete" data-id="'+esc(sc.id)+'">Apagar</button></span>':'')+
       '</div>';
@@ -120,22 +190,46 @@ document.addEventListener('click',function(e){
   if(iniBtn&&gm){
     var act=iniBtn.dataset.coreIni,ini=st.initiative;
     if(act==='roll-all'&&sc){
-      ini.entries=sc.tokens.filter(function(t){return t.kind!=='objeto'}).map(function(t){
-        return{id:coreUid('ini'),tokenId:t.id,name:t.name,value:1+Math.floor(Math.random()*20)};
+      if(CORE_INI_ROLLING)return;
+      var combatants=sc.tokens.filter(function(t){return t.kind!=='objeto'});
+      if(!combatants.length){toast('Nenhuma peça de combate nesta cena.');return}
+      CORE_INI_ROLLING=true;coreRender();
+      coreRollInitiative(combatants,sc.name).then(function(entries){
+        CORE_INI_ROLLING=false;
+        ini.entries=entries;ini.turn=0;ini.round=1;ini.active=true;
+        ini.rollId=entries.length?entries[0].rollId:'';
+        fxSortInitiative(ini);ini.turn=0;
+        coreChanged();coreRender();
+        toast('Iniciativa oficial registrada ('+ini.rollId+') — mesmo registro do histórico da bandeja.');
+      }).catch(function(e){
+        CORE_INI_ROLLING=false;coreRender();
+        toast('Iniciativa não rolou: '+((e&&e.message)||'registro oficial indisponível')+' A fila anterior ficou como estava.');
       });
-      ini.entries.sort(function(a,b){return b.value-a.value});
-      ini.active=true;ini.turn=0;ini.round=1;
-      toast('Iniciativa rolada para a cena. Para rolagem oficial registrada, use a bandeja de dados.');
+      return;
     }else if(act==='next'){
       ini.turn++;if(ini.turn>=ini.entries.length){ini.turn=0;ini.round++}
     }else if(act==='end'){ini.active=false;ini.entries=[];ini.turn=0;ini.round=1}
     else if(act==='add'&&sc){
+      if(CORE_INI_ROLLING)return;
       var sel=document.getElementById('core-ini-token');
       var t=sc.tokens.filter(function(x){return x.id===(sel&&sel.value)})[0];
-      if(t&&!ini.entries.some(function(en){return en.tokenId===t.id})){
-        ini.entries.push({id:coreUid('ini'),tokenId:t.id,name:t.name,value:10});
-        ini.active=true;
+      if(!t)return;
+      if(ini.entries.some(function(en){return en.tokenId===t.id})){
+        toast(t.name+' já está na iniciativa.');return;
       }
+      CORE_INI_ROLLING=true;coreRender();
+      coreRollInitiative([t],sc.name).then(function(entries){
+        CORE_INI_ROLLING=false;
+        ini.entries=ini.entries.concat(entries);
+        ini.active=true;
+        fxSortInitiative(ini);
+        coreChanged();coreRender();
+        toast(t.name+' entrou com iniciativa '+entries[0].value+' (registro '+entries[0].rollId+').');
+      }).catch(function(e){
+        CORE_INI_ROLLING=false;coreRender();
+        toast('Iniciativa não rolou: '+((e&&e.message)||'registro oficial indisponível'));
+      });
+      return;
     }else if(act==='remove'){
       ini.entries=ini.entries.filter(function(en){return en.id!==iniBtn.dataset.id});
     }else if(act==='dmg'&&sc){
@@ -145,6 +239,10 @@ document.addEventListener('click',function(e){
     coreChanged();coreRender();return;
   }
   var sheetBtn=e.target.closest&&e.target.closest('[data-core-sheet]');
+  if(sheetBtn&&sheetBtn.dataset.coreSheet==='minha-mesa'){
+    if(typeof openSheet==='function')openSheet('minha-mesa');
+    return;
+  }
   if(sheetBtn&&sc){
     var tok=sc.tokens.filter(function(x){return x.id===sheetBtn.dataset.id})[0];
     if(!tok)return;
@@ -172,7 +270,12 @@ document.addEventListener('click',function(e){
         mapUrl:'assets/art/map-masmorra.webp',cols:16,rows:10});
       st.scenes.push(ns);st.activeSceneId=ns.id;
     }else if(a==='edit'&&target)st.activeSceneId=id;
-    else if(a==='live'&&target){st.activeSceneId=id;st.frontiers.liveSceneId=id;toast('Cena ao vivo: '+target.name)}
+    else if(a==='live'&&target){
+      st.activeSceneId=id;st.frontiers.liveSceneId=id;
+      if(typeof fxReconcilePlaced==='function')fxReconcilePlaced();
+      var hiddenNow=target.tokens.filter(function(t){return t.hidden}).length;
+      toast('Cena ao vivo: “'+target.name+'” para toda a mesa'+(hiddenNow?' — '+hiddenNow+' peça(s) oculta(s) continuam escondidas.':'.'));
+    }
     else if(a==='secret'&&target)target.secret=!target.secret;
     else if(a==='delete'&&target&&st.scenes.length>1){
       st.scenes=st.scenes.filter(function(s){return s.id!==id});

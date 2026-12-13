@@ -204,8 +204,10 @@ function drawMapCanvas(){
         ctx.restore();
       });
     }
-    /* tokens (fotos importadas) */
+    /* tokens (fotos importadas) — espelho oculto nunca desenha
+       para jogador (sigilo), mesmo se sobrar de uma versão antiga */
     S.board.placed.forEach(function(pl){
+      if(pl.hidden&&!isHost())return;
       var tk=S.tokens.filter(function(t){return t.id===pl.tokenId})[0]||pl.snapshot||{};
       var px=geom.ox+(pl.x+0.5)*geom.cell,py=geom.oy+(pl.y+0.5)*geom.cell;
       var rad=geom.cell*0.44*(tk.sizeHouses||1);
@@ -354,6 +356,18 @@ function bindMapCanvas(){
       save();drawMapCanvas();
       if(isHost())broadcastBoard();
       else if(NET.hostConn)sendTo(NET.hostConn,{kind:'fx-move',placedId:d.pl.id,x:d.pl.x,y:d.pl.y,opId:uid('movimento')});
+      /* Frente 12: mover na gaveta move a MESMA peça da cena */
+      if(d.pl.coreMirror&&typeof fxCoreReady==='function'&&fxCoreReady()){
+        var liveScene=fxLiveScene(CORE.campaign.state);
+        var piece=liveScene&&(liveScene.tokens||[]).filter(function(t){return t.id===d.pl.tokenId})[0];
+        if(piece){
+          piece.x=Math.max(0,Math.min(liveScene.cols-(piece.size||1),d.pl.x));
+          piece.y=Math.max(0,Math.min(liveScene.rows-(piece.size||1),d.pl.y));
+          d.pl.x=piece.x;d.pl.y=piece.y;
+          if(coreIsGm()){coreChanged();coreRender()}
+          else coreSendAction({type:'move',tokenId:piece.id,x:piece.x,y:piece.y});
+        }
+      }
       autoLog('Token movido no mapa');
     }
     if(d.kind==='align'){save();broadcastMap();toast('Grid alinhado sobre a foto — já vale para todo mundo.')}
@@ -369,7 +383,19 @@ function tabMapa(){
       'Quando o mestre mostrar, a nova cena aparece de uma vez.</p></div>';
   }
   var m=ensureMap(),g=activeGrid(),host=isHost();
+  /* Frente 12: a gaveta edita mapa/grid, mas cena e peças são as
+     mesmas do tabuleiro principal — destino sempre nomeado. */
+  var dest=(typeof fxCoreReady==='function'&&fxCoreReady())
+    ?fxPlaceDestination(CORE.campaign.state,coreIsGm()):null;
+  if(dest&&typeof fxReconcilePlaced==='function')fxReconcilePlaced();
   var html='<div class="fx-card"><h3>'+(m.image?esc(m.name||'Mapa do mestre'):'Mapa do mestre')+'</h3>';
+  if(dest){
+    var hiddenCount=dest.scene.tokens.filter(function(t){return t.hidden}).length;
+    html+='<p class="fx-muted">Você está editando o mapa e o grid da <strong>'+esc(dest.label)+'</strong> · grade da cena '+
+      dest.scene.cols+'×'+dest.scene.rows+' · '+dest.scene.tokens.length+' peça(s)'+
+      (host&&hiddenCount?' · '+hiddenCount+' oculta(s) dos jogadores':'')+
+      '. As peças abaixo são as mesmas do tabuleiro principal.</p>';
+  }
   if(host){
     html+='<label class="fx-dropzone" id="fx-map-dropzone">'+
       '<span class="fx-dropzone-plus" aria-hidden="true">+</span>'+
@@ -417,7 +443,15 @@ function tabMapa(){
         '<span class="fx-muted">e toque no mapa</span></div>';
     }
   }
-  if(S.board.placed.length){
+  if(dest){
+    var scenePieces=dest.scene.tokens.filter(function(t){return host||!t.hidden});
+    html+='<div class="fx-list" style="margin-top:10px">'+(scenePieces.length?scenePieces.map(function(t){
+      return '<div class="fx-item"><div class="fx-row" style="justify-content:space-between"><span><strong>'+esc(t.name)+'</strong> '+
+      '<span class="fx-muted">casa '+String.fromCharCode(65+Math.max(0,Math.round(t.x)))+(Math.round(t.y)+1)+
+      (t.maxHp>0?' · '+t.hp+'/'+t.maxHp+' PV':'')+(t.hidden?' · oculta dos jogadores':'')+
+      (dest.isLive?' · ao vivo':' · rascunho')+'</span></span></div></div>';
+    }).join(''):'<p class="fx-muted">Nenhuma peça nesta cena ainda. Importe a foto do personagem em <button class="fx-btn small" data-act="open-sheet" data-tab="tokens">Tokens</button> e toque em “'+esc(dest.buttonLabel)+'”.</p>')+'</div>';
+  }else if(S.board.placed.length){
     html+='<div class="fx-list" style="margin-top:10px">'+S.board.placed.map(function(pl){
       var tk=S.tokens.filter(function(t){return t.id===pl.tokenId})[0]||pl.snapshot||{};
       return '<div class="fx-item"><div class="fx-row" style="justify-content:space-between"><span><strong>'+esc(tk.name||'Peça')+'</strong> <span class="fx-muted">casa '+String.fromCharCode(65+Math.max(0,Math.round(pl.x)))+(Math.round(pl.y)+1)+'</span></span>'+

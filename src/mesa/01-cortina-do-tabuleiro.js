@@ -26,16 +26,90 @@ if(!S.boardCurtain||typeof S.boardCurtain!=='object')S.boardCurtain={hidden:fals
   if(!t.die)t.die=12;if(t.bonus===undefined)t.bonus=0;if(t.explode===undefined)t.explode=false;
   if(t.showMax===undefined)t.showMax=true;
 });
-var saveTimer=null,saveState='Salvo';
-function save(){saveState='Salvando…';clearTimeout(saveTimer);saveTimer=setTimeout(function(){
-  try{localStorage.setItem(LSKEY,JSON.stringify(S));saveState='Salvo às '+new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}
-  catch(e){saveState='Falha ao salvar (armazenamento cheio). Exporte uma cópia de recuperação.';
+var saveTimer=null,saveState='Salvo neste aparelho';
+function save(){saveState='Salvando neste aparelho…';clearTimeout(saveTimer);saveTimer=setTimeout(function(){
+  try{localStorage.setItem(LSKEY,JSON.stringify(S));saveState='Salvo neste aparelho às '+new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}
+  catch(e){saveState='Falha ao salvar neste aparelho (armazenamento cheio). Exporte uma cópia de recuperação.';
     if(!save._warned){save._warned=true;toast('Armazenamento cheio: não deu para salvar. Exporte uma cópia em Sessão.')}}
-  var el=$('#fx-save-state');if(el)el.textContent=saveState;
+  /* nuvem: quem confirma é a revisão do servidor (núcleo 24 acompanha);
+     aqui só avisamos que um envio começou — nunca "confirmado" por conta própria */
+  if(window.__frontiersSaveSync&&window.__frontiersSaveSync.begin)window.__frontiersSaveSync.begin();
+  var el=$('#fx-save-state');
+  if(el)el.textContent=(window.__frontiersSaveSync&&window.__frontiersSaveSync.label)
+    ?window.__frontiersSaveSync.label():saveState;
 },180)}
-function isHost(){
-  if(S.roleMode==='mestre')return true;if(S.roleMode==='jogador')return false;
-  return !!CAMP.hostCode&&(!CAMP.guestCode||CAMP.guestCode===CAMP.hostCode);
+/* ============================================================
+   PAPEL ÚNICO (Frente 12) — uma fonte só para a interface inteira:
+   o papel CONFIRMADO da sessão. Ordem de confiança:
+   1. nuvem conectada: CLOUD.role (o servidor disse quem você é);
+   2. mesa aberta no núcleo: convidado é jogador/espectador,
+      dono da campanha neste aparelho é mestre (modo local
+      aparelho-do-mestre continua valendo);
+   3. fora de mesa: o modo local salvo (roleMode/CAMP).
+   S.roleMode NUNCA manda sozinho dentro de uma sessão: o estado
+   compartilhado do mestre já sobrescreveu S no aparelho do
+   jogador (roleMode='mestre' viajando junto), e foi isso que fez
+   a gaveta dizer "Você é o mestre" para quem era jogador — e a
+   cortina nem aparecer para ele. */
+function sessionRole(){
+  if(typeof CLOUD!=='undefined'&&CLOUD&&CLOUD.on&&CLOUD.role){
+    if(CLOUD.role==='mestre'||CLOUD.role==='comestre')return 'mestre';
+    if(CLOUD.role==='espectador')return 'espectador';
+    return 'jogador';
+  }
+  if(typeof CORE!=='undefined'&&CORE&&CORE.campaign){
+    if(CORE.guest){
+      var pub=window.__frontiersPublicJoin;
+      if(pub&&pub.role==='espectador')return 'espectador';
+      if(CORE.spectator)return 'espectador';
+      return 'jogador';
+    }
+    if(typeof coreIsGm==='function')return coreIsGm()?'mestre':'jogador';
+    return 'mestre'; /* campanha própria aberta neste aparelho */
+  }
+  if(S.roleMode==='mestre')return 'mestre';
+  if(S.roleMode==='jogador')return 'jogador';
+  return (!!CAMP.hostCode&&(!CAMP.guestCode||CAMP.guestCode===CAMP.hostCode))?'mestre':'jogador';
+}
+function isHost(){return sessionRole()==='mestre'}
+function isSpectator(){return sessionRole()==='espectador'}
+window.__frontiersSessionRole=sessionRole;
+var _roleUiLast='';
+function applyRoleUi(){
+  var role=sessionRole();
+  document.body.classList.toggle('fx-role-mestre',role==='mestre');
+  document.body.classList.toggle('fx-role-jogador',role==='jogador');
+  document.body.classList.toggle('fx-role-espectador',role==='espectador');
+  document.body.dataset.fxRole=role;
+  /* conserta o roleMode local contaminado pelo estado compartilhado,
+     para ele não ressuscitar "mestre" no próximo carregamento */
+  var inSession=(typeof CLOUD!=='undefined'&&CLOUD&&CLOUD.on&&CLOUD.role)||
+    (typeof CORE!=='undefined'&&!!(CORE&&CORE.campaign));
+  if(inSession){
+    var expected=role==='mestre'?'mestre':'jogador';
+    if(S.roleMode!==expected){S.roleMode=expected;save()}
+  }
+  /* espectador/jogador: o topo do núcleo (módulo 26) só conhece
+     mestre/jogador; o rótulo certo entra aqui até ele usar sessionRole */
+  if(role==='espectador'){
+    var top=document.querySelector('.core-top .fx-muted');
+    if(top&&top.textContent.indexOf('· jogador ·')>=0)
+      top.textContent=top.textContent.replace('· jogador ·','· espectador (só leitura) ·');
+    var sub=document.querySelector('#fx-sheet .fx-sub');
+    if(sub&&sub.firstChild&&/Jogador/.test(sub.firstChild.textContent))
+      sub.firstChild.textContent=sub.firstChild.textContent.replace('Jogador','Espectador (só leitura)');
+  }
+  if(role!==_roleUiLast){
+    var first=_roleUiLast==='';
+    _roleUiLast=role;
+    if(!first){
+      /* papel mudou (ex.: nuvem confirmou): redesenha trilho e gaveta
+         para nenhum controle de mestre sobreviver na tela do jogador */
+      if(typeof renderDock==='function')renderDock();
+      if(typeof SHEET!=='undefined'&&SHEET.open&&typeof renderSheetBody==='function')renderSheetBody();
+    }
+  }
+  return role;
 }
 function roomCode(){return (S.code||(isHost()?CAMP.hostCode:CAMP.guestCode)||'').toUpperCase().replace(/[^A-Z0-9]/g,'')}
 /* ============================================================
@@ -55,7 +129,12 @@ function curtainActive(){return !!curtainState().hidden}
 function playerSeesCurtain(){
   var bridge=window.__frontiersBoardCurtain;
   if(bridge&&bridge.playerView)return !!bridge.hidden; /* "ver como jogador" / TV */
-  return curtainActive()&&!isHost();
+  if(isHost())return false;
+  if(curtainActive())return true;
+  /* quem acabou de entrar: cobre a cena provisória (grade vazia)
+     até a cena liberada chegar — nada de tabuleiro pela metade */
+  if(typeof CORE!=='undefined'&&CORE&&CORE.campaign&&CORE.guest&&CORE.waiting)return true;
+  return false;
 }
 function emptyGuestMap(){
   var g=defaultGrids()[0];
@@ -102,11 +181,18 @@ function setBoardCurtain(hidden){
 function receiveCurtain(hidden,at,revision){
   var c=curtainState();
   var wasHidden=!!c.hidden;
+  if(!hidden&&window.__frontiersPendingScene&&window.__frontiersPendingScene.apply){
+    /* cena que chegou durante a pausa só entra em cena agora,
+       já liberada — peça criada na pausa não aparece antes */
+    window.__frontiersPendingScene.apply();
+    c=curtainState();
+  }
   c.hidden=!!hidden;c.at=at||Date.now();c.revision=revision||c.revision||0;
   if(c.hidden){purgeGuestBoard();if(!wasHidden)toast('O mestre está preparando a próxima cena…')}
   save();renderCurtain();renderDock();refreshAll();
 }
 function renderCurtain(){
+  applyRoleUi();
   var el=$('#fx-curtain');
   if(!el){
     el=document.createElement('div');el.id='fx-curtain';
@@ -117,20 +203,127 @@ function renderCurtain(){
   var show=playerSeesCurtain()&&!landing;
   var bridge=window.__frontiersBoardCurtain;
   var preview=!!(bridge&&bridge.playerView&&isHost());
-  var sig=(show?'1':'0')+'|'+(preview?'1':'0');
+  var waiting=show&&!curtainActive();
+  var sig=(show?'1':'0')+'|'+(preview?'1':'0')+'|'+(waiting?'1':'0');
   if(el.dataset.sig!==sig){
     el.dataset.sig=sig;
     el.innerHTML='<div class="fx-curtain-card">'+
       '<svg class="fx-curtain-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+
       '<path d="M3 12s3.2-5.5 9-5.5S21 12 21 12s-3.2 5.5-9 5.5S3 12 3 12Z"/><circle cx="12" cy="12" r="3"/><path d="m4 4 16 16"/></svg>'+
-      '<h2>O mestre está preparando a próxima cena</h2>'+
-      '<p>Você não saiu da mesa: o tabuleiro volta já já. Enquanto isso, <b>Dados</b>, <b>Minha mesa</b> e <b>Caderno</b> continuam no trilho ao lado.</p>'+
-      (preview?'<span class="fx-pill warn">Prévia — é isto que os jogadores veem</span>':'')+
+      '<h2>'+(waiting?'Entrando na mesa…':'O mestre está preparando a próxima cena')+'</h2>'+
+      '<p>'+(waiting
+        ?'A cena liberada aparece aqui assim que a mesa responder. Se demorar, confira o código e se o mestre já abriu a mesa.'
+        :'Você não saiu da mesa: o tabuleiro volta já já. Enquanto isso, <b>Dados</b>, <b>Ficha</b> e <b>Chat</b> continuam na barra.')+'</p>'+
+      (preview?'<span class="fx-pill warn">Prévia — é isto que os jogadores veem</span>'
+        :'<div class="fx-curtain-actions"><button type="button" class="fx-btn small" data-fx-curtain-leave>Sair da mesa</button></div>')+
       '</div>';
   }
   el.classList.toggle('show',show);
+  el.setAttribute('aria-hidden',show?'false':'true');
   document.body.classList.toggle('fx-curtain-on',show);
+  /* cena principal fora de alcance enquanto a cortina está de pé:
+     invisível (CSS) e inerte (teclado/toque), mesmo se alguma
+     camada falhar. Dados/Ficha/Chat moram fora da cena e seguem. */
+  var stage=document.querySelector('.core-stage');
+  if(stage){
+    if(show){stage.setAttribute('inert','');stage.setAttribute('aria-hidden','true');
+      if(stage.contains(document.activeElement))document.activeElement.blur();}
+    else{stage.removeAttribute('inert');stage.removeAttribute('aria-hidden')}
+  }
 }
+/* sair da mesa a partir da cortina (a saída nunca fica coberta) */
+document.addEventListener('click',function(e){
+  var btn=e.target.closest&&e.target.closest('[data-fx-curtain-leave]');
+  if(!btn)return;
+  if(typeof coreLeaveTable==='function')coreLeaveTable();
+  renderCurtain();
+});
+/* espectador é leitura: sem rolar, sem mexer em peça, sem salvar
+   por cima. A validação de verdade é do servidor; isto é a
+   interface não oferecer o que o papel não pode fazer. */
+document.addEventListener('click',function(e){
+  if(!isSpectator()||!e.target.closest)return;
+  var blocked=e.target.closest('[data-act="roll"],[data-act="die-add"],[data-act="die-remove"],'+
+    '[data-act="mod-inc"],[data-act="mod-dec"],[data-act="explode"],[data-act="dice-clear"],'+
+    '[data-act="curtain-toggle"],[data-core-board="add-token"],'+
+    '[data-core-board="fog"],[data-core-board="save"],[data-core-more="save"]');
+  /* na peça selecionada, só "Fechar" é leitura; o resto é ação */
+  var selBtn=e.target.closest('.core-selected button');
+  if(selBtn&&selBtn.textContent.trim()!=='Fechar')blocked=selBtn;
+  if(blocked){
+    e.preventDefault();e.stopPropagation();
+    toast('Você está como espectador: dá para assistir e ler, sem rolar nem mexer na mesa.');
+  }
+},true);
+document.addEventListener('pointerdown',function(e){
+  if(!isSpectator()||!e.target.closest)return;
+  var tok=e.target.closest('.core-token');
+  if(!tok)return;
+  /* seleciona para ler, mas não arrasta a peça */
+  e.stopPropagation();
+  if(typeof CORE!=='undefined'&&CORE&&tok.dataset.token){
+    CORE.selectedTokenId=tok.dataset.token;
+    if(typeof coreRender==='function')coreRender();
+  }
+},true);
+/* ============================================================
+   LEITOR DE LIVRO (Frente 12) — o leitor mora na camada de cima
+   (CSS) e aqui cuidamos do foco: entra no leitor ao abrir, fica
+   preso nele (Tab circula), acompanha Anterior/Próxima quando a
+   página troca e devolve o foco a quem abriu ao fechar. A barra
+   de ferramentas dorme enquanto o livro está aberto (CSS via
+   body.fx-reader-open), sem precisar recolher nada.
+   ============================================================ */
+var _readerReturnFocus=null,_readerLastAct='';
+function readerFocusables(reader){
+  return Array.prototype.slice.call(reader.querySelectorAll(
+    'button:not([disabled]),[href],input:not([disabled]),select,textarea,[tabindex]:not([tabindex="-1"])'));
+}
+function syncReaderUi(){
+  var reader=document.getElementById('fx-doc-reader');
+  document.body.classList.toggle('fx-reader-open',!!reader);
+  if(reader&&!reader.dataset.fxFocus){
+    reader.dataset.fxFocus='1';
+    if(!_readerReturnFocus&&document.activeElement&&document.activeElement!==document.body)
+      _readerReturnFocus=document.activeElement;
+    var target=(_readerLastAct&&reader.querySelector('[data-act="'+_readerLastAct+'"]:not([disabled])'))||
+      reader.querySelector('[data-act="imm-doc-next"]:not([disabled])')||
+      reader.querySelector('[data-act="imm-doc-close"]');
+    if(target)target.focus({preventScroll:true});
+  }
+  if(!reader&&_readerReturnFocus){
+    var back=_readerReturnFocus;_readerReturnFocus=null;_readerLastAct='';
+    if(back.isConnected)back.focus({preventScroll:true});
+  }
+}
+document.addEventListener('click',function(e){
+  var b=e.target.closest&&e.target.closest('#fx-doc-reader [data-act]');
+  if(b)_readerLastAct=b.dataset.act;
+},true);
+document.addEventListener('keydown',function(e){
+  var reader=document.getElementById('fx-doc-reader');
+  if(!reader)return;
+  if(e.key==='Escape'){
+    var close=reader.querySelector('[data-act="imm-doc-close"]');
+    if(close){e.preventDefault();close.click()}
+    return;
+  }
+  if(e.key!=='Tab')return;
+  var items=readerFocusables(reader);
+  if(!items.length)return;
+  var first=items[0],last=items[items.length-1];
+  if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}
+  else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}
+  else if(!reader.contains(document.activeElement)){e.preventDefault();first.focus()}
+},true);
+function watchReader(){
+  if(typeof MutationObserver==='undefined'||!document.body)return;
+  new MutationObserver(function(){syncReaderUi()})
+    .observe(document.body,{childList:true});
+  syncReaderUi();
+}
+if(document.body)watchReader();
+else document.addEventListener('DOMContentLoaded',watchReader);
 var CURTAIN_REVEAL_TIMER=null;
 function syncCurtainFromBridge(){
   var bridge=window.__frontiersBoardCurtain;

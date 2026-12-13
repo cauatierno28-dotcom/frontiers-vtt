@@ -223,14 +223,84 @@ function coreChanged(){
     corePersist();
     if(coreIsGm()){
       if(typeof cloudPushState==='function')cloudPushState();
+      coreSyncBegin();
       coreBroadcast();
     }
   },450);
 }
+/* ============================================================
+   SALVO: APARELHO ≠ SERVIDOR (Frente 12)
+   Três verdades separadas, sem inventar confirmação:
+   - "Salvo neste aparelho"  -> localStorage gravou (corePersist);
+   - "Sincronizando…"        -> envio ao servidor em andamento;
+   - "Confirmado no servidor"-> a revisão do servidor avançou
+     depois do nosso envio (CLOUD.stateRevision, sinal que o
+     servidor já expõe na resposta do PUT e nos eventos).
+   Se a revisão não avançar na janela, vira pendência visível
+   com "Tentar novamente" — nada de falha esperando outra
+   alteração em silêncio. Sem nuvem, só existe o aparelho.
+   ============================================================ */
+var CORE_SYNC={phase:'aparelho',revision:0,baseRevision:0,timer:null,deadline:0};
+function coreCloudGm(){
+  return typeof CLOUD!=='undefined'&&!!CLOUD&&CLOUD.on&&CLOUD.role==='mestre'&&coreIsGm();
+}
+function coreSyncBegin(){
+  if(!coreCloudGm()){if(CORE_SYNC.phase!=='confirmado')CORE_SYNC.phase='aparelho';coreRenderSaveBits();return}
+  CORE_SYNC.phase='sincronizando';
+  CORE_SYNC.baseRevision=CLOUD.stateRevision||0;
+  CORE_SYNC.deadline=Date.now()+9000;
+  clearTimeout(CORE_SYNC.timer);
+  CORE_SYNC.timer=setTimeout(coreSyncCheck,700);
+  coreRenderSaveBits();
+}
+function coreSyncCheck(){
+  if(CORE_SYNC.phase!=='sincronizando')return;
+  var rev=(typeof CLOUD!=='undefined'&&CLOUD.stateRevision)||0;
+  if(rev>CORE_SYNC.baseRevision){
+    CORE_SYNC.phase='confirmado';CORE_SYNC.revision=rev;coreRenderSaveBits();return;
+  }
+  if(Date.now()>=CORE_SYNC.deadline||!coreCloudGm()){
+    CORE_SYNC.phase='pendente';coreRenderSaveBits();return;
+  }
+  CORE_SYNC.timer=setTimeout(coreSyncCheck,700);
+}
+function coreSyncRetry(){
+  corePersist();
+  if(typeof cloudPushState==='function')cloudPushState();
+  coreSyncBegin();
+  toast('Tentando sincronizar com o servidor de novo…');
+}
+function coreSaveLabel(){
+  if(CORE.dirty)return 'Alterações não salvas';
+  var hora=CORE.lastSavedAt?new Date(CORE.lastSavedAt)
+    .toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'';
+  if(CORE_SYNC.phase==='sincronizando')return 'Salvo neste aparelho · Sincronizando…';
+  if(CORE_SYNC.phase==='confirmado')
+    return 'Confirmado no servidor'+(CORE_SYNC.revision?' · revisão '+CORE_SYNC.revision:'')+(hora?' · '+hora:'');
+  if(CORE_SYNC.phase==='pendente')
+    return 'Salvo neste aparelho · sincronização pendente';
+  return hora?'Salvo neste aparelho às '+hora:'Salvamento automático ligado (neste aparelho)';
+}
+window.__frontiersSaveSync={begin:coreSyncBegin,label:coreSaveLabel,retry:coreSyncRetry};
+document.addEventListener('click',function(e){
+  var btn=e.target.closest&&e.target.closest('[data-core-save-retry]');
+  if(btn)coreSyncRetry();
+});
 function coreRenderSaveBits(){
   var el=document.getElementById('core-save-state');
-  if(el)el.textContent=CORE.dirty?'Alterações não salvas':
-    (CORE.lastSavedAt?'Salvo às '+new Date(CORE.lastSavedAt).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'Salvamento automático ligado');
+  if(el){
+    el.textContent=coreSaveLabel();
+    if(CORE_SYNC.phase==='pendente'&&!CORE.dirty){
+      var retry=document.createElement('button');
+      retry.type='button';retry.className='fx-btn small core-save-retry';
+      retry.setAttribute('data-core-save-retry','');
+      retry.textContent='Tentar novamente';
+      el.appendChild(document.createTextNode(' '));
+      el.appendChild(retry);
+    }
+  }
+  var fx=document.getElementById('fx-save-state');
+  if(fx)fx.textContent=coreSaveLabel();
   var btn=document.getElementById('core-save-btn');
-  if(btn)btn.textContent=CORE.dirty?'Salvar ●':'Salvar';
+  if(btn)btn.textContent=CORE.dirty?'Salvar ●':(CORE_SYNC.phase==='pendente'?'Salvar (pendente)':'Salvar');
 }

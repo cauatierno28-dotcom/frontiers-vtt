@@ -68,7 +68,11 @@ function coreBoardHtml(){
     '<button data-core-board="zoom-in" aria-label="Aumentar zoom">+</button>'+
     (gm?'<button data-core-board="add-token">Novo token</button>'+
         '<button data-core-board="fog" aria-pressed="'+!!(sc&&sc.fogEnabled)+'">Névoa</button>':'')+
-    '<span class="fx-muted">'+esc(sc?sc.name:'')+(CORE.waiting?' · entrando… se demorar, confira o código e se o mestre já abriu a mesa':'')+'</span>'+
+    '<span class="fx-muted">'+esc(sc?sc.name:'')+
+    (sc&&gm?(st.frontiers.liveSceneId===sc.id?' · ao vivo para os jogadores'
+      :' · rascunho — jogadores seguem em “'+esc((st.scenes.filter(function(s){return s.id===st.frontiers.liveSceneId})[0]||{}).name||'')+'”'):'')+
+    (sc&&gm&&sc.tokens.some(function(t){return t.hidden})?' · '+sc.tokens.filter(function(t){return t.hidden}).length+' peça(s) oculta(s)':'')+
+    (CORE.waiting?' · entrando… se demorar, confira o código e se o mestre já abriu a mesa':'')+'</span>'+
     '</div>'+
     coreSelectedHtml()+
     '</div>'+
@@ -92,7 +96,9 @@ function coreSelectedHtml(){
     (gm?'<button class="fx-btn small" data-core-token="hide">'+(t.hidden?'Revelar':'Ocultar')+'</button>'+
         '<button class="fx-btn small danger" data-core-token="delete">Apagar token</button>':'')+
     '<button class="fx-btn small" data-core-token="close">Fechar</button></div>'+
-    (t.notes&&(gm||mine)?'<p class="fx-muted">'+esc(t.notes)+'</p>':'')+'</div>';
+    (t.notes&&(gm||mine)?'<p class="fx-muted">'+esc(t.notes)+'</p>':'')+
+    '<p class="fx-muted">Ficha da peça (compartilhada com a mesa): nome, PV, condições e ficha em Fichas. '+
+    'Sua ficha pessoal em Minha mesa é só sua, até você compartilhar um bloco.</p></div>';
 }
 function coreBindBoard(){
   coreRenderSaveBits();
@@ -149,6 +155,12 @@ function coreShowPing(x,y,who){
   layer.appendChild(el);setTimeout(function(){el.remove()},1800);
 }
 function coreTokenMoved(t){
+  /* Frente 12: a gaveta de Grids espelha a mesma peça da cena */
+  if(typeof fxMirrorPlaced==='function'&&typeof fxPlaceDestination==='function'){
+    var dest=fxPlaceDestination(CORE.campaign.state,coreIsGm());
+    if(dest&&dest.scene.tokens.indexOf(t)>=0)fxMirrorPlaced(t,null,dest);
+    if(typeof save==='function')save();
+  }
   if(coreIsGm()){coreChanged();return}
   coreSendAction({type:'move',tokenId:t.id,x:t.x,y:t.y});
   toast(t.name+' movido — o mestre confirma na mesa dele.');
@@ -177,7 +189,11 @@ document.addEventListener('click',function(e){
     else if(act==='add-token'&&gm&&sc){
       var t=coreToken({name:'Novo token',kind:'npc',x:Math.floor(sc.cols/2),y:Math.floor(sc.rows/2),
         sheet:coreSheet({})});
-      sc.tokens.push(t);CORE.selectedTokenId=t.id;coreChanged();coreRender();
+      sc.tokens.push(t);CORE.selectedTokenId=t.id;
+      if(typeof fxMirrorPlaced==='function')fxMirrorPlaced(t,null,
+        {isLive:CORE.campaign.state.frontiers.liveSceneId===sc.id});
+      coreChanged();coreRender();
+      toast('Novo token na cena “'+sc.name+'”'+(CORE.campaign.state.frontiers.liveSceneId===sc.id?' (ao vivo).':' (rascunho — jogadores ainda não veem).'));
     }
     else if(act==='fog'&&gm&&sc){sc.fogEnabled=!sc.fogEnabled;coreChanged();coreRender()}
     return;
@@ -187,13 +203,28 @@ document.addEventListener('click',function(e){
   if(a==='close'){CORE.selectedTokenId='';coreRender()}
   else if(a==='hp-1'||a==='hp+1'){
     t.hp=Math.max(0,Math.min(t.maxHp||999,t.hp+(a==='hp+1'?1:-1)));
+    if(typeof S!=='undefined'&&S.tokens){
+      var photoTk=S.tokens.filter(function(x){return x.id===t.id})[0];
+      if(photoTk){photoTk.hp=t.hp;photoTk.maxHp=t.maxHp;if(typeof save==='function')save()}
+    }
     if(gm)coreChanged();else coreSendAction({type:'hp',tokenId:t.id,hp:t.hp});
     coreRender();
   }
   else if(a==='claim'){coreSendAction({type:'claim',tokenId:t.id});toast('Personagem reivindicado — aguardando o mestre.')}
-  else if(a==='hide'&&gm){t.hidden=!t.hidden;coreChanged();coreRender()}
+  else if(a==='hide'&&gm){
+    t.hidden=!t.hidden;
+    /* oculta sai do espelho da gaveta na hora (sigilo); revelada volta */
+    if(typeof fxMirrorPlaced==='function')fxMirrorPlaced(t,null,
+      {isLive:CORE.campaign.state.frontiers.liveSceneId===sc.id});
+    if(typeof save==='function')save();
+    coreChanged();coreRender();
+  }
   else if(a==='delete'&&gm&&sc){
     sc.tokens=sc.tokens.filter(function(x){return x.id!==t.id});
+    if(typeof S!=='undefined'&&S.board){
+      S.board.placed=S.board.placed.filter(function(pl){return !(pl.coreMirror&&pl.tokenId===t.id)});
+      if(typeof save==='function')save();
+    }
     CORE.selectedTokenId='';coreChanged();coreRender();
   }
 });

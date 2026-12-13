@@ -36,7 +36,7 @@ const html = await readFile(path.join(root, 'dist/index.html'), 'utf8');
 check('PeerJS fora da abertura', !html.includes('peerjs'));
 check('Three.js fora da abertura', !html.includes('three.min.js'));
 check('fonte decorativa fora da abertura', !html.includes('fonts.googleapis'));
-check('carregamento preguiçoso no módulo', code.includes("loadScript('assets/three.min.js'") && code.includes('peerjs@1.5.4'));
+check('carregamento preguiçoso no módulo', code.includes("loadScript('/assets/three.min.js'") && code.includes('peerjs@1.5.4'));
 check('CSS da facilidade ligado (pacote único)', html.includes('css/frontiers.css') && existsSync(path.join(root, 'dist/css/13-facilidade.css')));
 
 /* 3. Gavetas, temas, macros, token, ficha, acessibilidade */
@@ -57,7 +57,7 @@ const manifest = JSON.parse(await readFile(path.join(root, 'dist/assets/manifest
 check('manifest standalone com ícones 192/512', manifest.display === 'standalone' &&
   manifest.icons.some((i) => i.sizes === '192x192') && manifest.icons.some((i) => i.sizes === '512x512'));
 check('ícones existem', existsSync(path.join(root, 'dist/assets/icon-192.png')) && existsSync(path.join(root, 'dist/assets/icon-512.png')));
-check('service worker no dist e registrado', existsSync(path.join(root, 'dist/sw.js')) && code.includes("serviceWorker.register('sw.js')"));
+check('service worker no dist e registrado', existsSync(path.join(root, 'dist/sw.js')) && code.includes("serviceWorker.register('/sw.js')"));
 const sw = await readFile(path.join(root, 'dist/sw.js'), 'utf8');
 check('service worker nunca guarda API', sw.includes("/api/"));
 

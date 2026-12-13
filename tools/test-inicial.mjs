@@ -28,11 +28,10 @@ check('recursos com arte do próprio projeto',
   bundle.includes('assets/art/retrato-elfa.webp') &&
   bundle.includes('Mapa que esconde segredo') &&
   bundle.includes('Ficha do seu jeito'));
-check('entrar com código, criar sala e conta na página',
+check('entrar com código e criar sala na página; conta com entrada única (Frente 12)',
   bundle.includes('data-core="create"') &&
   bundle.includes('data-core="join"') &&
-  bundle.includes('data-home="conta"') &&
-  bundle.includes('Entrar ou criar conta'));
+  !bundle.includes('data-home="conta"'));
 check('demonstração sem cadastro com guia do que tocar primeiro',
   bundle.includes('Jogar a demonstração') &&
   bundle.includes('A casa das bombas') &&
@@ -50,9 +49,9 @@ check('minhas mesas preservadas na página inicial',
 check('css da página inicial ligado e leve',
   index.includes('css/frontiers.css') &&
   existsSync(path.join(root, 'dist/css/16-pagina-inicial.css')));
-check('instalável como app (manifest e service worker v11)',
+check('instalável como app (manifest e service worker v12)',
   index.includes('assets/manifest.json') &&
-  (await readFile(path.join(root, 'dist/sw.js'), 'utf8')).includes('frontiers-v11'));
+  (await readFile(path.join(root, 'dist/sw.js'), 'utf8')).includes('frontiers-v12'));
 
 const PORT = 5331;
 const BASE = `http://127.0.0.1:${PORT}`;

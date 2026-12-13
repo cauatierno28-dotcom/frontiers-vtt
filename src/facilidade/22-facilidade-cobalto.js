@@ -129,15 +129,11 @@ if(typeof document!=='undefined'){
   var _openTray=openTray;
   openTray=function(prefill){
     if(typeof THREE==='undefined'){
-      loadScript('assets/three.min.js','three').catch(function(){});
+      loadScript('/assets/three.min.js','three').catch(function(){});
     }
     return _openTray(prefill);
   };
-  idle(function(){
-    if(typeof THREE==='undefined'&&!(navigator.connection&&navigator.connection.saveData)){
-      loadScript('assets/three.min.js','three').catch(function(){});
-    }
-  },6000);
+  /* Frente 12: sem preload em idle — Three.js (227 kB) só ao abrir a bandeja. */
   /* PeerJS só para sala local sem servidor; na nuvem nem baixa */
   var _startNetFx5=startNet;
   startNet=function(){
@@ -424,7 +420,7 @@ if(typeof document!=='undefined'){
   });
   if('serviceWorker' in navigator&&location.protocol.indexOf('http')===0){
     idle(function(){
-      navigator.serviceWorker.register('sw.js').catch(function(){});
+      navigator.serviceWorker.register('/sw.js').catch(function(){});
     },5000);
   }
 })();

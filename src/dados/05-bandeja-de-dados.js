@@ -127,7 +127,7 @@ function renderTray(){
   '<div class="fx-stage" id="fx-stage" aria-label="Mesa dos dados">'+
     '<div class="fx-total-overlay" id="fx-total-overlay" aria-hidden="true"></div>'+
     restingDiceHtml()+
-    '<div class="fx-stage-hint" id="fx-stage-hint">1) Toque num dado &nbsp; 2) Toque em Rolar</div></div>'+
+    '<div class="fx-stage-hint" id="fx-stage-hint">O dado já vem pronto ('+esc(opp?opp.formula:formula)+') — toque em Rolar</div></div>'+
   '<div class="fx-receipt" id="fx-receipt" aria-live="polite">'+receiptHtml(S.lastReceipt)+'</div>'+
   '<div class="fx-dicebar" role="group" aria-label="Escolher dados">'+
     DICE_SIDES.map(function(s){
@@ -181,7 +181,7 @@ function renderTray(){
       '<label class="fx-field">Buscar no histórico<input id="fx-roll-search" placeholder="nome, motivo, fórmula…"></label>'+
       '<div id="fx-roll-history" style="margin-top:8px">'+rollHistoryHtml('')+'</div>'+
     '</div>':'')+
-  '<div class="fx-rollbar"><button class="fx-btn primary fx-roll-main" data-act="roll">Rolar</button></div>';
+  '<div class="fx-rollbar"><button class="fx-btn primary fx-roll-main" data-act="roll">Rolar '+esc(opp?opp.formula:formula)+'</button></div>';
   bindStage();
   var search=$('#fx-roll-search');
   if(search)search.addEventListener('input',function(){$('#fx-roll-history').innerHTML=rollHistoryHtml(search.value)});

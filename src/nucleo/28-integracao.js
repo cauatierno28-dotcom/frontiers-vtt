@@ -6,15 +6,41 @@ function coreBroadcast(){
       state:coreFilterForGuest(CORE.campaign.state,identity.playerId)};
   });
 }
+/* Cena recebida com a cortina fechada fica RETIDA aqui: não entra
+   na campanha nem no DOM até ser liberada. Peça criada durante a
+   pausa, portanto, não aparece antes da hora — nem atrás da
+   cortina, nem numa gaveta aberta por cima dela. */
+var CORE_PENDING_SCENE=null;
 function coreApplyRemote(state,name,code){
   if(!CORE.guest||!state)return;
+  var hidden=!!(state.frontiers&&state.frontiers.boardHidden);
+  if(hidden){
+    CORE_PENDING_SCENE={state:state,name:name,code:code};
+    CORE.waiting=false;
+    if(!curtainActive())receiveCurtain(true,Date.now(),curtainState().revision+1);
+    else renderCurtain();
+    return;
+  }
+  CORE_PENDING_SCENE=null;
   CORE.campaign=coreCampaign({id:CORE.campaign?CORE.campaign.id:coreUid('mesa'),
     name:name||state.name||'Mesa',code:code||CORE.guestCode,state:state});
   CORE.waiting=false;
-  var hidden=!!CORE.campaign.state.frontiers.boardHidden;
-  if(hidden!==curtainActive())receiveCurtain(hidden,Date.now(),curtainState().revision+1);
-  coreRender();renderDock();
+  if(curtainActive())receiveCurtain(false,Date.now(),curtainState().revision+1);
+  coreRender();renderDock();renderCurtain();
 }
+window.__frontiersPendingScene={
+  has:function(){return !!CORE_PENDING_SCENE},
+  apply:function(){
+    if(!CORE_PENDING_SCENE)return false;
+    var pending=CORE_PENDING_SCENE;CORE_PENDING_SCENE=null;
+    /* libera a cena retida como se tivesse chegado agora, aberta:
+       o boardHidden dela era da pausa, quem levantou foi o mestre */
+    var state=JSON.parse(JSON.stringify(pending.state));
+    if(state.frontiers)state.frontiers.boardHidden=false;
+    coreApplyRemote(state,pending.name,pending.code);
+    return true;
+  }
+};
 function coreSendAction(action){
   if(coreIsGm())return;
   if(typeof CLOUD!=='undefined'&&CLOUD.on){

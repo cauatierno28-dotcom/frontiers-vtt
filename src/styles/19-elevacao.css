@@ -488,3 +488,129 @@ html[data-fx-motion="reduzido"] *,html[data-fx-motion="reduzido"] *::before,
 html[data-fx-motion="reduzido"] *::after{
   transition:none!important;animation:none!important;scroll-behavior:auto!important}
 html.fx-reduced-motion .fx-die-tile.on,html[data-fx-motion="reduzido"] .fx-die-tile.on{transform:none}
+
+/* ============================================================
+   FRENTE 12 — interface: cortina opaca, papel único, livro na
+   camada de cima, barra do celular sem cobrir a cena, login
+   único. Última camada da cascata: vence as anteriores sem
+   precisar reescrevê-las.
+   ============================================================ */
+
+/* ----- cortina: cobre na hora, opaca, sem fade de entrada -----
+   O fade de 0,5s deixava o mapa antigo à vista durante o aviso.
+   Entrar é instantâneo; sair pode ser suave. */
+#fx-curtain{z-index:2147482995;background-color:#050d09;
+  transition:opacity .35s ease,visibility 0s linear .35s}
+#fx-curtain.show{transition:none}
+body.fx-curtain-on .core-viewport,
+body.fx-curtain-on .core-selected{visibility:hidden}
+.fx-curtain-actions{margin-top:16px}
+.fx-curtain-card{max-height:calc(100dvh - 48px);overflow:auto}
+
+/* ----- papel único: controle de mestre não existe p/ jogador ----- */
+body.fx-role-jogador #fx-dock [data-act="curtain-toggle"],
+body.fx-role-espectador #fx-dock [data-act="curtain-toggle"],
+body.fx-role-jogador [data-core-board="add-token"],
+body.fx-role-jogador [data-core-board="fog"],
+body.fx-role-espectador [data-core-board="add-token"],
+body.fx-role-espectador [data-core-board="fog"],
+body.fx-role-espectador [data-core-board="save"]{display:none!important}
+body.fx-role-espectador .fx-roll-main{opacity:.55}
+
+/* ----- livro: camada superior, barra dormindo, fechar alcançável ----- */
+.fx-doc-reader{z-index:2147483016;
+  padding:calc(14px + env(safe-area-inset-top,0px)) 14px
+          calc(14px + env(safe-area-inset-bottom,0px))}
+.fx-doc-book{display:flex;flex-direction:column;
+  max-height:calc(100dvh - 28px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px))}
+.fx-doc-page{flex:1;min-height:0;overflow:auto}
+.fx-doc-book .fx-x{width:44px;height:44px;z-index:2}
+.fx-doc-book .fx-row .fx-btn{min-height:48px}
+body.fx-reader-open #fx-dock,
+body.fx-reader-open .fx-conta-btn,
+body:has(#fx-doc-reader) #fx-dock,
+body:has(#fx-doc-reader) .fx-conta-btn{visibility:hidden;pointer-events:none}
+
+/* ----- conta: uma entrada só, integrada ao topo da página inicial ----- */
+.home-nav{padding-right:158px}
+.fx-conta-btn{max-width:44vw}
+.fx-conta-btn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.fx-landing .fx-conta-btn{top:max(12px,env(safe-area-inset-top,0px));
+  right:max(12px,env(safe-area-inset-right,0px));min-height:42px;border-radius:999px}
+body:not(.fx-landing) .fx-conta-btn{top:auto;right:auto;left:12px;bottom:12px;min-height:40px}
+/* marca: portal em arco com moldura de cobre e luz violeta,
+   derivado da arte do hero — não é mais uma bolinha genérica */
+.home-brand-mark{width:22px;height:27px;flex:none;
+  border-radius:999px 999px 5px 5px;
+  border:2px solid rgba(237,164,94,.9);border-bottom-width:3px;
+  background:
+    radial-gradient(ellipse 58% 42% at 50% 36%,#efe4ff 0,#b18cff 38%,rgba(91,46,166,0) 72%),
+    linear-gradient(180deg,#3b1d6e 0,#1c0d38 68%,#0d1f16 100%);
+  box-shadow:0 4px 14px rgba(91,46,166,.45),inset 0 0 0 2px rgba(13,31,22,.65)}
+
+/* ----- salvamento: pendência visível com tentar de novo ----- */
+.core-save-retry{margin-left:6px;min-height:36px;vertical-align:middle}
+
+/* ----- mesa no desktop: trilho da direita não cobre o topo ----- */
+.core-table{padding-right:88px}
+
+/* ============================================================
+   CELULAR (retrato 360/390px): barra inferior fixa com Mapa,
+   Ficha, Dados, Chat e Mais sempre à mão (o resto rola na
+   horizontal), espaço reservado embaixo da cena e safe-area.
+   Nada cobre a cena, o "Sair" nem o fechar de painel/livro.
+   ============================================================ */
+@media(max-width:767px){
+  #fx-dock{
+    left:max(8px,env(safe-area-inset-left,0px));
+    right:max(8px,env(safe-area-inset-right,0px));
+    top:auto;bottom:calc(8px + env(safe-area-inset-bottom,0px));
+    transform:none!important;width:auto;max-height:none;
+    flex-direction:row!important;align-items:stretch;gap:2px;
+    overflow-x:auto;overflow-y:hidden;scrollbar-width:none;
+    padding:6px;border-radius:20px;scroll-snap-type:x proximity}
+  #fx-dock::-webkit-scrollbar{display:none}
+  #fx-dock.fx-rail-collapsed{width:auto}
+  #fx-dock.fx-rail-collapsed .fx-rail-btn{display:flex}
+  #fx-dock.fx-rail-collapsed .fx-rail-label{display:block}
+  #fx-dock .fx-rail-btn{flex:1 0 60px;min-width:60px;min-height:52px;order:10;
+    scroll-snap-align:start}
+  #fx-dock .fx-rail-btn[data-act="rail-map"]{order:1}
+  #fx-dock .fx-rail-btn[data-tab="minha-mesa"]{order:2}
+  #fx-dock .fx-rail-btn[data-act="open-tray"]{order:3}
+  #fx-dock .fx-rail-btn[data-proxy="Chat"]{order:4}
+  #fx-dock .fx-rail-btn[data-proxy="Mais"]{order:5}
+  #fx-dock .fx-rail-btn[data-act="curtain-toggle"]{order:6}
+  /* "Minha mesa" vira Ficha na barra do celular */
+  #fx-dock .fx-rail-btn[data-tab="minha-mesa"] .fx-rail-label{font-size:0}
+  #fx-dock .fx-rail-btn[data-tab="minha-mesa"] .fx-rail-label::after{
+    content:"Ficha";font-size:9.5px;line-height:1.08}
+  #fx-dock .fx-rail-sep,#fx-dock .fx-rail-collapse{display:none!important}
+  /* cena com respiro: a barra mora no espaço reservado, não sobre o mapa */
+  .core-table{padding:10px 10px calc(94px + env(safe-area-inset-bottom,0px))}
+  .core-top{padding-right:0}
+  .core-viewport{min-height:260px}
+  /* gaveta e bandeja param acima da barra: trocar de ferramenta
+     sem fechar, e o X nunca fica embaixo da barra */
+  .fx-sheet{right:0;width:100vw!important;
+    height:calc(100dvh - 78px - env(safe-area-inset-bottom,0px))}
+  #fx-tray.dock-bottom{left:0;right:0;
+    bottom:calc(78px + env(safe-area-inset-bottom,0px));
+    height:min(72dvh,720px)}
+  #fx-tray.dock-right,#fx-tray.dock-left{width:100vw;top:0;
+    height:calc(100dvh - 78px - env(safe-area-inset-bottom,0px))}
+  /* cortina respeita a barra inferior */
+  #fx-curtain{padding:18px 14px calc(94px + env(safe-area-inset-bottom,0px))}
+  .fx-curtain-card{padding:26px 20px}
+  /* livro em 360/390px: abrir, avançar e fechar sem recolher nada */
+  .fx-doc-reader{padding-left:10px;padding-right:10px}
+  .fx-doc-book{padding:18px 16px;width:100%}
+  .fx-doc-book h2{margin-right:52px}
+  /* conta na mesa: acima da barra, sem cobrir cena nem saída */
+  body:not(.fx-landing) .fx-conta-btn{left:10px;
+    bottom:calc(86px + env(safe-area-inset-bottom,0px))}
+  .home-nav{padding-right:124px}
+}
+@media(prefers-reduced-motion:reduce){
+  #fx-curtain,#fx-curtain.show{transition:none}
+}

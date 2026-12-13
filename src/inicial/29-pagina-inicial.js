@@ -81,8 +81,7 @@ function coreLandingHtml(){
     '<span class="home-brand"><span class="home-brand-mark" aria-hidden="true"></span>Frontiers VTT</span>'+
     '<span class="home-nav-links">'+
     '<a href="#home-publicas">Mesas públicas</a><a href="#home-recursos">Recursos</a><a href="#home-como">Como funciona</a>'+
-    '<a href="#home-perguntas">Perguntas</a><a href="#home-novidades">Novidades</a></span>'+
-    '<button class="fx-btn small" data-home="conta">Entrar ou criar conta</button></nav>'+
+    '<a href="#home-perguntas">Perguntas</a><a href="#home-novidades">Novidades</a></span></nav>'+
 
     '<section class="core-hero home-hero"><img src="assets/art/hero-frontiers.webp" alt="" fetchpriority="high">'+
     '<div class="core-hero-copy"><p class="home-eyebrow">Mesa virtual de RPG entre amigos</p>'+
@@ -117,7 +116,7 @@ function coreLandingHtml(){
     '<label class="fx-field">Código da mesa<input id="core-join-code" aria-label="Código da mesa" value="'+esc(preCode)+'" placeholder="ABC123" autocomplete="off"></label>'+
     '<label class="fx-field">Seu nome na mesa<input id="core-join-name" aria-label="Seu nome na mesa" value="'+myName+'" placeholder="Ex.: Cauã"></label>'+
     '<button class="fx-btn primary" data-core="join">Entrar</button>'+
-    '<p class="fx-muted">Tem convite por link? Abra o link que o mestre mandou. Quer guardar suas mesas? <button class="home-link" data-home="conta">Crie uma conta grátis</button> e continue de qualquer aparelho.</p></article>'+
+    '<p class="fx-muted">Tem convite por link? Abra o link que o mestre mandou. Para guardar suas mesas e continuar de outro aparelho, use a conta no topo da página.</p></article>'+
     '</section>'+
 
     publicTablesHtml()+
@@ -171,8 +170,7 @@ function coreLandingHtml(){
     '<span class="home-brand"><span class="home-brand-mark" aria-hidden="true"></span>Frontiers VTT</span>'+
     '<p>Mesa virtual livre, sem sistema imposto, privada por padrão e pública se o mestre abrir. Feita para jogar junto, sem pressa e sem spoiler.</p>'+
     '<div class="core-row"><button class="fx-btn small primary" data-core="demo">Jogar a demonstração</button>'+
-    '<button class="fx-btn small" data-home="ir-criar">Criar sala</button>'+
-    '<button class="fx-btn small" data-home="conta">Entrar ou criar conta</button></div>'+
+    '<button class="fx-btn small" data-home="ir-criar">Criar sala</button></div>'+
     '</footer></main>';
 }
 /* Guia curto da demonstração: aparece ao abrir "A casa das bombas"
@@ -186,7 +184,7 @@ function homeDemoGuide(){
   guide.setAttribute('aria-label','Guia da demonstração');
   guide.innerHTML='<div><strong>Primeira vez? Toque nesta ordem</strong>'+
     '<ol><li>Arraste o Guerreiro e a Mecânica pelo mapa.</li>'+
-    '<li>No trilho, abra <b>Dados</b>, toque no <b>d20</b> e depois em <b>Rolar</b>. A face de cima é o resultado.</li>'+
+    '<li>Na barra, abra <b>Dados</b>: o <b>1d20</b> já vem pronto. Toque em <b>Rolar 1d20</b> — sem tocar no d20, senão vira 2d20. A face de cima é o resultado.</li>'+
     '<li>Abra <b>Minha mesa</b>, toque no <b>+</b> e escolha <b>Barra</b> para montar sua primeira barrinha.</li>'+
     '<li>Toque em <b>Ocultar</b> no trilho para esconder o tabuleiro inteiro (só o mestre vê esse botão). <b>Mostrar</b> traz de volta, sem spoiler.</li></ol><p>Pode fechar este guia: a mesa continua aberta.</p></div>'+
     '<button class="fx-btn small primary" data-home="fechar-guia">Entendi, bora jogar</button>';

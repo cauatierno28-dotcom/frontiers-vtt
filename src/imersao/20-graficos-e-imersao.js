@@ -43,6 +43,35 @@ function immVisibilityPolygon(origin,radius,segments,isGm){
   }
   return pts;
 }
+/* Frente 12 — estado confirmado da porta/imersão.
+   O confirmado vence pelo id (porta aberta na resposta = aberta na
+   lista e na visão), mas item que só o mestre tem e uma cópia
+   filtrada não traria (passagem secreta, objeto/portal secreto,
+   documento guardado ou de outra pessoa) nunca some no merge. */
+function immMergeConfirmed(local,incoming){
+  var base=local&&typeof local==='object'?local:{};
+  var inc=incoming&&typeof incoming==='object'?incoming:{};
+  var out=Object.assign({},base,inc);
+  function mergeList(key,keepLocalOnly){
+    var incList=Array.isArray(inc[key])?inc[key]:[];
+    var incIds={};
+    incList.forEach(function(x){if(x&&x.id)incIds[x.id]=true});
+    var kept=(Array.isArray(base[key])?base[key]:[]).filter(function(x){
+      return x&&x.id&&!incIds[x.id]&&keepLocalOnly(x);
+    });
+    out[key]=incList.concat(kept);
+  }
+  mergeList('segments',function(s){return s.type==='secreta'&&!s.revealed});
+  mergeList('objects',function(o){return !!o.secret});
+  mergeList('portals',function(o){return !!o.secret});
+  mergeList('documents',function(d){return !d.delivered||d.audience!=='todos'});
+  out.revision=Math.max(Number(base.revision)||0,Number(inc.revision)||0);
+  return out;
+}
+function immDoorState(im,id){
+  var seg=((im&&im.segments)||[]).filter(function(s){return s.id===id})[0];
+  return seg?!!seg.open:null;
+}
 /*PURE-END*/
 function defaultImmersion(){return{
   timeOfDay:'tarde',weather:'nenhum',camera:'cima',vision:true,
@@ -59,7 +88,7 @@ function ensureImmersion(){
   if(im.roofAuto===undefined)im.roofAuto=true;
   return im;
 }
-var IMM={tool:'mover',draft:null,placing:null,docId:null,page:0,raf:0,particles:[],last:0};
+var IMM={tool:'mover',draft:null,placing:null,docId:null,page:0,raf:0,particles:[],last:0,pendingImmAction:null};
 function immForRecipient(identity){
   var im=JSON.parse(JSON.stringify(ensureImmersion()));
   var isGm=identity&&identity.playerId===ME.playerId&&isHost();
@@ -82,24 +111,84 @@ function immChanged(){
   save();broadcastImmersion();drawImmersionOverlay();
   if(SHEET.open&&(SHEET.tab==='imersao'||SHEET.tab==='mapa'))renderSheetBody();
 }
-function receiveImmersion(im){
-  if(!im||isHost())return;
-  S.immersion=Object.assign(defaultImmersion(),im);
+function receiveImmersion(im,confirmed){
+  if(!im)return;
+  /* Frente 12: o mestre NÃO descarta mais o estado confirmado pelo
+     servidor — era isso que deixava "Porta aberta" no aviso e
+     "Porta fechada/Abrir" na lista. Broadcast de jogador continua
+     sem sobrescrever o mestre: só o confirmado da própria ação
+     (ou a visão buscada de novo) entra, com merge que preserva
+     segredos que uma cópia filtrada não traria. */
+  if(isHost()&&!confirmed)return;
+  S.immersion=isHost()
+    ?Object.assign(defaultImmersion(),immMergeConfirmed(ensureImmersion(),im))
+    :Object.assign(defaultImmersion(),im);
   S.ambience={weather:S.immersion.weather,light:S.immersion.timeOfDay==='noite'?'noite':S.immersion.timeOfDay==='tarde'?'entardecer':'dia'};
   save();applyAmbience(false);drawImmersionOverlay();
   if(SHEET.open)renderSheetBody();
 }
-function immAction(action){
+function immFriendlyError(e){
+  var msg=String((e&&e.message)||'');
+  /* erro de gravação/servidor não vaza caminho interno nem código:
+     vira aviso recuperável, com a lista como estava. */
+  if(!msg||msg.length>90||/[\/\\]|Error|ENOENT|EACCES|persist|servidor respondeu 5/i.test(msg)){
+    return 'Não consegui confirmar com o servidor — nada mudou na lista. Tente de novo.';
+  }
+  return msg;
+}
+function immAction(action,desiredOpen){
+  if(action&&action.type==='door-toggle'&&desiredOpen===undefined){
+    var now=immDoorState(ensureImmersion(),action.id);
+    desiredOpen=now===null?undefined:!now;
+  }
   if(typeof CLOUD!=='undefined'&&CLOUD.on){
     cloudApi('POST','/api/rooms/'+CLOUD.code+'/immersion/action',action).then(function(out){
-      if(out&&out.immersion)receiveImmersion(out.immersion);
-      if(out&&out.message)toast(out.message);
-    }).catch(function(e){toast(e.message)});
+      IMM.pendingImmAction=null;
+      if(out&&out.immersion){
+        receiveImmersion(out.immersion,true);
+        if(out.message)toast(out.message);
+      }else{
+        /* resposta sem estado: busca a visão confirmada em vez de
+           anunciar sucesso com a lista velha */
+        return cloudApi('GET','/api/rooms/'+CLOUD.code+'/state').then(function(view){
+          var im=view&&view.state&&view.state.plus&&view.state.plus.immersion;
+          if(im)receiveImmersion(im,true);
+          toast((out&&out.message)||'Estado confirmado pelo servidor.');
+        });
+      }
+    }).catch(function(e){
+      IMM.pendingImmAction={action:action,desiredOpen:desiredOpen};
+      if(SHEET.open&&SHEET.tab==='imersao')renderSheetBody();
+      toast(immFriendlyError(e),[{label:'Tentar de novo',primary:true,fn:function(){immRetryPending()}}]);
+    });
     return;
   }
   if(isHost()){applyImmAction(action,ME);return}
   if(NET.hostConn)sendTo(NET.hostConn,{kind:'fx-imm-action',action:action});
   else toast('Sem conexão com o mestre para essa ação.');
+}
+function immRetryPending(){
+  var pending=IMM.pendingImmAction;
+  if(!pending)return;
+  /* Se a gravação falhou depois de o servidor já ter virado a
+     porta, repetir o toggle fecharia de novo. Confere o estado
+     confirmado antes: já está como queria? só aplica e avisa. */
+  if(pending.action.type==='door-toggle'&&typeof CLOUD!=='undefined'&&CLOUD.on){
+    cloudApi('GET','/api/rooms/'+CLOUD.code+'/state').then(function(view){
+      var im=view&&view.state&&view.state.plus&&view.state.plus.immersion;
+      if(im&&immDoorState(im,pending.action.id)===pending.desiredOpen){
+        IMM.pendingImmAction=null;
+        receiveImmersion(im,true);
+        toast(pending.desiredOpen?'Porta aberta.':'Porta fechada.');
+        return;
+      }
+      immAction(pending.action,pending.desiredOpen);
+    }).catch(function(e){
+      toast(immFriendlyError(e),[{label:'Tentar de novo',primary:true,fn:function(){immRetryPending()}}]);
+    });
+    return;
+  }
+  immAction(pending.action,pending.desiredOpen);
 }
 function applyImmAction(action,who){
   var im=ensureImmersion();
@@ -144,6 +233,11 @@ function tabImersao(){
   var html='<div class="fx-card fx-imm-hero"><h3>Imersão</h3><p class="fx-muted">O mapa do mestre vira cena viva: paredes que bloqueiam a visão, luz do dia mudando, clima, documentos para folhear e objetos que iluminam. Tudo sincronizado, sem poluir a mesa.</p>'+
     '<div class="fx-row"><button class="fx-btn primary" data-act="open-sheet" data-tab="mapa">Abrir o mapa</button>'+
     '<span class="fx-pill">'+({manha:'Manhã',tarde:'Tarde',noite:'Noite'}[im.timeOfDay]||im.timeOfDay)+' · '+esc(im.weather)+'</span></div></div>';
+  if(IMM.pendingImmAction){
+    html+='<div class="fx-card"><h3>Ação não confirmada</h3>'+
+      '<p class="fx-muted">O servidor não confirmou a última ação (porta/portal). A lista abaixo mostra o último estado confirmado — nada foi anunciado como feito sem confirmação.</p>'+
+      '<button class="fx-btn primary" data-act="imm-retry">Tentar de novo</button></div>';
+  }
   html+='<div class="fx-card"><h3>Hora do dia e clima</h3><div class="fx-row" role="group" aria-label="Hora do dia">'+
     [['manha','Manhã'],['tarde','Tarde'],['noite','Noite']].map(function(x){return immChip('imm-time',x[0],x[1],im.timeOfDay)}).join('')+'</div>'+
     '<div class="fx-row" style="margin-top:8px" role="group" aria-label="Clima">'+
@@ -411,6 +505,7 @@ document.addEventListener('click',function(e){
   else if(act==='imm-tool'){IMM.tool=btn.dataset.value;IMM.placing=null;renderSheetBody();if(IMM.tool!=='mover')openSheet('mapa')}
   else if(act==='imm-place'){IMM.placing=btn.dataset.value;renderSheetBody();openSheet('mapa');toast('Toque no mapa para colocar.')}
   else if(act==='imm-door')immAction({type:'door-toggle',id:id});
+  else if(act==='imm-retry')immRetryPending();
   else if(act==='imm-reveal'&&isHost()){var s=im.segments.filter(function(x){return x.id===id})[0];if(s){s.revealed=!s.revealed;immChanged()}}
   else if(act==='imm-seg-del'&&isHost()){im.segments=im.segments.filter(function(x){return x.id!==id});immChanged()}
   else if(act==='imm-obj-del'&&isHost()){im.objects=im.objects.filter(function(x){return x.id!==id});immChanged()}

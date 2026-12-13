@@ -84,7 +84,8 @@ check('demonstração Casa das Bombas com duas cenas e heróis',
 /* --- bundle fora da abertura --- */
 const html = await readFile(path.join(root, 'dist/index.html'), 'utf8');
 check('bundle antigo não carrega mais', !html.includes('app-bundle') && !existsSync(path.join(root, 'dist/js/app-bundle.js')));
-check('bundle guardado como referência', existsSync(path.join(root, 'referencia/app-bundle-legado.js')));
+// referencia/ não viaja no ZIP público (Frente 12): se existir, confere; ausente não falha.
+check('bundle guardado como referência (quando presente)', !existsSync(path.join(root, 'referencia')) || existsSync(path.join(root, 'referencia/app-bundle-legado.js')));
 check('Tailwind do bundle saiu da abertura', !html.includes('00-tailwind'));
 
 /* --- servidor de verdade --- */
