@@ -217,57 +217,95 @@ const FichaLogica = (() => {
     return { ok: true, ficha: nova };
   }
 
-  /* ================= GERADOR DE PERSONAGEM (SVG por camadas) ================= */
+  /* ================= GERADOR DE PERSONAGEM (SVG por camadas) =================
+     Espírito Picrew: chibi de corpo inteiro, muitas opções por categoria,
+     arte própria desenhada em SVG (sem copiar arte de terceiros). */
   const cor = (id, nome, hex) => ({ id, nome, hex });
   const PALETAS = {
-    pele: [cor('p1', 'Bem clara', '#ffe0bd'), cor('p2', 'Clara', '#f1c27d'), cor('p3', 'Morena clara', '#e0ac69'),
-      cor('p4', 'Morena', '#c68642'), cor('p5', 'Escura', '#8d5524'), cor('p6', 'Bem escura', '#5c3a21'),
-      cor('verde', 'Verde fantasia', '#8fbf6f'), cor('azul', 'Azul fantasia', '#7fa8d9'),
-      cor('roxo', 'Roxo fantasia', '#9b7ec8'), cor('cinza', 'Cinza fantasia', '#a8a8b0'),
-      cor('gosma', 'Gosma roxa escura', '#2e1a47')],
-    cabelo: [cor('preto', 'Preto', '#23202a'), cor('castanho', 'Castanho', '#5a3a22'), cor('loiro', 'Loiro', '#e8c96a'),
-      cor('ruivo', 'Ruivo', '#c65a2e'), cor('branco', 'Branco', '#f2f0ea'), cor('cinza', 'Cinza', '#9a9aa5'),
-      cor('azul', 'Azul', '#3a6fd8'), cor('roxo', 'Roxo', '#7d4fc9'), cor('rosa', 'Rosa', '#e87fb0'),
-      cor('verde', 'Verde', '#3f9e5f'), cor('vermelho', 'Vermelho', '#c0392b')],
-    roupa: [cor('floresta', 'Verde floresta', '#2f5d3a'), cor('cobre', 'Cobre', '#b87333'), cor('roxo', 'Roxo', '#5b3a8e'),
-      cor('azul', 'Azul', '#2e4a7a'), cor('vermelho', 'Vermelho', '#9e2b25'), cor('preto', 'Preto', '#2a2a33'),
-      cor('branco', 'Branco', '#ece7da'), cor('amarelo', 'Amarelo', '#d9a441'), cor('rosa', 'Rosa', '#c96f9b'),
-      cor('cinza', 'Cinza', '#6b6f78'), cor('marrom', 'Marrom', '#6e4a2f')],
+    pele: [cor('p1', 'Bem clara', '#ffe3c2'), cor('p2', 'Clara', '#f6c88f'), cor('p3', 'Morena clara', '#e8b07a'),
+      cor('p4', 'Morena', '#c98a52'), cor('p5', 'Escura', '#96603a'), cor('p6', 'Bem escura', '#684226'),
+      cor('verde', 'Verde fantasia', '#9ccb7e'), cor('azul', 'Azul fantasia', '#93bce8'),
+      cor('roxo', 'Roxo fantasia', '#b79ae0'), cor('rosa', 'Rosa fantasia', '#f4b8cf'),
+      cor('cinza', 'Cinza fantasia', '#b4b4be'), cor('gosma', 'Gosma roxa escura', '#2e1a47')],
+    cabelo: [cor('preto', 'Preto', '#2a2438'), cor('castanho', 'Castanho', '#6b4429'), cor('loiro', 'Loiro', '#f0d47c'),
+      cor('ruivo', 'Ruivo', '#d96f3f'), cor('branco', 'Branco', '#f4f1fa'), cor('cinza', 'Cinza', '#a9a9b8'),
+      cor('azul', 'Azul', '#4a7de0'), cor('roxo', 'Roxo', '#8b5cf6'), cor('rosa', 'Rosa', '#f49ac1'),
+      cor('verde', 'Verde', '#4cb877'), cor('vermelho', 'Vermelho', '#d64545'), cor('turquesa', 'Turquesa', '#3fc1c9')],
+    roupa: [cor('roxo', 'Roxo', '#6d43b8'), cor('preto', 'Preto', '#2c2838'), cor('azul', 'Azul', '#35579e'),
+      cor('vermelho', 'Vermelho', '#b03a3a'), cor('floresta', 'Verde floresta', '#35704a'), cor('cobre', 'Cobre', '#c47b42'),
+      cor('branco', 'Branco', '#f0ebf7'), cor('amarelo', 'Amarelo', '#e8b84b'), cor('rosa', 'Rosa', '#dd84ae'),
+      cor('cinza', 'Cinza', '#777d8c'), cor('marrom', 'Marrom', '#7d5636'), cor('turquesa', 'Turquesa', '#2f9aa5')],
+    olhos: [cor('castanho', 'Castanho', '#6b4429'), cor('preto', 'Preto', '#2a2438'), cor('azul', 'Azul', '#3a6fd8'),
+      cor('verde', 'Verde', '#2f9e5f'), cor('roxo', 'Roxo', '#8b5cf6'), cor('rosa', 'Rosa', '#e87fb0'),
+      cor('vermelho', 'Vermelho', '#c0392b'), cor('dourado', 'Dourado', '#d9a441'), cor('cinza', 'Cinza', '#8a93a8'),
+      cor('turquesa', 'Turquesa', '#2fb3c9')],
   };
   const op = (id, nome) => ({ id, nome });
   const OPCOES = {
     especie: [op('humano', 'Humano'), op('gosma', 'Gosma')],
     pele: PALETAS.pele, cabeloCor: PALETAS.cabelo, roupaCor: PALETAS.roupa, capaCor: PALETAS.roupa,
-    corpo: [op('magro', 'Magro'), op('normal', 'Normal'), op('forte', 'Forte'), op('baixo', 'Baixo')],
-    cabelo: [op('curto', 'Curto'), op('longo', 'Longo'), op('espetado', 'Espetado'), op('moicano', 'Moicano'),
-      op('coque', 'Coque'), op('tranca', 'Trança'), op('franja', 'Franja'), op('careca', 'Careca')],
-    roupa: [op('tunica', 'Túnica'), op('armadura', 'Armadura'), op('manto', 'Manto de mago'),
-      op('explorador', 'Explorador'), op('nobre', 'Nobre'), op('tunica-longa', 'Túnica longa')],
-    cabeca: [op('nenhum', 'Nada'), op('chapeu-mago', 'Chapéu de mago'), op('capuz', 'Capuz'), op('coroa', 'Coroa'),
-      op('chifres', 'Chifres'), op('orelhas-elfo', 'Orelhas de elfo'), op('orelhas-gato', 'Orelhas de gato'),
-      op('bandana', 'Bandana')],
+    detalheCor: PALETAS.roupa, olhosCor: PALETAS.olhos,
+    corpo: [op('normal', 'Normal'), op('magro', 'Magro'), op('forte', 'Forte'), op('baixo', 'Baixinho')],
+    olhos: [op('redondos', 'Redondos'), op('puxados', 'Puxados'), op('caidos', 'Caídos'),
+      op('brilhantes', 'Brilhantes'), op('fechados', 'Fechados felizes'), op('piscando', 'Piscando'),
+      op('serios', 'Sérios'), op('coracao', 'Coração')],
+    boca: [op('sorriso', 'Sorriso'), op('aberta', 'Aberta feliz'), op('gato', 'Boca de gato'),
+      op('seria', 'Séria'), op('o', 'Surpresa (o)'), op('lingua', 'Língua de fora'),
+      op('dente', 'Dentinho'), op('triste', 'Triste')],
+    sobrancelha: [op('normal', 'Normal'), op('brava', 'Brava'), op('triste', 'Triste'),
+      op('levantada', 'Levantada'), op('grossa', 'Grossa'), op('nenhuma', 'Nenhuma')],
+    cabelo: [op('franja', 'Franja'), op('curto', 'Curto'), op('franja-reta', 'Franja reta'),
+      op('lateral', 'Lateral'), op('cacheado', 'Cacheado'), op('espetado', 'Espetado'),
+      op('moicano', 'Moicano'), op('coque', 'Coque'), op('dois-coques', 'Dois coques'),
+      op('rabo', 'Rabo de cavalo'), op('raspado', 'Raspado'), op('careca', 'Careca')],
+    cabeloTras: [op('nenhum', 'Nada atrás'), op('curto', 'Curto atrás'), op('longo', 'Longo'),
+      op('ondulado', 'Ondulado longo'), op('tranca', 'Trança'), op('duas-trancas', 'Duas tranças')],
+    roupa: [op('casual', 'Casual'), op('moletom', 'Moletom'), op('jaqueta', 'Jaqueta'),
+      op('terno', 'Terno'), op('vestido', 'Vestido'), op('tunica', 'Túnica'),
+      op('armadura', 'Armadura leve'), op('manto', 'Manto de mago'), op('explorador', 'Explorador'),
+      op('nobre', 'Nobre'), op('tunica-longa', 'Túnica longa')],
+    cabeca: [op('nenhum', 'Nada'), op('laco', 'Laço'), op('flor', 'Flor'), op('bone', 'Boné'),
+      op('fones', 'Fones'), op('chapeu-mago', 'Chapéu de mago'), op('capuz', 'Capuz'),
+      op('coroa', 'Coroa'), op('tiara', 'Tiara'), op('chifres', 'Chifres'),
+      op('orelhas-elfo', 'Orelhas de elfo'), op('orelhas-gato', 'Orelhas de gato'), op('bandana', 'Bandana')],
     capa: [op('nenhuma', 'Sem capa')].concat(PALETAS.roupa),
-    arma: [op('nenhuma', 'Sem arma'), op('espada', 'Espada'), op('cajado', 'Cajado'), op('arco', 'Arco'),
-      op('machado', 'Machado'), op('adaga', 'Adaga'), op('varinha', 'Varinha')],
-    mao2: [op('nenhum', 'Mão livre'), op('escudo', 'Escudo'), op('livro', 'Livro'), op('tocha', 'Tocha')],
-    oculos: [op('nenhum', 'Sem óculos'), op('redondos', 'Redondos'), op('escuros', 'Escuros'),
-      op('monoculo', 'Monóculo'), op('tapa-olho', 'Tapa-olho')],
-    extras: [op('barba', 'Barba'), op('sardas', 'Sardas'), op('cicatriz', 'Cicatriz'),
-      op('brinco', 'Brinco'), op('cachecol', 'Cachecol'), op('bochechas', 'Bochechas rosadas')],
+    arma: [op('nenhuma', 'Sem item'), op('espada', 'Espada'), op('cajado', 'Cajado'), op('arco', 'Arco'),
+      op('machado', 'Machado'), op('adaga', 'Adaga'), op('varinha', 'Varinha'), op('flor-item', 'Flor')],
+    mao2: [op('nenhum', 'Mão livre'), op('escudo', 'Escudo'), op('livro', 'Livro'),
+      op('tocha', 'Tocha'), op('pocao', 'Poção'), op('pelucia', 'Pelúcia')],
+    oculos: [op('nenhum', 'Sem óculos'), op('redondos', 'Redondos'), op('quadrados', 'Quadrados'),
+      op('escuros', 'Escuros'), op('monoculo', 'Monóculo'), op('tapa-olho', 'Tapa-olho')],
+    extras: [op('bochechas', 'Bochechas rosadas'), op('sardas', 'Sardas'), op('cicatriz', 'Cicatriz'),
+      op('brinco', 'Brincos'), op('cachecol', 'Cachecol'), op('barba', 'Barba'),
+      op('band-aid', 'Curativo'), op('pinta', 'Pinta charmosa'), op('colar', 'Colar')],
     expressao: [op('neutro', 'Neutro'), op('feliz', 'Feliz'), op('bravo', 'Bravo'),
       op('surpreso', 'Surpreso'), op('triste', 'Triste'), op('piscando', 'Piscando')],
     pose: [op('parado', 'Parado'), op('acenando', 'Acenando'), op('batalha', 'Pronto p/ batalha'),
       op('meditando', 'Meditando')],
-    fundo: [op('transparente', 'Transparente'), op('circulo', 'Círculo'), op('floresta', 'Floresta'),
-      op('noite', 'Noite'), op('por-do-sol', 'Pôr do sol'), op('masmorra', 'Masmorra')],
+    fundo: [op('transparente', 'Transparente'), op('circulo', 'Círculo roxo'), op('roxo', 'Roxo escuro'),
+      op('rosa', 'Rosa suave'), op('azul', 'Azul noite'), op('verde', 'Verde suave'),
+      op('floresta', 'Floresta'), op('noite', 'Noite'), op('por-do-sol', 'Pôr do sol'), op('masmorra', 'Masmorra')],
   };
-  const CONFIG_PADRAO = { especie: 'humano', pele: 'p2', corpo: 'normal', cabelo: 'curto',
-    cabeloCor: 'castanho', roupa: 'tunica', roupaCor: 'floresta', cabeca: 'nenhum', capa: 'nenhuma',
-    arma: 'nenhuma', mao2: 'nenhum', oculos: 'nenhum', extras: [], expressao: 'neutro',
-    pose: 'parado', fundo: 'transparente' };
+  const CONFIG_PADRAO = { especie: 'humano', pele: 'p2', corpo: 'normal',
+    olhos: 'redondos', olhosCor: 'castanho', boca: 'sorriso', sobrancelha: 'normal',
+    cabelo: 'franja', cabeloTras: 'nenhum', cabeloCor: 'castanho',
+    roupa: 'casual', roupaCor: 'roxo', detalheCor: 'preto', cabeca: 'nenhum', capa: 'nenhuma',
+    arma: 'nenhuma', mao2: 'nenhum', oculos: 'nenhum', extras: ['bochechas'],
+    expressao: 'neutro', pose: 'parado', fundo: 'transparente' };
 
   function normalizarConfig(cfg) {
-    const c = Object.assign({}, CONFIG_PADRAO, (cfg && typeof cfg === 'object') ? cfg : {});
+    const entrada = (cfg && typeof cfg === 'object') ? cfg : {};
+    const c = Object.assign({}, CONFIG_PADRAO, entrada);
+    /* compat: configs antigas usavam expressao e cabelo longo/trança */
+    if (!entrada.olhos && entrada.expressao) {
+      const mapa = { feliz: ['fechados', 'aberta', 'normal'], bravo: ['serios', 'seria', 'brava'],
+        surpreso: ['redondos', 'o', 'levantada'], triste: ['caidos', 'triste', 'triste'],
+        piscando: ['piscando', 'gato', 'normal'], neutro: ['redondos', 'sorriso', 'normal'] };
+      const m = mapa[entrada.expressao] || mapa.neutro;
+      c.olhos = m[0]; c.boca = m[1]; c.sobrancelha = m[2];
+    }
+    if (entrada.cabelo === 'longo') { c.cabelo = 'franja'; if (!entrada.cabeloTras) c.cabeloTras = 'longo'; }
+    if (entrada.cabelo === 'tranca') { c.cabelo = 'franja'; if (!entrada.cabeloTras) c.cabeloTras = 'tranca'; }
     Object.keys(OPCOES).forEach((k) => {
       if (k === 'extras') {
         c.extras = (Array.isArray(c.extras) ? c.extras : [])
@@ -279,47 +317,75 @@ const FichaLogica = (() => {
   const hexDe = (paleta, id) => (paleta.find((c) => c.id === id) || paleta[0]).hex;
   const escurecer = (hex, f) => {
     const n = parseInt(hex.slice(1), 16);
-    const r = Math.round(((n >> 16) & 255) * f), g = Math.round(((n >> 8) & 255) * f),
-      b = Math.round((n & 255) * f);
+    const r = Math.min(255, Math.round(((n >> 16) & 255) * f)),
+      g = Math.min(255, Math.round(((n >> 8) & 255) * f)), b = Math.min(255, Math.round((n & 255) * f));
     return '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
   };
+  const clarear = (hex, f) => {
+    const n = parseInt(hex.slice(1), 16);
+    const m = (v) => Math.round(v + (255 - v) * f);
+    return '#' + [m((n >> 16) & 255), m((n >> 8) & 255), m(n & 255)]
+      .map((v) => v.toString(16).padStart(2, '0')).join('');
+  };
+  const INK = '#241433';
+  const contorno = ' stroke="' + INK + '" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"';
 
   const PRESETS = [
-    { id: 'ryn', nome: 'Ryn', config: { especie: 'gosma', pele: 'gosma', expressao: 'neutro',
-      cabeca: 'nenhum', fundo: 'transparente', extras: [], oculos: 'nenhum', arma: 'nenhuma', mao2: 'nenhum' } },
-    { id: 'maga', nome: 'Maga da floresta', config: { especie: 'humano', pele: 'p2', cabelo: 'longo',
-      cabeloCor: 'roxo', roupa: 'manto', roupaCor: 'roxo', cabeca: 'chapeu-mago', capa: 'preto',
-      arma: 'cajado', mao2: 'livro', expressao: 'feliz' } },
+    { id: 'ryn', nome: 'Ryn', config: { especie: 'gosma', pele: 'gosma', olhos: 'redondos',
+      boca: 'sorriso', cabeca: 'nenhum', fundo: 'transparente', extras: [], oculos: 'nenhum',
+      arma: 'nenhuma', mao2: 'nenhum' } },
+    { id: 'investigadora', nome: 'Investigadora', config: { especie: 'humano', pele: 'p3',
+      olhos: 'puxados', olhosCor: 'roxo', boca: 'gato', cabelo: 'franja-reta', cabeloTras: 'longo',
+      cabeloCor: 'preto', roupa: 'jaqueta', roupaCor: 'preto', detalheCor: 'roxo',
+      arma: 'nenhuma', mao2: 'livro', extras: ['bochechas', 'brinco'], pose: 'parado' } },
+    { id: 'maga', nome: 'Maga roxa', config: { especie: 'humano', pele: 'p2', olhos: 'brilhantes',
+      olhosCor: 'roxo', boca: 'aberta', cabelo: 'franja', cabeloTras: 'ondulado', cabeloCor: 'roxo',
+      roupa: 'manto', roupaCor: 'roxo', detalheCor: 'preto', cabeca: 'chapeu-mago', capa: 'preto',
+      arma: 'cajado', mao2: 'livro', extras: ['bochechas'] } },
     { id: 'guerreiro', nome: 'Guerreiro', config: { especie: 'humano', pele: 'p4', corpo: 'forte',
-      cabelo: 'curto', cabeloCor: 'preto', roupa: 'armadura', roupaCor: 'cinza', arma: 'espada',
-      mao2: 'escudo', pose: 'batalha', expressao: 'bravo', extras: ['cicatriz'] } },
-    { id: 'exploradora', nome: 'Exploradora', config: { especie: 'humano', pele: 'p3', cabelo: 'tranca',
+      olhos: 'serios', olhosCor: 'preto', boca: 'seria', sobrancelha: 'brava', cabelo: 'espetado',
+      cabeloCor: 'preto', roupa: 'armadura', roupaCor: 'cinza', arma: 'espada', mao2: 'escudo',
+      pose: 'batalha', extras: ['cicatriz'] } },
+    { id: 'exploradora', nome: 'Exploradora', config: { especie: 'humano', pele: 'p3',
+      olhos: 'redondos', olhosCor: 'verde', boca: 'aberta', cabelo: 'franja', cabeloTras: 'tranca',
       cabeloCor: 'ruivo', roupa: 'explorador', roupaCor: 'floresta', arma: 'arco', mao2: 'tocha',
-      extras: ['sardas'], expressao: 'feliz', pose: 'acenando' } },
-    { id: 'rainha', nome: 'Rainha', config: { especie: 'humano', pele: 'p5', cabelo: 'coque',
-      cabeloCor: 'preto', roupa: 'nobre', roupaCor: 'vermelho', cabeca: 'coroa', capa: 'vermelho',
-      extras: ['brinco'], expressao: 'neutro' } },
-    { id: 'capuz', nome: 'Capuz misterioso', config: { especie: 'humano', pele: 'p1', cabelo: 'franja',
-      cabeloCor: 'azul', roupa: 'tunica', roupaCor: 'preto', cabeca: 'capuz', arma: 'adaga',
-      oculos: 'escuros', expressao: 'neutro' } },
+      extras: ['sardas', 'bochechas'], pose: 'acenando' } },
+    { id: 'rainha', nome: 'Rainha', config: { especie: 'humano', pele: 'p5', olhos: 'puxados',
+      olhosCor: 'dourado', boca: 'sorriso', cabelo: 'coque', cabeloCor: 'preto', roupa: 'nobre',
+      roupaCor: 'vermelho', detalheCor: 'roxo', cabeca: 'coroa', capa: 'vermelho',
+      extras: ['brinco', 'colar'] } },
+    { id: 'gamer', nome: 'Gamer', config: { especie: 'humano', pele: 'p2', olhos: 'redondos',
+      olhosCor: 'castanho', boca: 'dente', cabelo: 'cacheado', cabeloCor: 'castanho',
+      roupa: 'moletom', roupaCor: 'roxo', detalheCor: 'preto', cabeca: 'fones',
+      extras: ['bochechas'], pose: 'acenando' } },
+    { id: 'capuz', nome: 'Capuz misterioso', config: { especie: 'humano', pele: 'p1',
+      olhos: 'serios', olhosCor: 'azul', boca: 'seria', cabelo: 'lateral', cabeloCor: 'azul',
+      roupa: 'tunica', roupaCor: 'preto', cabeca: 'capuz', arma: 'adaga', extras: [] } },
   ];
 
   function configAleatoria(rng) {
     const r = typeof rng === 'function' ? rng : Math.random;
     const sorteia = (lista) => lista[Math.floor(r() * lista.length) % lista.length].id;
-    const cfg = { especie: r() < 0.12 ? 'gosma' : 'humano' };
-    ['pele', 'corpo', 'cabelo', 'cabeloCor', 'roupa', 'roupaCor', 'cabeca', 'capa', 'arma',
-     'mao2', 'oculos', 'expressao', 'pose'].forEach((k) => { cfg[k] = sorteia(OPCOES[k]); });
+    const cfg = { especie: r() < 0.1 ? 'gosma' : 'humano' };
+    ['pele', 'corpo', 'olhos', 'olhosCor', 'boca', 'sobrancelha', 'cabelo', 'cabeloTras',
+     'cabeloCor', 'roupa', 'roupaCor', 'detalheCor', 'cabeca', 'capa', 'arma', 'mao2',
+     'oculos', 'pose'].forEach((k) => { cfg[k] = sorteia(OPCOES[k]); });
     if (cfg.especie === 'gosma') cfg.pele = sorteia(PALETAS.pele.slice(6));
-    cfg.extras = OPCOES.extras.filter(() => r() < 0.18).map((e) => e.id);
+    cfg.extras = OPCOES.extras.filter(() => r() < 0.16).map((e) => e.id);
+    if (r() < 0.7 && !cfg.extras.includes('bochechas')) cfg.extras.push('bochechas');
     cfg.fundo = 'transparente';
     return normalizarConfig(cfg);
   }
 
-  /* --- Desenho SVG em camadas (arte própria, viewBox 200x260) --- */
+  /* --- Desenho chibi em camadas (arte própria, viewBox 200x260) ---
+     Cabeça grande (centro 100,84), corpo pequeno, traço limpo com contorno. */
   function svgFundo(fundo) {
-    if (fundo === 'circulo') return '<circle cx="100" cy="128" r="96" fill="#24382a"/>' +
-      '<circle cx="100" cy="128" r="96" fill="none" stroke="#b87333" stroke-width="5"/>';
+    const solido = { roxo: '#241243', rosa: '#f7d7e6', azul: '#1c2450', verde: '#cfe8d2' };
+    if (solido[fundo]) return '<rect width="200" height="260" fill="' + solido[fundo] + '"/>' +
+      '<circle cx="100" cy="128" r="88" fill="#ffffff" opacity="0.14"/>';
+    if (fundo === 'circulo') return '<circle cx="100" cy="128" r="97" fill="#2a1650"/>' +
+      '<circle cx="100" cy="128" r="97" fill="none" stroke="#8b5cf6" stroke-width="5"/>' +
+      '<circle cx="100" cy="128" r="82" fill="#ffffff" opacity="0.07"/>';
     if (fundo === 'floresta') return '<rect width="200" height="260" fill="#bfe3c8"/>' +
       '<rect y="205" width="200" height="55" fill="#4a7a52"/>' +
       '<path d="M18 210 L42 110 L66 210 Z" fill="#2f5d3a"/><path d="M134 210 L158 96 L182 210 Z" fill="#356847"/>' +
@@ -337,205 +403,348 @@ const FichaLogica = (() => {
         '" stroke="#2c2c34" stroke-width="3"/>').join('') +
       '<circle cx="172" cy="70" r="26" fill="#f2a65a" opacity="0.35"/>' +
       '<rect y="222" width="200" height="38" fill="#2c2c34"/>';
-    return ''; // transparente
-  }
-
-  function svgRosto(c, cx, cy, r, gosma) {
-    const ex = r * 0.42, ey = cy - r * 0.05, ink = '#26222e';
-    let olhos = '';
-    if (gosma) { // olhos brancos grandes (assinatura do Ryn)
-      olhos = '<ellipse cx="' + (cx - ex) + '" cy="' + ey + '" rx="' + r * 0.2 + '" ry="' + r * 0.3 + '" fill="#ffffff"/>' +
-        '<ellipse cx="' + (cx + ex) + '" cy="' + ey + '" rx="' + r * 0.2 + '" ry="' + r * 0.3 + '" fill="#ffffff"/>';
-      if (c.expressao === 'feliz') olhos = '<path d="M' + (cx - ex - 7) + ' ' + ey + ' Q' + (cx - ex) + ' ' +
-        (ey - 9) + ' ' + (cx - ex + 7) + ' ' + ey + '" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round"/>' +
-        '<path d="M' + (cx + ex - 7) + ' ' + ey + ' Q' + (cx + ex) + ' ' + (ey - 9) + ' ' + (cx + ex + 7) + ' ' +
-        ey + '" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round"/>';
-    } else if (c.expressao === 'feliz') {
-      olhos = [-1, 1].map((s) => '<path d="M' + (cx + s * ex - 6) + ' ' + ey + ' Q' + (cx + s * ex) + ' ' +
-        (ey - 8) + ' ' + (cx + s * ex + 6) + ' ' + ey + '" stroke="' + ink + '" stroke-width="3" fill="none" stroke-linecap="round"/>').join('');
-    } else if (c.expressao === 'piscando') {
-      olhos = '<circle cx="' + (cx - ex) + '" cy="' + ey + '" r="3.4" fill="' + ink + '"/>' +
-        '<path d="M' + (cx + ex - 6) + ' ' + ey + ' L' + (cx + ex + 6) + ' ' + ey + '" stroke="' + ink +
-        '" stroke-width="3" stroke-linecap="round"/>';
-    } else {
-      const ry = c.expressao === 'surpreso' ? 5 : 4;
-      olhos = [-1, 1].map((s) => '<ellipse cx="' + (cx + s * ex) + '" cy="' + ey + '" rx="3.4" ry="' + ry +
-        '" fill="' + ink + '"/>').join('');
-    }
-    let sobrancelhas = '';
-    if (!gosma && c.expressao === 'bravo') sobrancelhas = [-1, 1].map((s) =>
-      '<path d="M' + (cx + s * ex - 7) + ' ' + (ey - 11) + ' L' + (cx + s * ex + (s < 0 ? 7 : -7)) + ' ' +
-      (ey - 6) + '" stroke="' + ink + '" stroke-width="3" stroke-linecap="round"/>').join('');
-    if (!gosma && c.expressao === 'triste') sobrancelhas = [-1, 1].map((s) =>
-      '<path d="M' + (cx + s * ex - 7) + ' ' + (ey - 6) + ' L' + (cx + s * ex + (s < 0 ? 7 : -7)) + ' ' +
-      (ey - 11) + '" stroke="' + ink + '" stroke-width="3" stroke-linecap="round"/>').join('');
-    const my = cy + r * 0.42, mc = gosma ? '#ffffff' : ink;
-    const bocas = {
-      neutro: '<path d="M' + (cx - 6) + ' ' + my + ' L' + (cx + 6) + ' ' + my + '" stroke="' + mc + '" stroke-width="3" stroke-linecap="round"/>',
-      feliz: '<path d="M' + (cx - 9) + ' ' + (my - 3) + ' Q' + cx + ' ' + (my + 9) + ' ' + (cx + 9) + ' ' + (my - 3) +
-        '" stroke="' + mc + '" stroke-width="3" fill="none" stroke-linecap="round"/>',
-      bravo: '<path d="M' + (cx - 7) + ' ' + (my + 4) + ' Q' + cx + ' ' + (my - 4) + ' ' + (cx + 7) + ' ' + (my + 4) +
-        '" stroke="' + mc + '" stroke-width="3" fill="none" stroke-linecap="round"/>',
-      surpreso: '<ellipse cx="' + cx + '" cy="' + my + '" rx="5" ry="7" fill="' + mc + '"/>',
-      triste: '<path d="M' + (cx - 7) + ' ' + (my + 5) + ' Q' + cx + ' ' + (my - 3) + ' ' + (cx + 7) + ' ' + (my + 5) +
-        '" stroke="' + mc + '" stroke-width="3" fill="none" stroke-linecap="round"/>',
-      piscando: '<path d="M' + (cx - 8) + ' ' + (my - 2) + ' Q' + cx + ' ' + (my + 7) + ' ' + (cx + 9) + ' ' + (my - 4) +
-        '" stroke="' + mc + '" stroke-width="3" fill="none" stroke-linecap="round"/>',
-    };
-    let extras = '';
-    if (c.extras.includes('sardas') && !gosma) extras += [[-16, 6], [-11, 9], [11, 9], [16, 6]].map((p) =>
-      '<circle cx="' + (cx + p[0]) + '" cy="' + (cy + p[1]) + '" r="1.6" fill="#a9713f"/>').join('');
-    if (c.extras.includes('bochechas')) extras += [-1, 1].map((s) =>
-      '<ellipse cx="' + (cx + s * r * 0.62) + '" cy="' + (cy + r * 0.28) + '" rx="7" ry="4.5" fill="#f2a0a0" opacity="0.65"/>').join('');
-    if (c.extras.includes('cicatriz') && !gosma) extras += '<path d="M' + (cx + ex + 4) + ' ' + (ey - 12) +
-      ' L' + (cx + ex - 2) + ' ' + (ey + 10) + '" stroke="#c98a7a" stroke-width="2.4" stroke-linecap="round"/>';
-    if (c.extras.includes('brinco')) extras += '<circle cx="' + (cx - r - 1) + '" cy="' + (cy + r * 0.32) +
-      '" r="3.4" fill="none" stroke="#e8c96a" stroke-width="2.4"/>';
-    return olhos + sobrancelhas + bocas[c.expressao] + extras;
-  }
-
-  function svgOculos(c, cx, cy, r) {
-    const ex = r * 0.42, ey = cy - r * 0.05;
-    if (c.oculos === 'redondos') return [-1, 1].map((s) => '<circle cx="' + (cx + s * ex) + '" cy="' + ey +
-      '" r="10" fill="none" stroke="#3a3a44" stroke-width="2.6"/>').join('') +
-      '<line x1="' + (cx - ex + 10) + '" y1="' + ey + '" x2="' + (cx + ex - 10) + '" y2="' + ey + '" stroke="#3a3a44" stroke-width="2.6"/>';
-    if (c.oculos === 'escuros') return '<rect x="' + (cx - r * 0.78) + '" y="' + (ey - 8) + '" width="' +
-      r * 1.56 + '" height="15" rx="6" fill="#1c1c22"/>';
-    if (c.oculos === 'monoculo') return '<circle cx="' + (cx + ex) + '" cy="' + ey +
-      '" r="10" fill="rgba(255,255,255,0.18)" stroke="#b87333" stroke-width="2.6"/>' +
-      '<path d="M' + (cx + ex + 8) + ' ' + (ey + 7) + ' Q' + (cx + r) + ' ' + (cy + r) + ' ' + (cx + r * 0.7) +
-      ' ' + (cy + r * 1.5) + '" stroke="#b87333" stroke-width="2" fill="none"/>';
-    if (c.oculos === 'tapa-olho') return '<circle cx="' + (cx - ex) + '" cy="' + ey + '" r="10" fill="#1c1c22"/>' +
-      '<path d="M' + (cx - r) + ' ' + (cy - r * 0.7) + ' L' + (cx + r) + ' ' + (cy + r * 0.15) +
-      '" stroke="#1c1c22" stroke-width="3.4"/>';
     return '';
   }
 
-  function svgCabecaItem(c, cx, cy, r, corRoupa, corPele) {
-    const topo = cy - r;
-    switch (c.cabeca) {
-      case 'chapeu-mago': return '<path d="M' + (cx - r * 0.72) + ' ' + (topo + 8) + ' Q' + (cx - 6) + ' ' +
-        (topo - 52) + ' ' + (cx + 26) + ' ' + (topo - 62) + ' Q' + (cx + 12) + ' ' + (topo - 34) + ' ' +
-        (cx + r * 0.72) + ' ' + (topo + 8) + ' Z" fill="' + escurecer(corRoupa, 0.8) + '"/>' +
-        '<ellipse cx="' + cx + '" cy="' + (topo + 9) + '" rx="' + r * 1.25 + '" ry="8" fill="' + corRoupa + '"/>' +
-        '<path d="M' + (cx - 4) + ' ' + (topo - 30) + ' l2.4 5 5 .7 -3.6 3.5 .9 5 -4.7-2.4 -4.7 2.4 .9-5 -3.6-3.5 5-.7 Z" fill="#e8c96a"/>';
-      case 'capuz': return '<path d="M' + (cx - r - 7) + ' ' + (cy + r * 0.9) + ' Q' + (cx - r - 10) + ' ' +
-        (topo - 14) + ' ' + cx + ' ' + (topo - 14) + ' Q' + (cx + r + 10) + ' ' + (topo - 14) + ' ' +
-        (cx + r + 7) + ' ' + (cy + r * 0.9) + ' L' + (cx + r * 0.72) + ' ' + (cy + r * 0.9) +
-        ' Q' + (cx + r * 0.8) + ' ' + (topo + 4) + ' ' + cx + ' ' + (topo + 2) + ' Q' + (cx - r * 0.8) + ' ' +
-        (topo + 4) + ' ' + (cx - r * 0.72) + ' ' + (cy + r * 0.9) + ' Z" fill="' + escurecer(corRoupa, 0.75) + '"/>';
-      case 'coroa': return '<path d="M' + (cx - 20) + ' ' + (topo + 6) + ' L' + (cx - 20) + ' ' + (topo - 14) +
-        ' L' + (cx - 9) + ' ' + (topo - 4) + ' L' + cx + ' ' + (topo - 20) + ' L' + (cx + 9) + ' ' + (topo - 4) +
-        ' L' + (cx + 20) + ' ' + (topo - 14) + ' L' + (cx + 20) + ' ' + (topo + 6) + ' Z" fill="#e8c96a" stroke="#b8860b" stroke-width="2"/>' +
-        '<circle cx="' + cx + '" cy="' + (topo - 2) + '" r="3.6" fill="#c0392b"/>';
-      case 'chifres': return [-1, 1].map((s) => '<path d="M' + (cx + s * r * 0.62) + ' ' + (topo + 8) +
-        ' Q' + (cx + s * (r + 14)) + ' ' + (topo - 16) + ' ' + (cx + s * (r + 4)) + ' ' + (topo - 30) +
-        ' Q' + (cx + s * r * 0.95) + ' ' + (topo - 8) + ' ' + (cx + s * r * 0.86) + ' ' + (topo + 10) +
-        ' Z" fill="#e8ddc8" stroke="#b8a888" stroke-width="2"/>').join('');
-      case 'orelhas-elfo': return [-1, 1].map((s) => '<path d="M' + (cx + s * (r - 3)) + ' ' + (cy - 6) +
-        ' L' + (cx + s * (r + 20)) + ' ' + (cy - 20) + ' L' + (cx + s * (r - 2)) + ' ' + (cy + 8) +
-        ' Z" fill="' + corPele + '"/>').join('');
-      case 'orelhas-gato': return [-1, 1].map((s) => '<path d="M' + (cx + s * r * 0.78) + ' ' + (topo + 10) +
-        ' L' + (cx + s * r * 0.92) + ' ' + (topo - 18) + ' L' + (cx + s * r * 0.28) + ' ' + (topo - 2) +
-        ' Z" fill="' + escurecer(corPele, 0.85) + '"/><path d="M' + (cx + s * r * 0.68) + ' ' + (topo + 2) +
-        ' L' + (cx + s * r * 0.8) + ' ' + (topo - 10) + ' L' + (cx + s * r * 0.42) + ' ' + (topo - 1) +
-        ' Z" fill="#f2a0b5"/>').join('');
-      case 'bandana': return '<path d="M' + (cx - r) + ' ' + (cy - r * 0.42) + ' Q' + cx + ' ' + (topo - 8) +
-        ' ' + (cx + r) + ' ' + (cy - r * 0.42) + ' L' + (cx + r) + ' ' + (cy - r * 0.14) + ' Q' + cx + ' ' +
-        (topo + 8) + ' ' + (cx - r) + ' ' + (cy - r * 0.14) + ' Z" fill="#9e2b25"/>' +
-        '<path d="M' + (cx + r - 2) + ' ' + (cy - r * 0.3) + ' l14 8 -12 6 Z" fill="#9e2b25"/>';
+  function svgOlho(c, cx, cy, s, corOlho) {
+    const x = cx + s * 25, y = cy + 4;
+    if (c.olhos === 'fechados' || (c.olhos === 'piscando' && s > 0)) {
+      return '<path d="M' + (x - 11) + ' ' + y + ' Q' + x + ' ' + (y - 12) + ' ' + (x + 11) + ' ' + y +
+        '" stroke="' + INK + '" stroke-width="4.4" fill="none" stroke-linecap="round"/>';
+    }
+    if (c.olhos === 'coracao') {
+      return '<path d="M' + x + ' ' + (y + 10) + ' C' + (x - 16) + ' ' + (y - 2) + ' ' + (x - 10) + ' ' +
+        (y - 14) + ' ' + x + ' ' + (y - 6) + ' C' + (x + 10) + ' ' + (y - 14) + ' ' + (x + 16) + ' ' +
+        (y - 2) + ' ' + x + ' ' + (y + 10) + ' Z" fill="#e87fb0"' + contorno + '/>';
+    }
+    const forma = { redondos: [11, 15], puxados: [12, 11], caidos: [11, 13],
+      brilhantes: [12, 16], piscando: [11, 15], serios: [11, 10] }[c.olhos] || [11, 15];
+    const inclinacao = c.olhos === 'puxados' ? s * -10 : c.olhos === 'caidos' ? s * 10 : 0;
+    let olho = '<g transform="rotate(' + inclinacao + ' ' + x + ' ' + y + ')">' +
+      '<ellipse cx="' + x + '" cy="' + y + '" rx="' + forma[0] + '" ry="' + forma[1] + '" fill="#ffffff"/>' +
+      '<ellipse cx="' + x + '" cy="' + (y + 2) + '" rx="' + (forma[0] - 3.4) + '" ry="' + (forma[1] - 3.4) +
+      '" fill="' + corOlho + '"/>' +
+      '<ellipse cx="' + x + '" cy="' + (y + 3) + '" rx="3.6" ry="5.4" fill="' + INK + '"/>' +
+      '<circle cx="' + (x - 3) + '" cy="' + (y - 4) + '" r="3" fill="#ffffff"/>' +
+      '<circle cx="' + (x + 3.4) + '" cy="' + (y + 6) + '" r="1.8" fill="#ffffff" opacity="0.9"/>';
+    if (c.olhos === 'brilhantes') {
+      olho += '<path d="M' + x + ' ' + (y - 7) + ' l2 4.6 4.6 2 -4.6 2 -2 4.6 -2-4.6 -4.6-2 4.6-2 Z" fill="#ffffff"/>';
+    }
+    olho += '<path d="M' + (x - forma[0] - 1) + ' ' + (y - 3) + ' Q' + x + ' ' + (y - forma[1] - 5) + ' ' +
+      (x + forma[0] + 1) + ' ' + (y - 3) + '" stroke="' + INK + '" stroke-width="4.6" fill="none" stroke-linecap="round"/>';
+    if (c.olhos === 'puxados' || c.olhos === 'brilhantes') {
+      olho += '<path d="M' + (x + s * (forma[0] + 1)) + ' ' + (y - 4) + ' l' + (s * 6) + ' -4" stroke="' + INK +
+        '" stroke-width="3.6" stroke-linecap="round"/>';
+    }
+    if (c.olhos === 'serios') {
+      olho += '<path d="M' + (x - forma[0] - 2) + ' ' + (y - forma[1] + 1) + ' L' + (x + forma[0] + 2) + ' ' +
+        (y - forma[1] + 1) + '" stroke="' + INK + '" stroke-width="4" stroke-linecap="round"/>';
+    }
+    return olho + '</g>';
+  }
+
+  function svgBoca(c, cx, cy, gosma) {
+    const x = cx, y = cy + 30, mc = gosma ? '#ffffff' : INK;
+    const traco = ' stroke="' + mc + '" stroke-width="3.6" fill="none" stroke-linecap="round"';
+    switch (c.boca) {
+      case 'aberta': return '<path d="M' + (x - 11) + ' ' + y + ' Q' + x + ' ' + (y + 4) + ' ' + (x + 11) + ' ' + y +
+        ' Q' + x + ' ' + (y + 20) + ' ' + (x - 11) + ' ' + y + ' Z" fill="#8e3b4d"' + contorno + '/>' +
+        '<path d="M' + (x - 6) + ' ' + (y + 11) + ' Q' + x + ' ' + (y + 7) + ' ' + (x + 6) + ' ' + (y + 11) +
+        ' Q' + x + ' ' + (y + 17) + ' ' + (x - 6) + ' ' + (y + 11) + ' Z" fill="#f49ac1"/>';
+      case 'gato': return '<path d="M' + (x - 12) + ' ' + y + ' Q' + (x - 6) + ' ' + (y + 8) + ' ' + x + ' ' + y +
+        ' Q' + (x + 6) + ' ' + (y + 8) + ' ' + (x + 12) + ' ' + y + '"' + traco + '/>';
+      case 'seria': return '<path d="M' + (x - 8) + ' ' + (y + 3) + ' L' + (x + 8) + ' ' + (y + 3) + '"' + traco + '/>';
+      case 'o': return '<ellipse cx="' + x + '" cy="' + (y + 4) + '" rx="6.4" ry="8.4" fill="#8e3b4d"' + contorno + '/>';
+      case 'lingua': return '<path d="M' + (x - 11) + ' ' + y + ' Q' + x + ' ' + (y + 10) + ' ' + (x + 11) + ' ' + y + '"' + traco + '/>' +
+        '<path d="M' + (x + 1) + ' ' + (y + 6) + ' q10 2 8 12 q-7 4 -13 -2 q-1 -7 5 -10 Z" fill="#f49ac1"' + contorno + '/>';
+      case 'dente': return '<path d="M' + (x - 12) + ' ' + y + ' Q' + x + ' ' + (y + 13) + ' ' + (x + 12) + ' ' + y +
+        ' Q' + x + ' ' + (y + 5) + ' ' + (x - 12) + ' ' + y + ' Z" fill="#ffffff"' + contorno + '/>' +
+        '<path d="M' + (x + 2) + ' ' + (y + 6) + ' l3 8 4 -7 Z" fill="#ffffff"' + contorno + '/>';
+      case 'triste': return '<path d="M' + (x - 10) + ' ' + (y + 9) + ' Q' + x + ' ' + (y - 2) + ' ' + (x + 10) + ' ' + (y + 9) + '"' + traco + '/>';
+      default: return '<path d="M' + (x - 11) + ' ' + y + ' Q' + x + ' ' + (y + 11) + ' ' + (x + 11) + ' ' + y + '"' + traco + '/>';
+    }
+  }
+
+  function svgSobrancelha(c, cx, cy, corCabelo) {
+    if (c.sobrancelha === 'nenhuma') return '';
+    const y = cy - 20, larg = c.sobrancelha === 'grossa' ? 6 : 4;
+    return [-1, 1].map((s) => {
+      const x = cx + s * 25;
+      let d;
+      if (c.sobrancelha === 'brava') d = 'M' + (x - s * 12) + ' ' + (y - 4) + ' L' + (x + s * 11) + ' ' + (y + 5);
+      else if (c.sobrancelha === 'triste') d = 'M' + (x - s * 12) + ' ' + (y + 4) + ' L' + (x + s * 11) + ' ' + (y - 5);
+      else if (c.sobrancelha === 'levantada') d = 'M' + (x - 12) + ' ' + (y - 6) + ' Q' + x + ' ' + (y - 13) + ' ' + (x + 12) + ' ' + (y - 6);
+      else d = 'M' + (x - 12) + ' ' + y + ' Q' + x + ' ' + (y - 7) + ' ' + (x + 12) + ' ' + y;
+      return '<path d="' + d + '" stroke="' + escurecer(corCabelo, 0.75) + '" stroke-width="' + larg +
+        '" fill="none" stroke-linecap="round"/>';
+    }).join('');
+  }
+
+  function svgRosto(c, cx, cy, gosma, corOlho, corCabelo) {
+    let s = '';
+    if (gosma) {
+      s += [-1, 1].map((lado) => '<ellipse cx="' + (cx + lado * 25) + '" cy="' + (cy + 4) +
+        '" rx="12" ry="18" fill="#ffffff"/><circle cx="' + (cx + lado * 21) + '" cy="' + (cy - 3) +
+        '" r="3.4" fill="#2e1a47" opacity="0.25"/>').join('');
+      if (c.olhos === 'fechados') s = [-1, 1].map((lado) => '<path d="M' + (cx + lado * 25 - 12) + ' ' +
+        (cy + 4) + ' Q' + (cx + lado * 25) + ' ' + (cy - 9) + ' ' + (cx + lado * 25 + 12) + ' ' + (cy + 4) +
+        '" stroke="#ffffff" stroke-width="5" fill="none" stroke-linecap="round"/>').join('');
+    } else {
+      s += svgSobrancelha(c, cx, cy, corCabelo);
+      s += svgOlho(c, cx, cy, -1, corOlho) + svgOlho(c, cx, cy, 1, corOlho);
+      s += '<path d="M' + (cx + 1) + ' ' + (cy + 16) + ' q4 4 -1 7" stroke="' + INK +
+        '" stroke-width="2.6" fill="none" stroke-linecap="round" opacity="0.55"/>';
+    }
+    s += svgBoca(c, cx, cy, gosma);
+    if (c.extras.includes('bochechas')) s += [-1, 1].map((lado) =>
+      '<ellipse cx="' + (cx + lado * 40) + '" cy="' + (cy + 24) + '" rx="11" ry="6.4" fill="#f49ac1" opacity="0.55"/>').join('');
+    if (!gosma && c.extras.includes('sardas')) s += [[-34, 18], [-27, 22], [-20, 19], [20, 19], [27, 22], [34, 18]]
+      .map((p) => '<circle cx="' + (cx + p[0]) + '" cy="' + (cy + p[1]) + '" r="2" fill="#b57a45"/>').join('');
+    if (!gosma && c.extras.includes('cicatriz')) s += '<path d="M' + (cx + 38) + ' ' + (cy - 12) + ' L' +
+      (cx + 30) + ' ' + (cy + 14) + '" stroke="#d99a86" stroke-width="3" stroke-linecap="round"/>';
+    if (!gosma && c.extras.includes('band-aid')) s += '<g transform="rotate(-18 ' + (cx - 40) + ' ' + (cy + 14) + ')">' +
+      '<rect x="' + (cx - 52) + '" y="' + (cy + 9) + '" width="24" height="10" rx="5" fill="#f2c894"' + contorno + '/>' +
+      '<rect x="' + (cx - 45) + '" y="' + (cy + 10.6) + '" width="10" height="6.8" rx="3" fill="#e8b07a"/></g>';
+    if (!gosma && c.extras.includes('pinta')) s += '<circle cx="' + (cx + 17) + '" cy="' + (cy + 27) + '" r="2.4" fill="' + INK + '"/>';
+    if (c.extras.includes('brinco')) s += [-1, 1].map((lado) =>
+      '<circle cx="' + (cx + lado * 57) + '" cy="' + (cy + 18) + '" r="4.6" fill="none" stroke="#e8c96a" stroke-width="3"/>').join('');
+    return s;
+  }
+
+  function svgOculos(c, cx, cy) {
+    const ey = cy + 4;
+    if (c.oculos === 'redondos' || c.oculos === 'quadrados') {
+      const forma = (s) => c.oculos === 'redondos'
+        ? '<circle cx="' + (cx + s * 25) + '" cy="' + ey + '" r="17" fill="rgba(255,255,255,0.10)" stroke="' + INK + '" stroke-width="3.6"/>'
+        : '<rect x="' + (cx + s * 25 - 17) + '" y="' + (ey - 14) + '" width="34" height="28" rx="7" fill="rgba(255,255,255,0.10)" stroke="' + INK + '" stroke-width="3.6"/>';
+      return forma(-1) + forma(1) + '<path d="M' + (cx - 8) + ' ' + ey + ' Q' + cx + ' ' + (ey - 5) + ' ' +
+        (cx + 8) + ' ' + ey + '" stroke="' + INK + '" stroke-width="3.6" fill="none"/>';
+    }
+    if (c.oculos === 'escuros') return '<path d="M' + (cx - 46) + ' ' + (ey - 10) + ' h92 l-6 24 q-20 8 -40 0 ' +
+      'q-20 8 -40 0 Z" fill="#1c1626"' + contorno + '/><path d="M' + (cx - 34) + ' ' + (ey - 4) + ' l14 12 M' +
+      (cx + 12) + ' ' + (ey - 4) + ' l14 12" stroke="#ffffff" stroke-width="3.4" opacity="0.35" stroke-linecap="round"/>';
+    if (c.oculos === 'monoculo') return '<circle cx="' + (cx + 25) + '" cy="' + ey +
+      '" r="17" fill="rgba(255,255,255,0.14)" stroke="#c47b42" stroke-width="3.6"/>' +
+      '<path d="M' + (cx + 40) + ' ' + (ey + 12) + ' Q' + (cx + 58) + ' ' + (cy + 52) + ' ' + (cx + 42) + ' ' +
+      (cy + 82) + '" stroke="#c47b42" stroke-width="2.6" fill="none"/>';
+    if (c.oculos === 'tapa-olho') return '<circle cx="' + (cx - 25) + '" cy="' + ey + '" r="16" fill="#1c1626"' + contorno + '/>' +
+      '<path d="M' + (cx - 56) + ' ' + (cy - 30) + ' L' + (cx + 56) + ' ' + (cy + 22) + '" stroke="#1c1626" stroke-width="5"/>';
+    return '';
+  }
+
+  function svgCabeloTras(c, cx, cy, corCabelo) {
+    const escuro = escurecer(corCabelo, 0.82);
+    const brilho = '<path d="M' + (cx - 38) + ' ' + (cy - 30) + ' Q' + (cx - 46) + ' ' + (cy + 30) + ' ' +
+      (cx - 40) + ' ' + (cy + 78) + '" stroke="' + clarear(corCabelo, 0.28) +
+      '" stroke-width="7" fill="none" stroke-linecap="round" opacity="0.7"/>';
+    switch (c.cabeloTras) {
+      case 'curto': return '<path d="M' + (cx - 58) + ' ' + (cy + 34) + ' Q' + (cx - 64) + ' ' + (cy - 52) + ' ' +
+        cx + ' ' + (cy - 56) + ' Q' + (cx + 64) + ' ' + (cy - 52) + ' ' + (cx + 58) + ' ' + (cy + 34) +
+        ' Q' + (cx + 30) + ' ' + (cy + 18) + ' ' + cx + ' ' + (cy + 30) + ' Q' + (cx - 30) + ' ' + (cy + 18) +
+        ' ' + (cx - 58) + ' ' + (cy + 34) + ' Z" fill="' + escuro + '"' + contorno + '/>';
+      case 'longo': return '<path d="M' + (cx - 56) + ' ' + (cy + 108) + ' Q' + (cx - 68) + ' ' + (cy - 40) + ' ' +
+        cx + ' ' + (cy - 58) + ' Q' + (cx + 68) + ' ' + (cy - 40) + ' ' + (cx + 56) + ' ' + (cy + 108) +
+        ' Q' + (cx + 28) + ' ' + (cy + 92) + ' ' + cx + ' ' + (cy + 106) + ' Q' + (cx - 28) + ' ' + (cy + 92) +
+        ' ' + (cx - 56) + ' ' + (cy + 108) + ' Z" fill="' + escuro + '"' + contorno + '/>' + brilho;
+      case 'ondulado': return '<path d="M' + (cx - 58) + ' ' + (cy + 104) + ' q-14 -22 2 -36 q-16 -20 -2 -38 ' +
+        'q-12 -34 18 -50 q40 -22 80 0 q30 16 18 50 q14 18 -2 38 q16 14 2 36 q-26 -18 -58 -8 q-32 -10 -58 8 Z" fill="' +
+        escuro + '"' + contorno + '/>' + brilho;
+      case 'tranca': return '<g fill="' + escuro + '"' + contorno + '>' +
+        [0, 1, 2, 3, 4].map((i) => '<ellipse cx="' + (cx + 52 + (i % 2 ? 7 : -3)) + '" cy="' + (cy + 26 + i * 19) +
+          '" rx="13" ry="12"/>').join('') + '</g><circle cx="' + (cx + 52) + '" cy="' + (cy + 126) +
+        '" r="6" fill="#8b5cf6"' + contorno + '/>';
+      case 'duas-trancas': return [-1, 1].map((s) => '<g fill="' + escuro + '"' + contorno + '>' +
+        [0, 1, 2, 3].map((i) => '<ellipse cx="' + (cx + s * (54 + (i % 2 ? 6 : -2))) + '" cy="' +
+          (cy + 22 + i * 19) + '" rx="12" ry="11"/>').join('') + '</g><circle cx="' + (cx + s * 54) +
+        '" cy="' + (cy + 104) + '" r="5.6" fill="#e87fb0"' + contorno + '/>').join('');
       default: return '';
     }
   }
 
-  function svgCabelo(c, cx, cy, r, corCabelo, atras) {
-    if (c.cabelo === 'careca') return '';
-    const topo = cy - r;
-    if (atras) {
-      if (c.cabelo === 'longo') return '<path d="M' + (cx - r - 5) + ' ' + (cy + 78) + ' Q' + (cx - r - 12) + ' ' +
-        topo + ' ' + cx + ' ' + (topo - 6) + ' Q' + (cx + r + 12) + ' ' + topo + ' ' + (cx + r + 5) + ' ' +
-        (cy + 78) + ' Q' + cx + ' ' + (cy + 62) + ' ' + (cx - r - 5) + ' ' + (cy + 78) + ' Z" fill="' + corCabelo + '"/>';
-      if (c.cabelo === 'tranca') return '<path d="M' + (cx + r - 4) + ' ' + (cy + 4) + ' q16 34 4 74 l-13 0 q8 -38 -3 -70 Z" fill="' +
-        corCabelo + '"/><circle cx="' + (cx + r - 4) + '" cy="' + (cy + 82) + '" r="5" fill="#b87333"/>';
-      return '';
+  function svgCabeloFrente(c, cx, cy, corCabelo) {
+    if (c.cabelo === 'careca') {
+      return '<ellipse cx="' + (cx - 24) + '" cy="' + (cy - 38) + '" rx="16" ry="8" fill="#ffffff" opacity="0.35" transform="rotate(-18 ' +
+        (cx - 24) + ' ' + (cy - 38) + ')"/>';
     }
-    const franjaBase = '<path d="M' + (cx - r) + ' ' + (cy - r * 0.25) + ' Q' + (cx - r) + ' ' + (topo - 7) + ' ' +
-      cx + ' ' + (topo - 7) + ' Q' + (cx + r) + ' ' + (topo - 7) + ' ' + (cx + r) + ' ' + (cy - r * 0.25) +
-      ' Q' + (cx + r * 0.5) + ' ' + (cy - r * 0.62) + ' ' + cx + ' ' + (cy - r * 0.5) + ' Q' + (cx - r * 0.5) +
-      ' ' + (cy - r * 0.62) + ' ' + (cx - r) + ' ' + (cy - r * 0.25) + ' Z" fill="' + corCabelo + '"/>';
+    const topo = cy - 54;
+    const brilho = '<path d="M' + (cx - 34) + ' ' + (topo + 18) + ' Q' + (cx - 12) + ' ' + (topo + 4) + ' ' +
+      (cx + 16) + ' ' + (topo + 8) + '" stroke="' + clarear(corCabelo, 0.35) +
+      '" stroke-width="7" fill="none" stroke-linecap="round" opacity="0.75"/>';
+    const base = (franja) => '<path d="M' + (cx - 58) + ' ' + (cy - 6) + ' Q' + (cx - 62) + ' ' + (topo - 4) +
+      ' ' + cx + ' ' + (topo - 6) + ' Q' + (cx + 62) + ' ' + (topo - 4) + ' ' + (cx + 58) + ' ' + (cy - 6) +
+      franja + ' Z" fill="' + corCabelo + '"' + contorno + '/>' + brilho;
     switch (c.cabelo) {
-      case 'curto': case 'longo': case 'tranca': return franjaBase;
-      case 'franja': return '<path d="M' + (cx - r) + ' ' + (cy - r * 0.05) + ' Q' + (cx - r) + ' ' + (topo - 8) +
-        ' ' + cx + ' ' + (topo - 8) + ' Q' + (cx + r) + ' ' + (topo - 8) + ' ' + (cx + r) + ' ' + (cy - r * 0.05) +
-        ' L' + (cx + r * 0.55) + ' ' + (cy - r * 0.34) + ' L' + (cx + r * 0.18) + ' ' + (cy - r * 0.08) +
-        ' L' + (cx - r * 0.18) + ' ' + (cy - r * 0.34) + ' L' + (cx - r * 0.55) + ' ' + (cy - r * 0.08) +
-        ' Z" fill="' + corCabelo + '"/>';
-      case 'espetado': return '<path d="M' + (cx - r) + ' ' + (cy - r * 0.2) +
-        ' L' + (cx - r - 4) + ' ' + (topo - 16) + ' L' + (cx - r * 0.45) + ' ' + (topo - 4) +
-        ' L' + (cx - r * 0.25) + ' ' + (topo - 24) + ' L' + (cx + r * 0.1) + ' ' + (topo - 6) +
-        ' L' + (cx + r * 0.45) + ' ' + (topo - 22) + ' L' + (cx + r * 0.7) + ' ' + (topo - 4) +
-        ' L' + (cx + r + 4) + ' ' + (topo - 14) + ' L' + (cx + r) + ' ' + (cy - r * 0.2) +
-        ' Q' + cx + ' ' + (cy - r * 0.58) + ' ' + (cx - r) + ' ' + (cy - r * 0.2) + ' Z" fill="' + corCabelo + '"/>';
-      case 'moicano': return '<path d="M' + (cx - 8) + ' ' + (cy - r * 0.55) + ' Q' + (cx - 12) + ' ' +
-        (topo - 30) + ' ' + cx + ' ' + (topo - 34) + ' Q' + (cx + 12) + ' ' + (topo - 30) + ' ' + (cx + 8) +
-        ' ' + (cy - r * 0.55) + ' Q' + cx + ' ' + (cy - r * 0.75) + ' ' + (cx - 8) + ' ' + (cy - r * 0.55) +
-        ' Z" fill="' + corCabelo + '"/>';
-      case 'coque': return franjaBase + '<circle cx="' + cx + '" cy="' + (topo - 10) + '" r="11" fill="' + corCabelo + '"/>';
-      default: return franjaBase;
+      case 'raspado': return '<path d="M' + (cx - 56) + ' ' + (cy - 18) + ' Q' + (cx - 58) + ' ' + (topo - 2) +
+        ' ' + cx + ' ' + (topo - 4) + ' Q' + (cx + 58) + ' ' + (topo - 2) + ' ' + (cx + 56) + ' ' + (cy - 18) +
+        ' Q' + cx + ' ' + (cy - 40) + ' ' + (cx - 56) + ' ' + (cy - 18) + ' Z" fill="' + corCabelo + '" opacity="0.9"/>';
+      case 'curto': return base(' Q' + (cx + 34) + ' ' + (cy - 34) + ' ' + cx + ' ' + (cy - 28) +
+        ' Q' + (cx - 34) + ' ' + (cy - 34) + ' ' + (cx - 58) + ' ' + (cy - 6));
+      case 'franja-reta': return base(' L' + (cx + 58) + ' ' + (cy - 22) + ' L' + (cx - 58) + ' ' + (cy - 22));
+      case 'lateral': return base(' Q' + (cx + 20) + ' ' + (cy - 44) + ' ' + (cx - 18) + ' ' + (cy - 18) +
+        ' Q' + (cx - 42) + ' ' + (cy - 8) + ' ' + (cx - 58) + ' ' + (cy - 6));
+      case 'cacheado': return '<g fill="' + corCabelo + '"' + contorno + '>' +
+        [[-46, -26, 19], [-28, -44, 21], [-4, -52, 22], [20, -48, 21], [42, -32, 19], [52, -10, 16],
+         [-54, -6, 16], [-34, -24, 18], [0, -34, 20], [32, -22, 18]].map((p) =>
+          '<circle cx="' + (cx + p[0]) + '" cy="' + (cy + p[1]) + '" r="' + p[2] + '"/>').join('') + '</g>' + brilho;
+      case 'espetado': return '<path d="M' + (cx - 56) + ' ' + (cy - 8) + ' L' + (cx - 66) + ' ' + (topo - 22) +
+        ' L' + (cx - 34) + ' ' + (topo + 2) + ' L' + (cx - 26) + ' ' + (topo - 34) + ' L' + (cx - 2) + ' ' +
+        (topo - 4) + ' L' + (cx + 16) + ' ' + (topo - 36) + ' L' + (cx + 34) + ' ' + (topo - 2) +
+        ' L' + (cx + 62) + ' ' + (topo - 26) + ' L' + (cx + 56) + ' ' + (cy - 8) +
+        ' Q' + cx + ' ' + (cy - 36) + ' ' + (cx - 56) + ' ' + (cy - 8) + ' Z" fill="' + corCabelo + '"' + contorno + '/>' + brilho;
+      case 'moicano': return '<path d="M' + (cx - 15) + ' ' + (cy - 30) + ' Q' + (cx - 20) + ' ' + (topo - 38) +
+        ' ' + cx + ' ' + (topo - 44) + ' Q' + (cx + 20) + ' ' + (topo - 38) + ' ' + (cx + 15) + ' ' + (cy - 30) +
+        ' Q' + cx + ' ' + (cy - 44) + ' ' + (cx - 15) + ' ' + (cy - 30) + ' Z" fill="' + corCabelo + '"' + contorno + '/>' + brilho;
+      case 'coque': return base(' Q' + (cx + 34) + ' ' + (cy - 34) + ' ' + cx + ' ' + (cy - 28) +
+        ' Q' + (cx - 34) + ' ' + (cy - 34) + ' ' + (cx - 58) + ' ' + (cy - 6)) +
+        '<circle cx="' + cx + '" cy="' + (topo - 14) + '" r="17" fill="' + corCabelo + '"' + contorno + '/>';
+      case 'dois-coques': return base(' Q' + (cx + 30) + ' ' + (cy - 26) + ' ' + cx + ' ' + (cy - 34) +
+        ' Q' + (cx - 30) + ' ' + (cy - 26) + ' ' + (cx - 58) + ' ' + (cy - 6)) +
+        [-1, 1].map((s) => '<circle cx="' + (cx + s * 48) + '" cy="' + (topo - 4) + '" r="16" fill="' +
+          corCabelo + '"' + contorno + '/>').join('');
+      case 'rabo': return base(' Q' + (cx + 34) + ' ' + (cy - 34) + ' ' + cx + ' ' + (cy - 28) +
+        ' Q' + (cx - 34) + ' ' + (cy - 34) + ' ' + (cx - 58) + ' ' + (cy - 6)) +
+        '<path d="M' + (cx + 40) + ' ' + (topo + 2) + ' Q' + (cx + 84) + ' ' + (cy + 20) + ' ' + (cx + 66) +
+        ' ' + (cy + 104) + ' Q' + (cx + 44) + ' ' + (cy + 60) + ' ' + (cx + 34) + ' ' + (cy + 8) +
+        ' Z" fill="' + escurecer(corCabelo, 0.85) + '"' + contorno + '/>' +
+        '<circle cx="' + (cx + 40) + '" cy="' + (topo + 4) + '" r="7" fill="#e87fb0"' + contorno + '/>';
+      default: return base(' Q' + (cx + 40) + ' ' + (cy - 18) + ' ' + (cx + 18) + ' ' + (cy - 30) +
+        ' Q' + cx + ' ' + (cy - 12) + ' ' + (cx - 20) + ' ' + (cy - 30) +
+        ' Q' + (cx - 42) + ' ' + (cy - 16) + ' ' + (cx - 58) + ' ' + (cy - 6));
+    }
+  }
+
+  function svgCabecaItem(c, cx, cy, corRoupa, corPele, corDetalhe) {
+    const topo = cy - 54;
+    switch (c.cabeca) {
+      case 'laco': return '<g fill="' + corDetalhe + '"' + contorno + '>' +
+        '<path d="M' + (cx + 34) + ' ' + (topo + 8) + ' L' + (cx + 8) + ' ' + (topo - 12) + ' L' + (cx + 10) +
+        ' ' + (topo + 26) + ' Z"/><path d="M' + (cx + 38) + ' ' + (topo + 8) + ' L' + (cx + 64) + ' ' +
+        (topo - 12) + ' L' + (cx + 62) + ' ' + (topo + 26) + ' Z"/></g>' +
+        '<circle cx="' + (cx + 36) + '" cy="' + (topo + 8) + '" r="8" fill="' + escurecer(corDetalhe, 0.8) + '"' + contorno + '/>';
+      case 'flor': return '<g transform="translate(' + (cx + 42) + ' ' + (topo + 14) + ')">' +
+        [0, 72, 144, 216, 288].map((a) => '<ellipse cx="0" cy="-11" rx="7.4" ry="11" fill="#f49ac1"' + contorno +
+          ' transform="rotate(' + a + ')"/>').join('') +
+        '<circle r="6.4" fill="#f6d67c"' + contorno + '/></g>';
+      case 'bone': return '<path d="M' + (cx - 50) + ' ' + (cy - 30) + ' Q' + (cx - 48) + ' ' + (topo - 10) +
+        ' ' + cx + ' ' + (topo - 10) + ' Q' + (cx + 48) + ' ' + (topo - 10) + ' ' + (cx + 50) + ' ' + (cy - 30) +
+        ' Q' + cx + ' ' + (cy - 44) + ' ' + (cx - 50) + ' ' + (cy - 30) + ' Z" fill="' + corRoupa + '"' + contorno + '/>' +
+        '<path d="M' + (cx + 34) + ' ' + (cy - 34) + ' Q' + (cx + 82) + ' ' + (cy - 36) + ' ' + (cx + 84) + ' ' +
+        (cy - 24) + ' Q' + (cx + 58) + ' ' + (cy - 18) + ' ' + (cx + 40) + ' ' + (cy - 24) + ' Z" fill="' +
+        escurecer(corRoupa, 0.78) + '"' + contorno + '/>';
+      case 'fones': return '<path d="M' + (cx - 58) + ' ' + (cy + 6) + ' Q' + (cx - 62) + ' ' + (topo - 16) +
+        ' ' + cx + ' ' + (topo - 18) + ' Q' + (cx + 62) + ' ' + (topo - 16) + ' ' + (cx + 58) + ' ' + (cy + 6) +
+        '" stroke="' + INK + '" stroke-width="9" fill="none" stroke-linecap="round"/>' +
+        [-1, 1].map((s) => '<rect x="' + (cx + s * 58 - 11) + '" y="' + (cy - 8) + '" width="22" height="36" rx="10" fill="' +
+          corRoupa + '"' + contorno + '/><circle cx="' + (cx + s * 58) + '" cy="' + (cy + 10) + '" r="5" fill="' +
+          corDetalhe + '"/>').join('');
+      case 'chapeu-mago': return '<path d="M' + (cx - 44) + ' ' + (cy - 34) + ' Q' + (cx - 20) + ' ' + (topo - 66) +
+        ' ' + (cx + 34) + ' ' + (topo - 82) + ' Q' + (cx + 22) + ' ' + (topo - 40) + ' ' + (cx + 44) + ' ' +
+        (cy - 34) + ' Z" fill="' + escurecer(corRoupa, 0.85) + '"' + contorno + '/>' +
+        '<ellipse cx="' + cx + '" cy="' + (cy - 32) + '" rx="72" ry="11" fill="' + corRoupa + '"' + contorno + '/>' +
+        '<path d="M' + (cx - 6) + ' ' + (topo - 38) + ' l3.4 7 7.6 1 -5.5 5.3 1.3 7.6 -6.8-3.6 -6.8 3.6 1.3-7.6 ' +
+        '-5.5-5.3 7.6-1 Z" fill="#f6d67c"/>';
+      case 'capuz': return '<path d="M' + (cx - 66) + ' ' + (cy + 58) + ' Q' + (cx - 72) + ' ' + (topo - 14) +
+        ' ' + cx + ' ' + (topo - 16) + ' Q' + (cx + 72) + ' ' + (topo - 14) + ' ' + (cx + 66) + ' ' + (cy + 58) +
+        ' L' + (cx + 50) + ' ' + (cy + 58) + ' Q' + (cx + 58) + ' ' + (topo + 10) + ' ' + cx + ' ' + (topo + 6) +
+        ' Q' + (cx - 58) + ' ' + (topo + 10) + ' ' + (cx - 50) + ' ' + (cy + 58) + ' Z" fill="' +
+        escurecer(corRoupa, 0.8) + '"' + contorno + '/>';
+      case 'coroa': return '<path d="M' + (cx - 30) + ' ' + (topo + 16) + ' L' + (cx - 30) + ' ' + (topo - 14) +
+        ' L' + (cx - 14) + ' ' + (topo + 2) + ' L' + cx + ' ' + (topo - 22) + ' L' + (cx + 14) + ' ' + (topo + 2) +
+        ' L' + (cx + 30) + ' ' + (topo - 14) + ' L' + (cx + 30) + ' ' + (topo + 16) + ' Z" fill="#f6d67c"' + contorno + '/>' +
+        '<circle cx="' + cx + '" cy="' + (topo + 6) + '" r="5" fill="#d64545"/>';
+      case 'tiara': return '<path d="M' + (cx - 48) + ' ' + (cy - 30) + ' Q' + cx + ' ' + (topo - 12) + ' ' +
+        (cx + 48) + ' ' + (cy - 30) + '" stroke="#f6d67c" stroke-width="6" fill="none" stroke-linecap="round"/>' +
+        '<path d="M' + cx + ' ' + (topo - 16) + ' l7 10 -7 10 -7-10 Z" fill="#8b5cf6"' + contorno + '/>';
+      case 'chifres': return [-1, 1].map((s) => '<path d="M' + (cx + s * 38) + ' ' + (topo + 16) +
+        ' Q' + (cx + s * 74) + ' ' + (topo - 10) + ' ' + (cx + s * 62) + ' ' + (topo - 38) +
+        ' Q' + (cx + s * 52) + ' ' + (topo - 6) + ' ' + (cx + s * 52) + ' ' + (topo + 18) +
+        ' Z" fill="#f0e4cc"' + contorno + '/>').join('');
+      case 'orelhas-elfo': return [-1, 1].map((s) => '<path d="M' + (cx + s * 52) + ' ' + (cy - 8) +
+        ' L' + (cx + s * 88) + ' ' + (cy - 30) + ' L' + (cx + s * 54) + ' ' + (cy + 14) +
+        ' Z" fill="' + corPele + '"' + contorno + '/>').join('');
+      case 'orelhas-gato': return [-1, 1].map((s) => '<path d="M' + (cx + s * 46) + ' ' + (topo + 22) +
+        ' L' + (cx + s * 56) + ' ' + (topo - 24) + ' L' + (cx + s * 16) + ' ' + (topo + 2) +
+        ' Z" fill="' + escurecer(corPele, 0.9) + '"' + contorno + '/><path d="M' + (cx + s * 42) + ' ' +
+        (topo + 12) + ' L' + (cx + s * 48) + ' ' + (topo - 12) + ' L' + (cx + s * 26) + ' ' + (topo + 4) +
+        ' Z" fill="#f49ac1"/>').join('');
+      case 'bandana': return '<path d="M' + (cx - 58) + ' ' + (cy - 26) + ' Q' + cx + ' ' + (topo - 12) + ' ' +
+        (cx + 58) + ' ' + (cy - 26) + ' L' + (cx + 58) + ' ' + (cy - 8) + ' Q' + cx + ' ' + (topo + 8) + ' ' +
+        (cx - 58) + ' ' + (cy - 8) + ' Z" fill="' + corDetalhe + '"' + contorno + '/>' +
+        '<path d="M' + (cx + 56) + ' ' + (cy - 18) + ' l20 10 -17 9 Z" fill="' + corDetalhe + '"' + contorno + '/>';
+      default: return '';
     }
   }
 
   function svgArma(c, hx, hy) {
     switch (c.arma) {
-      case 'espada': return '<g transform="rotate(18 ' + hx + ' ' + hy + ')">' +
-        '<path d="M' + (hx - 4) + ' ' + (hy - 14) + ' L' + hx + ' ' + (hy - 78) + ' L' + (hx + 4) + ' ' +
-        (hy - 14) + ' Z" fill="#cfd6e4" stroke="#8a93a8" stroke-width="2"/>' +
-        '<rect x="' + (hx - 13) + '" y="' + (hy - 16) + '" width="26" height="6" rx="3" fill="#b87333"/>' +
-        '<rect x="' + (hx - 3) + '" y="' + (hy - 10) + '" width="6" height="16" rx="3" fill="#5a3a22"/>' +
-        '<circle cx="' + hx + '" cy="' + (hy + 9) + '" r="4.5" fill="#e8c96a"/></g>';
-      case 'cajado': return '<line x1="' + hx + '" y1="' + (hy + 62) + '" x2="' + (hx + 6) + '" y2="' + (hy - 86) +
-        '" stroke="#6e4a2f" stroke-width="6" stroke-linecap="round"/>' +
-        '<circle cx="' + (hx + 7) + '" cy="' + (hy - 94) + '" r="11" fill="#9b7ec8" opacity="0.9"/>' +
-        '<circle cx="' + (hx + 3) + '" cy="' + (hy - 98) + '" r="3.6" fill="#e6dcff"/>';
-      case 'arco': return '<path d="M' + (hx - 4) + ' ' + (hy - 62) + ' Q' + (hx + 34) + ' ' + hy + ' ' +
-        (hx - 4) + ' ' + (hy + 62) + '" stroke="#6e4a2f" stroke-width="5" fill="none" stroke-linecap="round"/>' +
-        '<line x1="' + (hx - 4) + '" y1="' + (hy - 62) + '" x2="' + (hx - 4) + '" y2="' + (hy + 62) +
-        '" stroke="#e8ddc8" stroke-width="2"/>';
+      case 'espada': return '<g transform="rotate(16 ' + hx + ' ' + hy + ')">' +
+        '<path d="M' + (hx - 5) + ' ' + (hy - 14) + ' L' + hx + ' ' + (hy - 82) + ' L' + (hx + 5) + ' ' +
+        (hy - 14) + ' Z" fill="#d7deee"' + contorno + '/>' +
+        '<rect x="' + (hx - 15) + '" y="' + (hy - 17) + '" width="30" height="7" rx="3.5" fill="#c47b42"' + contorno + '/>' +
+        '<rect x="' + (hx - 3.6) + '" y="' + (hy - 10) + '" width="7.2" height="17" rx="3.6" fill="#6b4429"' + contorno + '/>' +
+        '<circle cx="' + hx + '" cy="' + (hy + 10) + '" r="5.4" fill="#f6d67c"' + contorno + '/></g>';
+      case 'cajado': return '<line x1="' + hx + '" y1="' + (hy + 58) + '" x2="' + (hx + 7) + '" y2="' + (hy - 88) +
+        '" stroke="#7d5636" stroke-width="7" stroke-linecap="round"/>' +
+        '<circle cx="' + (hx + 8) + '" cy="' + (hy - 97) + '" r="13" fill="#b79ae0"' + contorno + '/>' +
+        '<circle cx="' + (hx + 3) + '" cy="' + (hy - 102) + '" r="4" fill="#ffffff"/>';
+      case 'arco': return '<path d="M' + (hx - 4) + ' ' + (hy - 64) + ' Q' + (hx + 38) + ' ' + hy + ' ' +
+        (hx - 4) + ' ' + (hy + 64) + '" stroke="#7d5636" stroke-width="6" fill="none" stroke-linecap="round"/>' +
+        '<line x1="' + (hx - 4) + '" y1="' + (hy - 64) + '" x2="' + (hx - 4) + '" y2="' + (hy + 64) +
+        '" stroke="#f0e4cc" stroke-width="2.4"/>';
       case 'machado': return '<g transform="rotate(14 ' + hx + ' ' + hy + ')">' +
-        '<line x1="' + hx + '" y1="' + (hy + 34) + '" x2="' + hx + '" y2="' + (hy - 56) +
-        '" stroke="#6e4a2f" stroke-width="6" stroke-linecap="round"/>' +
-        '<path d="M' + hx + ' ' + (hy - 58) + ' Q' + (hx + 34) + ' ' + (hy - 52) + ' ' + (hx + 32) + ' ' +
-        (hy - 24) + ' Q' + (hx + 16) + ' ' + (hy - 34) + ' ' + hx + ' ' + (hy - 32) +
-        ' Z" fill="#cfd6e4" stroke="#8a93a8" stroke-width="2"/></g>';
+        '<line x1="' + hx + '" y1="' + (hy + 36) + '" x2="' + hx + '" y2="' + (hy - 58) +
+        '" stroke="#7d5636" stroke-width="7" stroke-linecap="round"/>' +
+        '<path d="M' + hx + ' ' + (hy - 60) + ' Q' + (hx + 38) + ' ' + (hy - 54) + ' ' + (hx + 36) + ' ' +
+        (hy - 22) + ' Q' + (hx + 18) + ' ' + (hy - 34) + ' ' + hx + ' ' + (hy - 32) +
+        ' Z" fill="#d7deee"' + contorno + '/></g>';
       case 'adaga': return '<g transform="rotate(24 ' + hx + ' ' + hy + ')">' +
-        '<path d="M' + (hx - 3.4) + ' ' + (hy - 10) + ' L' + hx + ' ' + (hy - 44) + ' L' + (hx + 3.4) + ' ' +
-        (hy - 10) + ' Z" fill="#cfd6e4" stroke="#8a93a8" stroke-width="2"/>' +
-        '<rect x="' + (hx - 9) + '" y="' + (hy - 12) + '" width="18" height="5" rx="2.5" fill="#b87333"/>' +
-        '<rect x="' + (hx - 2.6) + '" y="' + (hy - 7) + '" width="5.2" height="13" rx="2.6" fill="#3a3a44"/></g>';
-      case 'varinha': return '<line x1="' + hx + '" y1="' + (hy + 8) + '" x2="' + (hx + 16) + '" y2="' + (hy - 40) +
-        '" stroke="#5a3a22" stroke-width="4.6" stroke-linecap="round"/>' +
-        '<path d="M' + (hx + 17) + ' ' + (hy - 54) + ' l3 7 7 1 -5 5 1.2 7 -6.2-3.4 -6.2 3.4 1.2-7 -5-5 7-1 Z" fill="#e8c96a"/>';
+        '<path d="M' + (hx - 4) + ' ' + (hy - 10) + ' L' + hx + ' ' + (hy - 46) + ' L' + (hx + 4) + ' ' +
+        (hy - 10) + ' Z" fill="#d7deee"' + contorno + '/>' +
+        '<rect x="' + (hx - 10) + '" y="' + (hy - 13) + '" width="20" height="6" rx="3" fill="#c47b42"' + contorno + '/>' +
+        '<rect x="' + (hx - 3) + '" y="' + (hy - 7) + '" width="6" height="14" rx="3" fill="#2c2838"' + contorno + '/></g>';
+      case 'varinha': return '<line x1="' + hx + '" y1="' + (hy + 8) + '" x2="' + (hx + 17) + '" y2="' + (hy - 42) +
+        '" stroke="#6b4429" stroke-width="5.4" stroke-linecap="round"/>' +
+        '<path d="M' + (hx + 18) + ' ' + (hy - 58) + ' l3.6 8.4 9 1.2 -6.6 6.2 1.6 9 -7.6-4.4 -7.6 4.4 1.6-9 ' +
+        '-6.6-6.2 9-1.2 Z" fill="#f6d67c"' + contorno + '/>';
+      case 'flor-item': return '<line x1="' + hx + '" y1="' + (hy + 16) + '" x2="' + (hx + 8) + '" y2="' + (hy - 30) +
+        '" stroke="#35704a" stroke-width="4.6" stroke-linecap="round"/>' +
+        '<g transform="translate(' + (hx + 9) + ' ' + (hy - 38) + ')">' +
+        [0, 72, 144, 216, 288].map((a) => '<ellipse cx="0" cy="-9" rx="6.4" ry="9.4" fill="#f49ac1"' + contorno +
+          ' transform="rotate(' + a + ')"/>').join('') + '<circle r="5.6" fill="#f6d67c"' + contorno + '/></g>';
       default: return '';
     }
   }
 
   function svgMao2(c, hx, hy, corRoupa) {
     switch (c.mao2) {
-      case 'escudo': return '<path d="M' + (hx - 24) + ' ' + (hy - 34) + ' L' + (hx + 24) + ' ' + (hy - 34) +
-        ' Q' + (hx + 24) + ' ' + (hy + 22) + ' ' + hx + ' ' + (hy + 40) + ' Q' + (hx - 24) + ' ' + (hy + 22) +
-        ' ' + (hx - 24) + ' ' + (hy - 34) + ' Z" fill="' + corRoupa + '" stroke="' + escurecer(corRoupa, 0.6) +
-        '" stroke-width="3.4"/><circle cx="' + hx + '" cy="' + (hy - 2) + '" r="9" fill="#b87333"/>';
+      case 'escudo': return '<path d="M' + (hx - 26) + ' ' + (hy - 36) + ' L' + (hx + 26) + ' ' + (hy - 36) +
+        ' Q' + (hx + 26) + ' ' + (hy + 24) + ' ' + hx + ' ' + (hy + 44) + ' Q' + (hx - 26) + ' ' + (hy + 24) +
+        ' ' + (hx - 26) + ' ' + (hy - 36) + ' Z" fill="' + corRoupa + '"' + contorno + '/>' +
+        '<circle cx="' + hx + '" cy="' + (hy - 2) + '" r="10" fill="#c47b42"' + contorno + '/>';
       case 'livro': return '<g transform="rotate(-8 ' + hx + ' ' + hy + ')">' +
-        '<rect x="' + (hx - 19) + '" y="' + (hy - 24) + '" width="38" height="46" rx="4" fill="#5b3a8e"/>' +
-        '<rect x="' + (hx - 14) + '" y="' + (hy - 19) + '" width="28" height="36" rx="2" fill="#f2ead2"/>' +
-        '<path d="M' + (hx - 8) + ' ' + (hy - 10) + ' h16 M' + (hx - 8) + ' ' + (hy - 2) + ' h16 M' +
-        (hx - 8) + ' ' + (hy + 6) + ' h10" stroke="#8a7a5a" stroke-width="2.4"/></g>';
-      case 'tocha': return '<line x1="' + hx + '" y1="' + (hy + 26) + '" x2="' + (hx - 3) + '" y2="' + (hy - 26) +
-        '" stroke="#6e4a2f" stroke-width="7" stroke-linecap="round"/>' +
-        '<path d="M' + (hx - 3) + ' ' + (hy - 58) + ' Q' + (hx + 13) + ' ' + (hy - 38) + ' ' + (hx - 3) + ' ' +
-        (hy - 24) + ' Q' + (hx - 19) + ' ' + (hy - 38) + ' ' + (hx - 3) + ' ' + (hy - 58) + ' Z" fill="#f28c3c"/>' +
-        '<path d="M' + (hx - 3) + ' ' + (hy - 46) + ' Q' + (hx + 6) + ' ' + (hy - 36) + ' ' + (hx - 3) + ' ' +
-        (hy - 27) + ' Q' + (hx - 12) + ' ' + (hy - 36) + ' ' + (hx - 3) + ' ' + (hy - 46) + ' Z" fill="#fbe3a1"/>';
+        '<rect x="' + (hx - 21) + '" y="' + (hy - 26) + '" width="42" height="50" rx="5" fill="#6d43b8"' + contorno + '/>' +
+        '<rect x="' + (hx - 15) + '" y="' + (hy - 20) + '" width="30" height="38" rx="3" fill="#f7efdb"/>' +
+        '<path d="M' + (hx - 9) + ' ' + (hy - 11) + ' h18 M' + (hx - 9) + ' ' + (hy - 2) + ' h18 M' +
+        (hx - 9) + ' ' + (hy + 7) + ' h11" stroke="#a08a64" stroke-width="2.8" stroke-linecap="round"/></g>';
+      case 'tocha': return '<line x1="' + hx + '" y1="' + (hy + 28) + '" x2="' + (hx - 3) + '" y2="' + (hy - 26) +
+        '" stroke="#7d5636" stroke-width="8" stroke-linecap="round"/>' +
+        '<path d="M' + (hx - 3) + ' ' + (hy - 62) + ' Q' + (hx + 15) + ' ' + (hy - 40) + ' ' + (hx - 3) + ' ' +
+        (hy - 24) + ' Q' + (hx - 21) + ' ' + (hy - 40) + ' ' + (hx - 3) + ' ' + (hy - 62) + ' Z" fill="#f28c3c"' + contorno + '/>' +
+        '<path d="M' + (hx - 3) + ' ' + (hy - 48) + ' Q' + (hx + 7) + ' ' + (hy - 37) + ' ' + (hx - 3) + ' ' +
+        (hy - 27) + ' Q' + (hx - 13) + ' ' + (hy - 37) + ' ' + (hx - 3) + ' ' + (hy - 48) + ' Z" fill="#fbe3a1"/>';
+      case 'pocao': return '<path d="M' + (hx - 6) + ' ' + (hy - 30) + ' h12 v10 q14 8 12 24 q-2 18 -18 18 ' +
+        'q-16 0 -18 -18 q-2 -16 12 -24 Z" fill="#b79ae0"' + contorno + '/>' +
+        '<rect x="' + (hx - 8) + '" y="' + (hy - 38) + '" width="16" height="10" rx="3" fill="#c47b42"' + contorno + '/>' +
+        '<circle cx="' + (hx - 5) + '" cy="' + (hy + 6) + '" r="4" fill="#ffffff" opacity="0.75"/>' +
+        '<circle cx="' + (hx + 6) + '" cy="' + (hy + 13) + '" r="3" fill="#ffffff" opacity="0.6"/>';
+      case 'pelucia': return '<g>' + [-1, 1].map((s) => '<circle cx="' + (hx + s * 13) + '" cy="' + (hy - 24) +
+        '" r="8" fill="#c9a2e0"' + contorno + '/>').join('') +
+        '<circle cx="' + hx + '" cy="' + (hy - 14) + '" r="16" fill="#d9b8ec"' + contorno + '/>' +
+        '<ellipse cx="' + hx + '" cy="' + (hy + 14) + '" rx="17" ry="19" fill="#d9b8ec"' + contorno + '/>' +
+        '<ellipse cx="' + hx + '" cy="' + (hy + 17) + '" rx="9" ry="11" fill="#f4e6fb"/>' +
+        '<circle cx="' + (hx - 6) + '" cy="' + (hy - 16) + '" r="2.6" fill="' + INK + '"/>' +
+        '<circle cx="' + (hx + 6) + '" cy="' + (hy - 16) + '" r="2.6" fill="' + INK + '"/>' +
+        '<ellipse cx="' + hx + '" cy="' + (hy - 9) + '" rx="4.6" ry="3.4" fill="#f49ac1"/></g>';
       default: return '';
     }
   }
@@ -545,137 +754,179 @@ const FichaLogica = (() => {
     const pele = hexDe(PALETAS.pele, c.pele);
     const cabelo = hexDe(PALETAS.cabelo, c.cabeloCor);
     const roupa = hexDe(PALETAS.roupa, c.roupaCor);
-    const roupaEscura = escurecer(roupa, 0.68);
+    const detalhe = hexDe(PALETAS.roupa, c.detalheCor);
+    const corOlho = hexDe(PALETAS.olhos, c.olhosCor);
+    const roupaEscura = escurecer(roupa, 0.72);
     const partes = [svgFundo(c.fundo)];
+    const cx = 100, cy = 84;
 
     if (c.especie === 'gosma') {
-      const corpoGosma = pele, brilho = escurecer(pele, 1.9);
-      if (c.capa !== 'nenhuma') partes.push('<path d="M34 236 Q22 130 58 96 L142 96 Q178 130 166 236 ' +
-        'Q100 218 34 236 Z" fill="' + escurecer(hexDe(PALETAS.roupa, c.capa), 0.8) + '"/>');
-      partes.push('<path d="M100 44 Q160 44 166 150 Q170 214 152 232 Q136 220 120 232 Q104 220 88 232 ' +
-        'Q72 220 56 232 Q36 218 36 156 Q38 44 100 44 Z" fill="' + corpoGosma + '"/>');
-      partes.push('<ellipse cx="70" cy="92" rx="20" ry="34" fill="' + brilho + '" opacity="0.35" transform="rotate(-14 70 92)"/>');
-      partes.push(svgRosto(c, 100, 128, 40, true));
-      partes.push(svgOculos(c, 100, 128, 40));
-      partes.push(svgCabecaItem(c, 100, 84, 40, roupa, pele));
-      if (c.extras.includes('cachecol')) partes.push('<path d="M52 196 Q100 216 148 196 L148 212 Q100 232 52 212 Z" fill="#b87333"/>' +
-        '<rect x="126" y="206" width="16" height="34" rx="5" fill="#a5652c"/>');
-      if (c.arma !== 'nenhuma') partes.push(svgArma(c, 164, 196));
-      if (c.mao2 !== 'nenhum') partes.push(svgMao2(c, 38, 196, roupa));
+      if (c.capa !== 'nenhuma') partes.push('<path d="M30 240 Q18 128 56 92 L144 92 Q182 128 170 240 ' +
+        'Q100 220 30 240 Z" fill="' + escurecer(hexDe(PALETAS.roupa, c.capa), 0.85) + '"' + contorno + '/>');
+      partes.push('<path d="M100 30 Q162 30 170 140 Q174 208 154 236 Q138 222 120 236 Q103 222 86 236 ' +
+        'Q69 222 52 236 Q30 220 31 148 Q33 30 100 30 Z" fill="' + pele + '"' + contorno + '/>');
+      partes.push('<ellipse cx="66" cy="82" rx="18" ry="34" fill="#ffffff" opacity="0.16" transform="rotate(-14 66 82)"/>');
+      partes.push(svgRosto(c, cx, cy + 14, true, corOlho, cabelo));
+      partes.push(svgOculos(c, cx, cy + 14));
+      partes.push(svgCabecaItem(c, cx, cy + 6, roupa, pele, detalhe));
+      if (c.extras.includes('cachecol')) partes.push('<path d="M48 198 Q100 220 152 198 L152 216 Q100 238 48 216 Z" fill="' +
+        detalhe + '"' + contorno + '/><rect x="128" y="210" width="17" height="34" rx="6" fill="' +
+        escurecer(detalhe, 0.85) + '"' + contorno + '/>');
+      if (c.mao2 !== 'nenhum') partes.push(svgMao2(c, 36, 198, roupa));
+      if (c.arma !== 'nenhuma') partes.push(svgArma(c, 166, 198));
       return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 260" role="img">' + partes.join('') + '</svg>';
     }
 
-    const prop = { magro: { ombro: 23, quadril: 18, braco: 8.5, cabeca: 25, perna: 74 },
-      normal: { ombro: 28, quadril: 22, braco: 10.5, cabeca: 26, perna: 72 },
-      forte: { ombro: 37, quadril: 26, braco: 14, cabeca: 25, perna: 70 },
-      baixo: { ombro: 26, quadril: 23, braco: 10, cabeca: 31, perna: 46 } }[c.corpo];
-    const cx = 100, cyCabeca = c.corpo === 'baixo' ? 62 : 56, r = prop.cabeca;
-    const yOmbro = cyCabeca + r + 8, yQuadril = yOmbro + 62, yPe = yQuadril + prop.perna;
+    const prop = { magro: { ombro: 27, quadril: 24, braco: 10, escalaCabeca: 0.96 },
+      normal: { ombro: 32, quadril: 28, braco: 11.5, escalaCabeca: 1 },
+      forte: { ombro: 40, quadril: 32, braco: 14, escalaCabeca: 0.97 },
+      baixo: { ombro: 30, quadril: 28, braco: 11, escalaCabeca: 1.08 } }[c.corpo];
+    const yOmbro = 140, yQuadril = 196, yPe = 240;
     const meditando = c.pose === 'meditando';
-    const maos = { parado: { d: [cx + prop.ombro + 14, yQuadril + 6], e: [cx - prop.ombro - 14, yQuadril + 6] },
-      acenando: { d: [cx + prop.ombro + 20, cyCabeca - 16], e: [cx - prop.ombro - 14, yQuadril + 6] },
-      batalha: { d: [cx + prop.ombro + 22, yOmbro + 14], e: [cx - prop.ombro - 20, yOmbro + 26] },
-      meditando: { d: [cx + 20, yQuadril + 16], e: [cx - 20, yQuadril + 16] } }[c.pose];
+    const maos = { parado: { d: [cx + prop.ombro + 17, 190], e: [cx - prop.ombro - 17, 190] },
+      acenando: { d: [cx + prop.ombro + 24, 96], e: [cx - prop.ombro - 17, 190] },
+      batalha: { d: [cx + prop.ombro + 24, 158], e: [cx - prop.ombro - 22, 170] },
+      meditando: { d: [cx + 24, 206], e: [cx - 24, 206] } }[c.pose];
 
     if (c.capa !== 'nenhuma') {
       const capa = hexDe(PALETAS.roupa, c.capa);
-      partes.push('<path d="M' + (cx - prop.ombro - 4) + ' ' + (yOmbro - 4) + ' Q' + (cx - prop.ombro - 26) +
-        ' ' + (yPe - 30) + ' ' + (cx - prop.quadril - 14) + ' ' + (yPe + 8) + ' Q' + cx + ' ' + (yPe - 8) +
-        ' ' + (cx + prop.quadril + 14) + ' ' + (yPe + 8) + ' Q' + (cx + prop.ombro + 26) + ' ' + (yPe - 30) +
-        ' ' + (cx + prop.ombro + 4) + ' ' + (yOmbro - 4) + ' Q' + cx + ' ' + (yOmbro + 12) + ' ' +
-        (cx - prop.ombro - 4) + ' ' + (yOmbro - 4) + ' Z" fill="' + escurecer(capa, 0.82) + '"/>');
+      partes.push('<path d="M' + (cx - prop.ombro - 6) + ' ' + (yOmbro - 2) + ' Q' + (cx - prop.ombro - 30) +
+        ' 200 ' + (cx - 44) + ' 246 Q' + cx + ' 232 ' + (cx + 44) + ' 246 Q' + (cx + prop.ombro + 30) +
+        ' 200 ' + (cx + prop.ombro + 6) + ' ' + (yOmbro - 2) + ' Q' + cx + ' ' + (yOmbro + 14) + ' ' +
+        (cx - prop.ombro - 6) + ' ' + (yOmbro - 2) + ' Z" fill="' + escurecer(capa, 0.85) + '"' + contorno + '/>');
     }
-    partes.push(svgCabelo(c, cx, cyCabeca, r, cabelo, true));
+    partes.push(svgCabeloTras(c, cx, cy, cabelo));
 
-    /* pernas + botas (ou pernas cruzadas meditando) */
+    /* pernas curtas + sapatos (ou cruzadas meditando) */
     if (meditando) {
-      partes.push('<path d="M' + (cx - 52) + ' ' + (yQuadril + 34) + ' Q' + cx + ' ' + (yQuadril + 6) + ' ' +
-        (cx + 52) + ' ' + (yQuadril + 34) + ' Q' + cx + ' ' + (yQuadril + 52) + ' ' + (cx - 52) + ' ' +
-        (yQuadril + 34) + ' Z" fill="' + roupaEscura + '"/>');
-    } else {
-      const calca = c.roupa === 'armadura' ? '#565b66' : escurecer(roupa, 0.55);
+      partes.push('<path d="M' + (cx - 56) + ' 226 Q' + cx + ' 192 ' + (cx + 56) + ' 226 Q' + cx +
+        ' 246 ' + (cx - 56) + ' 226 Z" fill="' + escurecer(detalhe, 0.9) + '"' + contorno + '/>');
+    } else if (c.roupa !== 'vestido' && c.roupa !== 'tunica-longa' && c.roupa !== 'manto') {
+      const calca = c.roupa === 'armadura' ? '#6e7585' : escurecer(detalhe, 0.95);
       [-1, 1].forEach((s) => {
-        partes.push('<path d="M' + (cx + s * 5) + ' ' + yQuadril + ' L' + (cx + s * (prop.quadril - 2)) + ' ' +
-          yQuadril + ' L' + (cx + s * (prop.quadril - 4)) + ' ' + (yPe - 12) + ' L' + (cx + s * 6) + ' ' +
-          (yPe - 12) + ' Z" fill="' + calca + '"/>');
-        partes.push('<path d="M' + (cx + s * 4) + ' ' + (yPe - 14) + ' L' + (cx + s * (prop.quadril - 2)) + ' ' +
-          (yPe - 14) + ' L' + (cx + s * (prop.quadril + 3)) + ' ' + yPe + ' L' + (cx + s * 3) + ' ' + yPe +
-          ' Z" fill="#4a3220"/>');
+        partes.push('<path d="M' + (cx + s * 4) + ' ' + (yQuadril - 4) + ' L' + (cx + s * (prop.quadril - 3)) +
+          ' ' + (yQuadril - 4) + ' L' + (cx + s * (prop.quadril - 6)) + ' 228 L' + (cx + s * 6) +
+          ' 228 Z" fill="' + calca + '"' + contorno + '/>');
+        partes.push('<path d="M' + (cx + s * 3) + ' 226 L' + (cx + s * (prop.quadril - 4)) +
+          ' 226 L' + (cx + s * (prop.quadril + 4)) + ' ' + yPe + ' L' + (cx + s * 2) + ' ' + yPe +
+          ' Z" fill="#3a2a3f"' + contorno + '/>');
+      });
+    } else {
+      [-1, 1].forEach((s) => {
+        partes.push('<rect x="' + (cx + s * 16 - 7) + '" y="214" width="14" height="16" rx="6" fill="' + pele + '"' + contorno + '/>');
+        partes.push('<path d="M' + (cx + s * 16 - 10) + ' 228 L' + (cx + s * 16 + 10) + ' 228 L' +
+          (cx + s * 16 + 13) + ' ' + yPe + ' L' + (cx + s * 16 - 11) + ' ' + yPe + ' Z" fill="#3a2a3f"' + contorno + '/>');
       });
     }
 
-    /* tronco por roupa */
-    const tronco = 'M' + (cx - prop.ombro) + ' ' + yOmbro + ' Q' + cx + ' ' + (yOmbro - 10) + ' ' +
-      (cx + prop.ombro) + ' ' + yOmbro + ' L' + (cx + prop.quadril) + ' ' + (yQuadril + 8) + ' Q' + cx + ' ' +
-      (yQuadril + 16) + ' ' + (cx - prop.quadril) + ' ' + (yQuadril + 8) + ' Z';
-    if (c.roupa === 'tunica-longa' || c.roupa === 'manto') {
-      const barra = meditando ? yQuadril + 30 : yPe - 22;
-      partes.push('<path d="M' + (cx - prop.ombro) + ' ' + yOmbro + ' Q' + cx + ' ' + (yOmbro - 10) + ' ' +
-        (cx + prop.ombro) + ' ' + yOmbro + ' L' + (cx + prop.quadril + 16) + ' ' + barra + ' Q' + cx + ' ' +
-        (barra + 12) + ' ' + (cx - prop.quadril - 16) + ' ' + barra + ' Z" fill="' + roupa + '"/>');
+    /* tronco */
+    const troncoTopo = 'M' + (cx - prop.ombro) + ' ' + yOmbro + ' Q' + cx + ' ' + (yOmbro - 12) + ' ' +
+      (cx + prop.ombro) + ' ' + yOmbro;
+    if (c.roupa === 'vestido' || c.roupa === 'tunica-longa' || c.roupa === 'manto') {
+      const barra = meditando ? 224 : 222;
+      partes.push('<path d="' + troncoTopo + ' L' + (cx + prop.quadril + 22) + ' ' + barra + ' Q' + cx + ' ' +
+        (barra + 12) + ' ' + (cx - prop.quadril - 22) + ' ' + barra + ' Z" fill="' + roupa + '"' + contorno + '/>');
+      partes.push('<path d="M' + (cx - prop.quadril - 14) + ' ' + (barra - 8) + ' Q' + cx + ' ' + (barra + 4) +
+        ' ' + (cx + prop.quadril + 14) + ' ' + (barra - 8) + '" stroke="' + detalhe +
+        '" stroke-width="6" fill="none" stroke-linecap="round"/>');
     } else {
-      partes.push('<path d="' + tronco + '" fill="' + (c.roupa === 'armadura' ? '#9aa2b1' : roupa) + '"/>');
+      partes.push('<path d="' + troncoTopo + ' L' + (cx + prop.quadril) + ' ' + (yQuadril + 6) + ' Q' + cx +
+        ' ' + (yQuadril + 14) + ' ' + (cx - prop.quadril) + ' ' + (yQuadril + 6) + ' Z" fill="' +
+        (c.roupa === 'armadura' ? '#aab3c4' : roupa) + '"' + contorno + '/>');
     }
-    if (c.roupa === 'armadura') {
-      partes.push('<path d="M' + (cx - prop.ombro + 4) + ' ' + (yOmbro + 18) + ' Q' + cx + ' ' + (yOmbro + 30) +
-        ' ' + (cx + prop.ombro - 4) + ' ' + (yOmbro + 18) + '" stroke="#6e7585" stroke-width="3.4" fill="none"/>' +
-        '<circle cx="' + cx + '" cy="' + (yOmbro + 34) + '" r="7" fill="' + roupa + '"/>');
+    if (c.roupa === 'casual') {
+      partes.push('<path d="M' + (cx - 15) + ' ' + (yOmbro - 3) + ' Q' + cx + ' ' + (yOmbro + 13) + ' ' +
+        (cx + 15) + ' ' + (yOmbro - 3) + '" stroke="' + detalhe + '" stroke-width="6" fill="none" stroke-linecap="round"/>' +
+        '<circle cx="' + cx + '" cy="' + (yOmbro + 34) + '" r="10" fill="' + detalhe + '"/>' +
+        '<path d="M' + cx + ' ' + (yOmbro + 27) + ' l2.4 5 5.4.8 -3.9 3.8.9 5.4 -4.8-2.6 -4.8 2.6.9-5.4 ' +
+        '-3.9-3.8 5.4-.8 Z" fill="#ffffff"/>');
+    } else if (c.roupa === 'moletom') {
+      partes.push('<path d="M' + (cx - 22) + ' ' + (yOmbro + 2) + ' Q' + cx + ' ' + (yOmbro + 22) + ' ' +
+        (cx + 22) + ' ' + (yOmbro + 2) + ' L' + (cx + 16) + ' ' + (yOmbro - 8) + ' Q' + cx + ' ' +
+        (yOmbro + 4) + ' ' + (cx - 16) + ' ' + (yOmbro - 8) + ' Z" fill="' + roupaEscura + '"' + contorno + '/>' +
+        '<path d="M' + (cx - 7) + ' ' + (yOmbro + 18) + ' v16 M' + (cx + 7) + ' ' + (yOmbro + 18) + ' v16" stroke="' +
+        detalhe + '" stroke-width="4" stroke-linecap="round"/>' +
+        '<path d="M' + (cx - 20) + ' ' + (yQuadril - 16) + ' h40 l-6 20 h-28 Z" fill="' + roupaEscura + '"' + contorno + '/>');
+    } else if (c.roupa === 'jaqueta') {
+      partes.push('<path d="M' + cx + ' ' + (yOmbro - 4) + ' L' + (cx - 16) + ' ' + (yQuadril + 4) + ' L' +
+        (cx + 16) + ' ' + (yQuadril + 4) + ' Z" fill="' + detalhe + '"/>' +
+        '<path d="M' + (cx - 18) + ' ' + (yOmbro - 6) + ' L' + cx + ' ' + (yOmbro + 24) + ' L' + (cx + 18) +
+        ' ' + (yOmbro - 6) + '" stroke="' + roupaEscura + '" stroke-width="7" fill="none" stroke-linejoin="round"/>');
+    } else if (c.roupa === 'terno') {
+      partes.push('<path d="M' + (cx - 17) + ' ' + (yOmbro - 4) + ' L' + cx + ' ' + (yOmbro + 38) + ' L' +
+        (cx + 17) + ' ' + (yOmbro - 4) + ' Q' + cx + ' ' + (yOmbro + 6) + ' ' + (cx - 17) + ' ' + (yOmbro - 4) +
+        ' Z" fill="#f7f3fb"/>' +
+        '<path d="M' + cx + ' ' + (yOmbro + 8) + ' l-6 10 6 34 6-34 Z" fill="' + detalhe + '"' + contorno + '/>' +
+        '<circle cx="' + cx + '" cy="' + (yOmbro + 8) + '" r="5" fill="' + escurecer(detalhe, 0.8) + '"/>');
+    } else if (c.roupa === 'armadura') {
+      partes.push('<path d="M' + (cx - prop.ombro + 5) + ' ' + (yOmbro + 24) + ' Q' + cx + ' ' + (yOmbro + 38) +
+        ' ' + (cx + prop.ombro - 5) + ' ' + (yOmbro + 24) + '" stroke="#7d8698" stroke-width="4" fill="none"/>' +
+        '<circle cx="' + cx + '" cy="' + (yOmbro + 42) + '" r="9" fill="' + detalhe + '"' + contorno + '/>' +
+        '<rect x="' + (cx - prop.quadril) + '" y="' + (yQuadril - 8) + '" width="' + prop.quadril * 2 +
+        '" height="10" rx="4" fill="#7d5636"' + contorno + '/>');
     } else if (c.roupa === 'explorador') {
-      partes.push('<path d="M' + (cx - prop.ombro + 3) + ' ' + (yOmbro + 6) + ' L' + (cx + prop.quadril - 3) +
-        ' ' + (yQuadril - 2) + '" stroke="#6e4a2f" stroke-width="7"/>' +
-        '<rect x="' + (cx - prop.quadril) + '" y="' + (yQuadril - 6) + '" width="' + prop.quadril * 2 +
-        '" height="9" fill="#6e4a2f"/>');
-    } else if (c.roupa === 'nobre') {
-      partes.push('<path d="M' + (cx - 13) + ' ' + (yOmbro - 2) + ' L' + cx + ' ' + (yOmbro + 26) + ' L' +
-        (cx + 13) + ' ' + (yOmbro - 2) + ' L' + (cx + 7) + ' ' + (yOmbro - 6) + ' L' + cx + ' ' + (yOmbro + 14) +
-        ' L' + (cx - 7) + ' ' + (yOmbro - 6) + ' Z" fill="#e8c96a"/>');
+      partes.push('<path d="M' + (cx - prop.ombro + 4) + ' ' + (yOmbro + 8) + ' L' + (cx + prop.quadril - 4) +
+        ' ' + (yQuadril - 4) + '" stroke="#7d5636" stroke-width="9" stroke-linecap="round"/>' +
+        '<rect x="' + (cx - prop.quadril) + '" y="' + (yQuadril - 10) + '" width="' + prop.quadril * 2 +
+        '" height="11" rx="4" fill="#7d5636"' + contorno + '/>' +
+        '<rect x="' + (cx + 8) + '" y="' + (yQuadril - 24) + '" width="17" height="15" rx="4" fill="' + detalhe + '"' + contorno + '/>');
+    } else if (c.roupa === 'nobre' || c.roupa === 'vestido') {
+      partes.push('<path d="M' + (cx - 17) + ' ' + (yOmbro - 4) + ' Q' + cx + ' ' + (yOmbro + 16) + ' ' +
+        (cx + 17) + ' ' + (yOmbro - 4) + '" stroke="' + detalhe + '" stroke-width="7" fill="none" stroke-linecap="round"/>' +
+        '<circle cx="' + cx + '" cy="' + (yOmbro + 22) + '" r="6.4" fill="' + detalhe + '"' + contorno + '/>');
     } else if (c.roupa === 'manto') {
-      partes.push('<path d="M' + (cx - 11) + ' ' + (yOmbro - 4) + ' L' + cx + ' ' + (yOmbro + 30) + ' L' +
-        (cx + 11) + ' ' + (yOmbro - 4) + ' Q' + cx + ' ' + (yOmbro + 4) + ' ' + (cx - 11) + ' ' + (yOmbro - 4) +
-        ' Z" fill="' + escurecer(pele, 0.96) + '"/><circle cx="' + cx + '" cy="' + (yOmbro + 36) +
-        '" r="5.5" fill="#e8c96a"/>');
+      partes.push('<path d="M' + (cx - 14) + ' ' + (yOmbro - 5) + ' L' + cx + ' ' + (yOmbro + 34) + ' L' +
+        (cx + 14) + ' ' + (yOmbro - 5) + ' Q' + cx + ' ' + (yOmbro + 5) + ' ' + (cx - 14) + ' ' + (yOmbro - 5) +
+        ' Z" fill="' + pele + '"/><circle cx="' + cx + '" cy="' + (yOmbro + 42) + '" r="7" fill="#f6d67c"' + contorno + '/>');
     } else {
-      partes.push('<rect x="' + (cx - prop.quadril) + '" y="' + (yQuadril - 6) + '" width="' + prop.quadril * 2 +
-        '" height="9" rx="3" fill="#6e4a2f"/><rect x="' + (cx - 6) + '" y="' + (yQuadril - 5) +
-        '" width="12" height="7" rx="2" fill="#e8c96a"/>');
+      partes.push('<rect x="' + (cx - prop.quadril) + '" y="' + (yQuadril - 10) + '" width="' + prop.quadril * 2 +
+        '" height="11" rx="4" fill="#7d5636"' + contorno + '/><rect x="' + (cx - 7) + '" y="' + (yQuadril - 9) +
+        '" width="14" height="9" rx="3" fill="#f6d67c"' + contorno + '/>');
     }
+    if (c.extras.includes('colar')) partes.push('<path d="M' + (cx - 16) + ' ' + (yOmbro - 2) + ' Q' + cx + ' ' +
+      (yOmbro + 24) + ' ' + (cx + 16) + ' ' + (yOmbro - 2) + '" stroke="#f6d67c" stroke-width="3.4" fill="none"/>' +
+      '<path d="M' + cx + ' ' + (yOmbro + 20) + ' l6 9 -6 9 -6-9 Z" fill="#8b5cf6"' + contorno + '/>');
 
-    /* braços: manga ombro->cotovelo, antebraço pele cotovelo->mão */
+    /* braços curtos */
     const braco = (s, mao) => {
-      const ombro = [cx + s * (prop.ombro - 3), yOmbro + 6];
-      const cotovelo = [(ombro[0] + mao[0]) / 2 + s * 7, (ombro[1] + mao[1]) / 2 + 8];
-      const manga = c.roupa === 'armadura' ? '#9aa2b1' : roupa;
+      const ombro = [cx + s * (prop.ombro - 4), yOmbro + 8];
+      const cotovelo = [(ombro[0] + mao[0]) / 2 + s * 8, (ombro[1] + mao[1]) / 2 + 7];
+      const manga = c.roupa === 'armadura' ? '#aab3c4' : roupa;
       return '<path d="M' + ombro[0] + ' ' + ombro[1] + ' L' + cotovelo[0] + ' ' + cotovelo[1] +
-        '" stroke="' + manga + '" stroke-width="' + prop.braco * 1.7 + '" stroke-linecap="round"/>' +
+        '" stroke="' + manga + '" stroke-width="' + prop.braco * 1.85 + '" stroke-linecap="round"/>' +
         '<path d="M' + cotovelo[0] + ' ' + cotovelo[1] + ' L' + mao[0] + ' ' + mao[1] + '" stroke="' + pele +
-        '" stroke-width="' + prop.braco * 1.25 + '" stroke-linecap="round"/>' +
-        '<circle cx="' + mao[0] + '" cy="' + mao[1] + '" r="' + prop.braco * 0.72 + '" fill="' + pele + '"/>';
+        '" stroke-width="' + prop.braco * 1.3 + '" stroke-linecap="round"/>' +
+        '<circle cx="' + mao[0] + '" cy="' + mao[1] + '" r="' + prop.braco * 0.78 + '" fill="' + pele + '"' + contorno + '/>';
     };
     partes.push(braco(-1, maos.e));
     partes.push(braco(1, maos.d));
-    if (c.pose === 'acenando') partes.push('<path d="M' + (maos.d[0] + 14) + ' ' + (maos.d[1] - 16) +
-      ' q8 8 2 18 M' + (maos.d[0] + 22) + ' ' + (maos.d[1] - 22) + ' q12 12 3 28" stroke="#b87333" ' +
-      'stroke-width="3" fill="none" stroke-linecap="round"/>');
+    if (c.pose === 'acenando') partes.push('<path d="M' + (maos.d[0] + 16) + ' ' + (maos.d[1] - 18) +
+      ' q9 9 2 20 M' + (maos.d[0] + 25) + ' ' + (maos.d[1] - 25) + ' q13 13 3 31" stroke="#8b5cf6" ' +
+      'stroke-width="3.6" fill="none" stroke-linecap="round"/>');
 
-    /* cabeça */
-    partes.push('<rect x="' + (cx - 8) + '" y="' + (cyCabeca + r - 8) + '" width="16" height="16" rx="6" fill="' +
+    /* cabeça grande chibi */
+    const esc = prop.escalaCabeca;
+    partes.push('<g transform="translate(' + cx + ' ' + cy + ') scale(' + esc + ') translate(' + (-cx) + ' ' + (-cy) + ')">');
+    partes.push('<rect x="' + (cx - 10) + '" y="' + (cy + 42) + '" width="20" height="20" rx="8" fill="' +
       escurecer(pele, 0.92) + '"/>');
     if (c.cabeca !== 'orelhas-elfo') partes.push([-1, 1].map((s) =>
-      '<circle cx="' + (cx + s * (r - 1)) + '" cy="' + (cyCabeca + 3) + '" r="6" fill="' + pele + '"/>').join(''));
-    partes.push('<circle cx="' + cx + '" cy="' + cyCabeca + '" r="' + r + '" fill="' + pele + '"/>');
-    if (c.extras.includes('barba')) partes.push('<path d="M' + (cx - r * 0.82) + ' ' + (cyCabeca + r * 0.18) +
-      ' Q' + cx + ' ' + (cyCabeca + r * 1.85) + ' ' + (cx + r * 0.82) + ' ' + (cyCabeca + r * 0.18) +
-      ' Q' + cx + ' ' + (cyCabeca + r * 0.78) + ' ' + (cx - r * 0.82) + ' ' + (cyCabeca + r * 0.18) +
-      ' Z" fill="' + cabelo + '"/>');
-    partes.push(svgRosto(c, cx, cyCabeca, r, false));
-    partes.push(svgCabelo(c, cx, cyCabeca, r, cabelo, false));
-    partes.push(svgOculos(c, cx, cyCabeca, r));
-    partes.push(svgCabecaItem(c, cx, cyCabeca, r, roupa, pele));
+      '<circle cx="' + (cx + s * 55) + '" cy="' + (cy + 8) + '" r="9" fill="' + pele + '"' + contorno + '/>' +
+      '<circle cx="' + (cx + s * 55) + '" cy="' + (cy + 8) + '" r="4" fill="#f49ac1" opacity="0.6"/>').join(''));
+    partes.push('<ellipse cx="' + cx + '" cy="' + cy + '" rx="57" ry="54" fill="' + pele + '"' + contorno + '/>');
+    partes.push('<ellipse cx="' + (cx - 30) + '" cy="' + (cy + 34) + '" rx="24" ry="14" fill="#ffffff" opacity="0.13"/>');
+    if (c.extras.includes('barba')) partes.push('<path d="M' + (cx - 46) + ' ' + (cy + 14) +
+      ' Q' + cx + ' ' + (cy + 104) + ' ' + (cx + 46) + ' ' + (cy + 14) +
+      ' Q' + cx + ' ' + (cy + 52) + ' ' + (cx - 46) + ' ' + (cy + 14) + ' Z" fill="' + cabelo + '"' + contorno + '/>');
+    partes.push(svgRosto(c, cx, cy, false, corOlho, cabelo));
+    partes.push(svgCabeloFrente(c, cx, cy, cabelo));
+    partes.push(svgOculos(c, cx, cy));
+    partes.push(svgCabecaItem(c, cx, cy, roupa, pele, detalhe));
+    partes.push('</g>');
     if (c.extras.includes('cachecol')) partes.push(
-      '<path d="M' + (cx - 20) + ' ' + (yOmbro - 6) + ' Q' + cx + ' ' + (yOmbro + 8) + ' ' + (cx + 20) + ' ' +
-      (yOmbro - 6) + ' L' + (cx + 20) + ' ' + (yOmbro + 6) + ' Q' + cx + ' ' + (yOmbro + 20) + ' ' + (cx - 20) +
-      ' ' + (yOmbro + 6) + ' Z" fill="#b87333"/><rect x="' + (cx + 8) + '" y="' + (yOmbro + 12) +
-      '" width="14" height="34" rx="5" fill="#a5652c"/>');
+      '<path d="M' + (cx - 27) + ' ' + (yOmbro - 8) + ' Q' + cx + ' ' + (yOmbro + 10) + ' ' + (cx + 27) + ' ' +
+      (yOmbro - 8) + ' L' + (cx + 27) + ' ' + (yOmbro + 7) + ' Q' + cx + ' ' + (yOmbro + 25) + ' ' + (cx - 27) +
+      ' ' + (yOmbro + 7) + ' Z" fill="' + detalhe + '"' + contorno + '/><rect x="' + (cx + 10) + '" y="' +
+      (yOmbro + 14) + '" width="17" height="38" rx="6" fill="' + escurecer(detalhe, 0.85) + '"' + contorno + '/>');
     if (c.mao2 !== 'nenhum') partes.push(svgMao2(c, maos.e[0], maos.e[1], roupa));
     if (c.arma !== 'nenhuma') partes.push(svgArma(c, maos.d[0], maos.d[1]));
     return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 260" role="img">' + partes.join('') + '</svg>';
@@ -1099,11 +1350,13 @@ if (typeof document !== 'undefined') {
   }
 
   /* ---------- render: gerador ---------- */
-  const ROTULOS = { especie: 'Espécie', pele: 'Tom de pele / cor', corpo: 'Corpo', cabelo: 'Cabelo',
-    cabeloCor: 'Cor do cabelo', roupa: 'Roupa', roupaCor: 'Cor da roupa', cabeca: 'Cabeça',
-    capa: 'Capa', arma: 'Arma (mão direita)', mao2: 'Outra mão', oculos: 'Óculos',
-    extras: 'Extras', expressao: 'Expressão', pose: 'Pose', fundo: 'Fundo' };
-  const ehPaleta = (k) => ['pele', 'cabeloCor', 'roupaCor', 'capa'].includes(k);
+  const ROTULOS = { especie: '◐ Espécie', pele: '◐ Tom de pele / cor', corpo: '♟ Corpo',
+    olhos: '◉ Olhos', olhosCor: '◉ Cor dos olhos', boca: '◡ Boca', sobrancelha: '⌒ Sobrancelhas',
+    cabelo: '✂ Cabelo (frente)', cabeloTras: '✂ Cabelo (atrás)', cabeloCor: '✂ Cor do cabelo',
+    roupa: '♟ Roupa', roupaCor: '♟ Cor da roupa', detalheCor: '✦ Cor dos detalhes',
+    cabeca: '♛ Na cabeça', capa: '♛ Capa', arma: '⚔ Mão direita', mao2: '✦ Outra mão',
+    oculos: '◎ Óculos', extras: '✦ Extras', pose: '♟ Pose', fundo: '▣ Fundo' };
+  const ehPaleta = (k) => ['pele', 'olhosCor', 'cabeloCor', 'roupaCor', 'detalheCor', 'capa'].includes(k);
 
   function controleGerador(chave) {
     if (chave === 'extras') {
@@ -1137,9 +1390,11 @@ if (typeof document !== 'undefined') {
 
   function renderGerador() {
     const gosma = configGerador.especie === 'gosma';
-    const secoes = ['especie', 'pele', 'corpo', 'cabelo', 'cabeloCor', 'roupa', 'roupaCor', 'cabeca',
-      'capa', 'arma', 'mao2', 'oculos', 'extras', 'expressao', 'pose', 'fundo']
-      .filter((k) => !(gosma && ['corpo', 'cabelo', 'cabeloCor', 'roupa', 'roupaCor'].includes(k)));
+    const secoes = ['especie', 'pele', 'olhos', 'olhosCor', 'boca', 'sobrancelha', 'cabelo',
+      'cabeloTras', 'cabeloCor', 'roupa', 'roupaCor', 'detalheCor', 'cabeca', 'capa', 'arma',
+      'mao2', 'oculos', 'extras', 'corpo', 'pose', 'fundo']
+      .filter((k) => !(gosma && ['corpo', 'cabelo', 'cabeloTras', 'cabeloCor', 'roupa', 'roupaCor',
+        'sobrancelha'].includes(k)));
     conteudo().innerHTML = cabecalhoSimples('Gerador de personagem') +
       '<div class="fch-previas"><div class="fch-previa-grande" aria-label="Prévia do personagem"></div>' +
       '<div class="fch-previa-lado"><div class="fch-previa-token" title="Como fica no tamanho do token"></div>' +

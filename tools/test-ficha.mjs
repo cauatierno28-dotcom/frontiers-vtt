@@ -156,4 +156,28 @@ teste('contrato do servidor: rolagem oficial dice/mode/advantage', () => {
   assert.equal(L.converterRolagem('abc', 0, 'normal', 'X'), null);
 });
 
+teste('gerador chibi: categorias novas, toda opção renderiza sem NaN/undefined', () => {
+  for (const chave of ['olhos', 'olhosCor', 'boca', 'sobrancelha', 'cabeloTras', 'detalheCor']) {
+    assert.ok(L.OPCOES[chave].length >= 6, chave + ' tem opções de sobra');
+  }
+  assert.ok(L.OPCOES.cabelo.length >= 12 && L.OPCOES.roupa.length >= 11 && L.OPCOES.cabeca.length >= 13);
+  for (const chave of Object.keys(L.OPCOES)) {
+    for (const o of L.OPCOES[chave]) {
+      const cfg = chave === 'extras' ? { extras: [o.id] } : { [chave]: o.id };
+      const svg = L.gerarSVGPersonagem(cfg);
+      assert.match(svg, /<\/svg>$/, chave + '=' + o.id);
+      assert.ok(!/NaN|undefined/.test(svg), chave + '=' + o.id + ' sem NaN/undefined');
+    }
+  }
+  for (const preset of L.PRESETS) assert.match(L.gerarSVGPersonagem(preset.config), /<\/svg>$/, preset.id);
+});
+
+teste('gerador chibi: config antiga (expressao/cabelo longo) continua válida', () => {
+  const antiga = L.normalizarConfig({ expressao: 'feliz', cabelo: 'longo', roupa: 'tunica' });
+  assert.equal(antiga.olhos, 'fechados');
+  assert.equal(antiga.boca, 'aberta');
+  assert.equal(antiga.cabeloTras, 'longo');
+  assert.match(L.gerarSVGPersonagem({ expressao: 'bravo', cabelo: 'tranca' }), /<\/svg>$/);
+});
+
 console.log('\n' + passaram + ' testes passaram.');
