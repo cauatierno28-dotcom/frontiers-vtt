@@ -8,7 +8,7 @@
 <title>Frontiers VTT</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M32 6c10 12 20 20 20 32a20 20 0 1 1-40 0C12 26 22 18 32 6z' fill='%231a1030' stroke='%237b5cff' stroke-width='3'/%3E%3Ccircle cx='25' cy='38' r='3.4' fill='%23fff'/%3E%3Ccircle cx='39' cy='38' r='3.4' fill='%23fff'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="/css/app.css?v=11">
+<link rel="stylesheet" href="/css/app.css?v=12">
 <link rel="stylesheet" href="/css/ficha.css?v=2">
 <link rel="stylesheet" href="/css/dados.css?v=1">
 </head>
@@ -258,6 +258,13 @@
     <button type="button" class="btn primary" id="ini-call-roll">⚄ Rolar D20</button>
   </div>
 
+  <!-- chamado de rolagem em grupo (aparece para todos) -->
+  <div id="grp-call" hidden role="alertdialog" aria-label="Rolar teste em grupo">
+    <strong id="grp-call-title">🎲 Rolar teste</strong>
+    <label>Modificador <input id="grp-call-mod" type="number" min="-99" max="99" value="0"></label>
+    <button type="button" class="btn primary" id="grp-call-roll">⚄ Rolar D20</button>
+  </div>
+
   <!-- cartão de pista revelada -->
   <div id="handout-pop" hidden role="dialog" aria-modal="false" aria-label="Pista revelada">
     <button type="button" class="icon-btn" id="handout-pop-close" aria-label="Fechar pista" data-label="Fechar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
@@ -293,9 +300,9 @@
 
 <div id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="/js/app.js?v=8" defer></script>
+<script src="/js/app.js?v=9" defer></script>
 <script src="/js/assets.js?v=2" defer></script>
-<script src="/js/mesa.js?v=12" defer></script>
+<script src="/js/mesa.js?v=13" defer></script>
 <script src="/js/ficha.js?v=4" defer></script>
 <script src="/js/dados.js?v=1" defer></script>
 </body>

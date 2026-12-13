@@ -130,6 +130,21 @@
         listeners.slice().forEach(function (fn) { try { fn(state, 'initiative'); } catch (e) {} });
       } catch (e) {}
     });
+    es.addEventListener('groupRoll', function (ev) {
+      try {
+        var d = JSON.parse(ev.data);
+        if (!state || !d || !('groupRoll' in d)) return;
+        var chat = state.chat || [];
+        var novas = (d.messages || []).concat(d.message ? [d.message] : []);
+        novas.forEach(function (msg) {
+          if (msg && msg.id && !chat.some(function (m) { return m.id === msg.id; }))
+            chat = chat.concat([msg]);
+        });
+        state = Object.assign({}, state, { groupRoll: d.groupRoll, chat: chat,
+          revision: d.revision != null ? d.revision : state.revision });
+        listeners.slice().forEach(function (fn) { try { fn(state, 'groupRoll'); } catch (e) {} });
+      } catch (e) {}
+    });
     es.addEventListener('ping', function (ev) {
       try {
         var d = JSON.parse(ev.data);

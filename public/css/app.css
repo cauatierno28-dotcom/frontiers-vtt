@@ -403,16 +403,16 @@ input[type="range"]{width:100%;min-height:44px;accent-color:var(--purple)}
 .ini-form-row label{flex:1}
 .token.ini-current{outline:3px solid var(--purple2);outline-offset:2px;
   box-shadow:0 0 0 6px rgba(123,92,255,.35),var(--shadow)}
-#ini-call{position:absolute;z-index:56;left:50%;transform:translateX(-50%);
+#ini-call,#grp-call{position:absolute;z-index:56;left:50%;transform:translateX(-50%);
   bottom:calc(6rem + var(--safe-b));width:min(430px,calc(100vw - 1.2rem));
   display:flex;align-items:center;gap:.7rem;flex-wrap:wrap;justify-content:center;
   padding:.85rem 1rem;border-radius:18px;border:1px solid rgba(166,139,255,.75);
   background:linear-gradient(180deg,rgba(31,18,64,.97),rgba(16,8,36,.98));box-shadow:var(--shadow)}
-#ini-call[hidden]{display:none}
-#ini-call strong{font-size:1.1rem}
-#ini-call label{display:flex;align-items:center;gap:.4rem;margin:0;color:var(--muted);font-weight:600}
-#ini-call input{width:4.6rem;min-height:44px;text-align:center}
-#ini-call .btn{min-height:48px}
+#ini-call[hidden],#grp-call[hidden]{display:none}
+#ini-call strong,#grp-call strong{font-size:1.1rem}
+#ini-call label,#grp-call label{display:flex;align-items:center;gap:.4rem;margin:0;color:var(--muted);font-weight:600}
+#ini-call input,#grp-call input{width:4.6rem;min-height:44px;text-align:center}
+#ini-call .btn,#grp-call .btn{min-height:48px}
 
 /* régua e área de magia */
 #area-layer{position:absolute;left:0;top:0;overflow:visible;pointer-events:none;z-index:8}
@@ -509,3 +509,8 @@ input[type="range"]{width:100%;min-height:44px;accent-color:var(--purple)}
 }
 @media (prefers-reduced-motion:reduce){.react-float{animation-duration:1.6s}}
 @media(max-width:480px){.react-btn{width:44px;height:44px}.react-float img{width:64px;height:64px}}
+
+/* rolagem em grupo */
+.grp-pass{color:#7fc97f;font-weight:800}
+.grp-fail{color:#e0655a;font-weight:800}
+.ini-row .grp-badge{flex:none;font-weight:850}

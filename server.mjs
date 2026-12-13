@@ -116,6 +116,7 @@ function novaSala(name, pub) {
     chat: [], // {id,kind,authorId,authorName,text,rollId?,spell?,createdAt,revision}
     rolls: [], // registro oficial único {id,authorId,mode,dice,modifier,total,...}
     initiative: { round: 1, turnId: null, entries: [], call: null }, // ordem de turno simples
+    groupRoll: null, // rolagem em grupo {call:{id,label,dc,closed},entries:[]}
     areas: [], // áreas de magia {id,ownerId,shape,x,y,x2,y2,layer,label}
     drawings: [], // desenho/texto no mapa {id,kind,ownerId,layer,color,points?|text,x,y}
     processed: {}, // "memberId:clientId" -> {revision,type,...ids} (idempotência)
@@ -205,6 +206,7 @@ function carregar() {
       if (!isObj(room.initiative) || !Array.isArray(room.initiative.entries))
         room.initiative = { round: 1, turnId: null, entries: [], call: null };
       room.initiative.call ??= null;
+      if (!isObj(room.groupRoll) || !isObj(room.groupRoll.call) || !Array.isArray(room.groupRoll.entries)) room.groupRoll = null;
       for (const t of room.tokens) if (isObj(t)) sincronizarVidaDoToken(room, t);
       room.map ??= null; room.weather ??= null; room.music ??= null;
       room.curtain = !!room.curtain; room.public = !!room.public;
@@ -244,6 +246,7 @@ function filtrarMensagem(member, room, msg) {
   if (msg.kind === "whisper" && member.id !== msg.authorId && member.id !== msg.toId) {
     return null;
   }
+  if (msg.kind === "system-secret" && !ehMestre(member)) return null;
   const roll = msg.rollId ? room.rolls.find((r) => r.id === msg.rollId) : null;
   if (msg.kind === "roll") {
     if (!roll) return null;
@@ -343,6 +346,70 @@ function criarEntradaIniciativa(room, autor, { token, name, ownerId, memberId, s
   ini.entries.push(entry);
   if (!ini.turnId) ini.turnId = iniciativaOrdenada(room)[0].id;
   return { entry, msg, roll };
+}
+
+
+// ------------------------------------------------------- rolagem em grupo
+// Mesmo espírito da iniciativa: mestre chama, cada jogador rola D20 oficial,
+// lista ordenada maior->menor, pendentes visíveis, passou/falhou com CD.
+// Chat limpo: 1 chamado + 1 resumo ao encerrar (secreto só p/ mestre).
+function grupoOrdenado(room) {
+  return [...(room.groupRoll?.entries || [])].sort((a, b) =>
+    b.total - a.total || b.modifier - a.modifier || a.createdAt - b.createdAt);
+}
+function grupoPara(member, room) {
+  const gr = room.groupRoll;
+  if (!gr) return null;
+  const call = gr.call;
+  return {
+    call: {
+      id: call.id, label: call.label, dc: call.dc ?? null,
+      closed: !!call.closed, startedAt: call.startedAt,
+      pending: call.closed ? [] : room.members
+        .filter((m) => !m.kicked && m.role === "jogador" &&
+          !gr.entries.some((e) => e.memberId === m.id && e.callId === call.id))
+        .map((m) => ({ id: m.id, name: m.name })),
+    },
+    entries: grupoOrdenado(room)
+      .filter((e) => entradaVisivel(member, room, e)).map(clone),
+  };
+}
+function modificadorAtributo(room, memberId, label) {
+  const sheet = room.sheets[memberId];
+  const blocos = [...(sheet?.blocos || []), ...(sheet?.blocks || [])];
+  const atributo = blocos.find((b) => isObj(b) &&
+    semAcento(b.nome || b.name || "") === semAcento(label));
+  const bonus = intIn(atributo?.bonus, -99, 99);
+  return bonus ?? 0;
+}
+function criarEntradaGrupo(room, autor, { token, name, ownerId, memberId, secret, modifier }) {
+  const gr = room.groupRoll;
+  const roll = sortearRolagem(autor, {
+    dice: [{ sides: 20, count: 1 }], modifier,
+    mode: secret ? "reservada" : "publica",
+    label: `${gr.call.label} — ${name}`,
+  });
+  roll.revision = room.revision;
+  room.rolls.push(roll);
+  if (room.rolls.length > MAX_ROLLS) room.rolls.splice(0, room.rolls.length - MAX_ROLLS);
+  const entry = {
+    id: uid(), tokenId: token ? token.id : null, name,
+    ownerId: ownerId ?? null, memberId: memberId ?? null,
+    callId: gr.call.id, modifier, total: roll.total, rollId: roll.id,
+    passed: gr.call.dc === null || gr.call.dc === undefined ? null : roll.total >= gr.call.dc,
+    secret, createdAt: now(),
+  };
+  gr.entries.push(entry);
+  return { entry, roll };
+}
+function resumoGrupo(room, secretas) {
+  const gr = room.groupRoll;
+  const lista = grupoOrdenado(room).filter((e) => !!e.secret === secretas);
+  if (!lista.length) return null;
+  const cd = gr.call.dc === null || gr.call.dc === undefined ? "" : ` (CD ${gr.call.dc})`;
+  const partes = lista.map((e) =>
+    `${e.name} ${e.total}${e.passed === null ? "" : e.passed ? " ✓" : " ✗"}`);
+  return `${secretas ? "🔒 " : "🎲 "}${gr.call.label}${cd}: ${partes.join(" · ")}`;
 }
 
 function areaVisivel(member, room, area) {
@@ -458,6 +525,7 @@ function estadoPara(member, room) {
     chat: room.chat.map((msg) => filtrarMensagem(member, room, msg)).filter(Boolean),
     rolls: room.rolls.map((r) => filtrarRolagem(member, r)).filter(Boolean),
     initiative: iniciativaPara(member, room),
+    groupRoll: grupoPara(member, room),
     areas: areasPara(member, room),
     drawings: desenhosPara(member, room),
   };
@@ -571,6 +639,7 @@ const ACOES_MESTRE = new Set([
   "map.set", "curtain", "walls.set", "handout.add", "handout.reveal",
   "handout.remove", "weather", "music", "public", "kick",
   "initiative.next", "initiative.clear", "initiative.call", "initiative.rollNpcs",
+  "groupRoll.call", "groupRoll.rollNpcs", "groupRoll.close", "groupRoll.clear",
 ]);
 
 function camadaDe(token) {
@@ -1445,6 +1514,126 @@ function aplicarAcao(room, member, type, payload) {
       };
     }
 
+
+    case "groupRoll.call": { // só mestre: chama teste para todos
+      const label = str(payload.label ?? payload.nome ?? payload.name, 60);
+      if (!label) throw bad("Dê um nome ao teste (ex.: Furtividade).");
+      let dc = null;
+      if (payload.dc !== undefined && payload.dc !== null && payload.dc !== "") {
+        dc = intIn(payload.dc, -99, 999);
+        if (dc === null) throw bad("Dificuldade (CD) inválida.");
+      }
+      room.groupRoll = { call: { id: uid(), label, dc, closed: false, startedAt: now() }, entries: [] };
+      const msg = {
+        id: uid(), kind: "system", authorId: member.id, authorName: member.name,
+        text: `🎲 Rolar ${label}${dc === null ? "" : ` (CD ${dc})`}!`,
+        createdAt: now(), revision: room.revision,
+      };
+      room.chat.push(msg);
+      if (room.chat.length > MAX_CHAT) room.chat.splice(0, room.chat.length - MAX_CHAT);
+      return {
+        resposta: { groupRoll: grupoPara(member, room) },
+        evento: "groupRoll",
+        montar: (m) => ({ groupRoll: grupoPara(m, room), message: clone(msg) }),
+      };
+    }
+
+    case "groupRoll.rollMine": {
+      const gr = room.groupRoll;
+      if (!gr || gr.call.closed) throw bad("O mestre ainda não chamou um teste em grupo.");
+      if (gr.entries.some((e) => e.memberId === member.id && e.callId === gr.call.id))
+        throw new HttpError(409, "Você já rolou esse teste.", "conflito");
+      const token = room.tokens.find((t) =>
+        t.layer !== "secreta" && (t.sheetId === member.id || t.ownerId === member.id)) || null;
+      if (token && gr.entries.some((e) => e.tokenId === token.id))
+        throw new HttpError(409, "Seu token já rolou esse teste.", "conflito");
+      const sheet = room.sheets[member.id];
+      const name = str(sheet?.nome, 60) || str(token?.name, 60) || member.name;
+      const modifier = payload.modifier === undefined
+        ? modificadorAtributo(room, member.id, gr.call.label)
+        : intIn(payload.modifier, -99, 99);
+      if (modifier === null) throw bad("Modificador deve ser -99–99.");
+      const { entry, roll } = criarEntradaGrupo(room, member, {
+        token, name, secret: false, modifier, ownerId: member.id, memberId: member.id,
+      });
+      return {
+        resposta: { groupRoll: grupoPara(member, room), entry: clone(entry),
+          roll: filtrarRolagem(member, roll), rollId: roll.id },
+        evento: "groupRoll",
+        montar: (m) => ({ groupRoll: grupoPara(m, room) }),
+      };
+    }
+
+    case "groupRoll.rollNpcs": { // só mestre
+      const gr = room.groupRoll;
+      if (!gr || gr.call.closed) throw bad("Chame um teste em grupo primeiro.");
+      const npcs = room.tokens.filter((t) =>
+        (!t.ownerId || t.ownerId === member.id) &&
+        !gr.entries.some((e) => e.tokenId === t.id));
+      if (!npcs.length) throw bad("Nenhum token seu fora do teste.");
+      let rolled = 0;
+      for (const token of npcs.slice(0, 60)) {
+        criarEntradaGrupo(room, member, {
+          token, name: str(token.name, 60) || "NPC",
+          secret: token.layer === "secreta",
+          modifier: modificadorAtributo(room, token.ownerId || member.id, gr.call.label),
+          ownerId: token.ownerId ?? null, memberId: null,
+        });
+        rolled += 1;
+      }
+      return {
+        resposta: { groupRoll: grupoPara(member, room), rolled },
+        evento: "groupRoll",
+        montar: (m) => ({ groupRoll: grupoPara(m, room) }),
+      };
+    }
+
+    case "groupRoll.close": { // só mestre: encerra e resume no chat, sem spam
+      const gr = room.groupRoll;
+      if (!gr) throw bad("Nenhum teste em grupo para encerrar.");
+      if (gr.call.closed) throw bad("Esse teste já foi encerrado.");
+      gr.call.closed = true;
+      const mensagens = [];
+      for (const secretas of [false, true]) {
+        const texto = resumoGrupo(room, secretas);
+        if (!texto) continue;
+        const msg = {
+          id: uid(), kind: secretas ? "system-secret" : "system",
+          authorId: member.id, authorName: member.name, text: texto,
+          createdAt: now(), revision: room.revision,
+        };
+        room.chat.push(msg);
+        mensagens.push(msg);
+      }
+      if (!mensagens.length) {
+        const msg = {
+          id: uid(), kind: "system", authorId: member.id, authorName: member.name,
+          text: `🎲 ${gr.call.label}: encerrado sem rolagens.`,
+          createdAt: now(), revision: room.revision,
+        };
+        room.chat.push(msg);
+        mensagens.push(msg);
+      }
+      if (room.chat.length > MAX_CHAT) room.chat.splice(0, room.chat.length - MAX_CHAT);
+      return {
+        resposta: { groupRoll: grupoPara(member, room) },
+        evento: "groupRoll",
+        montar: (m) => ({
+          groupRoll: grupoPara(m, room),
+          messages: mensagens.map((msg) => filtrarMensagem(m, room, msg)).filter(Boolean),
+        }),
+      };
+    }
+
+    case "groupRoll.clear": { // só mestre
+      room.groupRoll = null;
+      return {
+        resposta: { groupRoll: null },
+        evento: "groupRoll",
+        montar: () => ({ groupRoll: null }),
+      };
+    }
+
     case "area.add":
     case "area.move":
     case "area.remove":
@@ -1892,7 +2081,7 @@ async function rotaApi(req, res, url, partes) {
       const registro = { revision: room.revision, type, ...resultado.resposta };
       if (chave) {
         // Guarda só o resumo (ids/revisão), sem conteúdo que possa vazar depois.
-        const { message, roll, token, sheet, handout, map, walls, doors, initiative, entry, areas, area, drawings, drawing, ...resumo } = registro;
+        const { message, roll, token, sheet, handout, map, walls, doors, initiative, groupRoll, entry, areas, area, drawings, drawing, ...resumo } = registro;
         room.processed[chave] = resumo;
         const chaves = Object.keys(room.processed);
         if (chaves.length > MAX_PROCESSED) {

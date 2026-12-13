@@ -1148,6 +1148,80 @@
       $('#ini-call-mod').value = meuModificadorIniciativa();
     }
   }
+  function groupData() { return S().groupRoll || null; }
+  function meuModificadorGrupo(label) {
+    var sheet = (S().sheets || {})[me().id] || {};
+    var blocos = (sheet.blocos || []).concat(sheet.blocks || []);
+    var atributo = blocos.filter(function (b) {
+      return b && String(b.nome || b.name || '').toLowerCase() ===
+        String(label || '').toLowerCase();
+    })[0];
+    return atributo && isFinite(+atributo.bonus) ? +atributo.bonus : 0;
+  }
+  var grpCallSig = '';
+  function renderGroupCall() {
+    var box = $('#grp-call'); if (!box) return;
+    var gr = groupData(), call = gr && gr.call;
+    var pendente = !!(call && !call.closed && !isMaster() && !isSpectator() &&
+      (call.pending || []).some(function (m) { return m.id === me().id; }));
+    box.hidden = !pendente;
+    if (!pendente) { grpCallSig = ''; return; }
+    if (grpCallSig !== call.id) {
+      grpCallSig = call.id;
+      $('#grp-call-title').textContent = '🎲 Rolar ' + call.label +
+        (call.dc != null ? ' (CD ' + call.dc + ')' : '');
+      $('#grp-call-mod').value = meuModificadorGrupo(call.label);
+    }
+  }
+  function groupSectionHtml() {
+    var gr = groupData(), master = isMaster(), spec = isSpectator();
+    var html = '<section class="hub-section"><h3>🎲 Rolagem em grupo</h3>';
+    if (master) {
+      html += '<label>Teste<input id="grp-label" maxlength="60" placeholder="Ex.: Furtividade"></label>' +
+        '<label>Dificuldade (CD, opcional)<input id="grp-dc" type="number" min="-99" max="999" placeholder="Ex.: 15"></label>' +
+        '<div class="hub-row"><button type="button" class="btn primary" id="grp-call-all" ' +
+        'title="Chama todo mundo para rolar o teste">🎲 Chamar teste para todos</button></div>';
+    }
+    if (!gr) {
+      html += '<p class="muted">Nenhum teste em grupo agora.' +
+        (master ? ' Escreve o nome, a CD se quiser, e chama.' : '') + '</p>';
+    } else {
+      var call = gr.call;
+      html += '<p class="ini-pending"><b>' + esc(call.label) + '</b>' +
+        (call.dc != null ? ' · CD ' + esc(call.dc) : '') +
+        (call.closed ? ' · encerrado' : '') + '</p>';
+      if (!call.closed && (call.pending || []).length) {
+        html += '<p class="ini-pending">⏳ Esperando rolar: ' +
+          call.pending.map(function (m) { return esc(m.name); }).join(', ') + '</p>';
+      } else if (!call.closed && gr.entries.length) {
+        html += '<p class="ini-pending">✓ Todo mundo rolou.</p>';
+      }
+      if (gr.entries.length) {
+        html += '<ol class="ini-list">' + gr.entries.map(function (e) {
+          var badge = e.passed === true ? '<span class="grp-badge grp-pass" title="Passou">✓</span>'
+            : e.passed === false ? '<span class="grp-badge grp-fail" title="Falhou">✗</span>' : '';
+          return '<li class="ini-row"><span class="ini-total" title="Total oficial">' + esc(e.total) + '</span>' +
+            '<span class="who"><b>' + esc(e.name) + (e.secret ? ' 🔒' : '') + '</b>' +
+            '<span>d20' + (e.modifier ? (e.modifier > 0 ? ' +' : ' ') + esc(e.modifier) : '') + '</span></span>' +
+            badge + '</li>';
+        }).join('') + '</ol>';
+      } else {
+        html += '<p class="muted">Ninguém rolou ainda.</p>';
+      }
+      if (master && !call.closed) {
+        html += '<div class="hub-row"><button type="button" class="btn" id="grp-npcs" ' +
+          'title="Rolar pelos seus tokens e NPCs">⚄ Meus tokens/NPCs</button>' +
+          '<button type="button" class="btn primary" id="grp-close" ' +
+          'title="Encerrar e resumir no chat">Encerrar teste</button></div>';
+      }
+      if (master) {
+        html += '<div class="hub-row"><button type="button" class="btn ghost" id="grp-clear" ' +
+          'title="Limpar o teste em grupo">Limpar teste</button></div>';
+      }
+      if (spec) html += '<p class="muted">Espectador só assiste aos resultados públicos.</p>';
+    }
+    return html + '</section>';
+  }
   function iniData() { return S().initiative || { round: 1, turnId: null, entries: [] }; }
   function renderInitiative(force) {
     var box = $('#initiative-scroll'); if (!box) return;
@@ -1160,15 +1234,15 @@
       return master || (t.layer !== 'secret' && t.layer !== 'secreta' &&
         (!t.ownerId || t.ownerId === me().id));
     });
-    var sig = JSON.stringify([ini, master, spec, tokensLivres.map(function (t) { return t.id + t.name; })]);
+    var sig = JSON.stringify([ini, groupData(), master, spec, tokensLivres.map(function (t) { return t.id + t.name; })]);
     if (!force && sig === iniSig) return;
     // preserva o que a pessoa está digitando no formulário
     var antes = {};
-    ['ini-token', 'ini-name', 'ini-mod', 'ini-sides'].forEach(function (id) {
+    ['ini-token', 'ini-name', 'ini-mod', 'ini-sides', 'grp-label', 'grp-dc'].forEach(function (id) {
       var el = document.getElementById(id); if (el) antes[id] = el.value;
     });
     iniSig = sig;
-    var html = '';
+    var html = groupSectionHtml() + '<section class="hub-section"><h3>⚔ Iniciativa</h3>';
     if (master) {
       html += '<div class="hub-row"><button type="button" class="btn primary" id="ini-call-all" ' +
         'title="Chama todo mundo para rolar iniciativa">⚔ Rolar iniciativa para todos</button></div>';
@@ -1231,6 +1305,7 @@
     } else {
       html += '<p class="muted">Espectador só assiste à ordem de turno.</p>';
     }
+    html += '</section>';
     box.innerHTML = html;
     Object.keys(antes).forEach(function (id) {
       var el = document.getElementById(id); if (el && antes[id] !== '') el.value = antes[id];
@@ -1238,6 +1313,25 @@
     wireInitiative();
   }
   function wireInitiative() {
+    on('grp-call-all', 'click', function () {
+      var label = (($('#grp-label') || {}).value || '').trim();
+      var dcRaw = (($('#grp-dc') || {}).value || '').trim();
+      if (!label) { App.toast('Escreve o nome do teste, ex.: Furtividade.'); return; }
+      App.act('groupRoll.call', { label: label, dc: dcRaw === '' ? null : +dcRaw },
+        'Não consegui chamar o teste.')
+        .then(function () { App.toast('🎲 Chamado enviado: rolar ' + label + '!'); })
+        .catch(function () {});
+    });
+    on('grp-npcs', 'click', function () {
+      App.act('groupRoll.rollNpcs', {}, 'Nenhum token seu fora do teste.').catch(function () {});
+    });
+    on('grp-close', 'click', function () {
+      App.act('groupRoll.close', {}, 'Não consegui encerrar o teste.').catch(function () {});
+    });
+    on('grp-clear', 'click', function () {
+      if (!confirm('Limpar o teste em grupo?')) return;
+      App.act('groupRoll.clear', {}, 'Não consegui limpar o teste.').catch(function () {});
+    });
     on('ini-call-all', 'click', function () {
       App.act('initiative.call', {}, 'Não consegui chamar a iniciativa.')
         .then(function () { App.toast('⚔ Chamado enviado: rolar iniciativa!'); })
@@ -2490,6 +2584,7 @@
     renderDoors();
     renderChat();
     renderIniCall();
+    renderGroupCall();
     renderHandouts();
     renderMusic();
     setWeather(normWeather(S().weather));
@@ -2517,6 +2612,15 @@
       App.act('initiative.rollMine', { modifier: mod }, 'Não consegui rolar a iniciativa.')
         .then(function () { App.toast('⚔ Iniciativa rolada!'); toggleDrawer('initiative'); })
         .catch(function () {});
+    });
+    on('grp-call-roll', 'click', function () {
+      var mod = Math.max(-99, Math.min(99, +($('#grp-call-mod') || {}).value || 0));
+      var gr = groupData();
+      App.act('groupRoll.rollMine', { modifier: mod }, 'Não consegui rolar o teste.')
+        .then(function () {
+          App.toast('🎲 ' + (gr && gr.call ? gr.call.label : 'Teste') + ' rolado!');
+          toggleDrawer('initiative');
+        }).catch(function () {});
     });
     wireNavButton($('#nav-chat'), function () { toggleDrawer('chat'); });
     wireNavButton($('#nav-more'), function () { toggleDrawer('more'); });

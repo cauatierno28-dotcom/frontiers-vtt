@@ -582,6 +582,84 @@ async function main() {
     check("limpar zera lista, rodada e chamado",
       st.initiative.entries.length === 0 && st.initiative.round === 1 && !st.initiative.call);
 
+    // --- rolagem em grupo: chamado, CD, pendentes, sigilo, resumo --------
+    await acao(base, code, ana.memberId, "sheet.save", { sheet: {
+      nome: "Ana, a maga", name: "Ana, a maga", blocos: [
+        { id: "furt", tipo: "atributo", nome: "Furtividade", dado: "d20", bonus: 50 }] } });
+    const grupoJogador = await acao(base, code, ana.memberId, "groupRoll.call",
+      { label: "Furtividade", dc: 15 });
+    check("jogador não chama rolagem em grupo (403)", grupoJogador.status === 403);
+    const grupoSemNome = await acao(base, code, mestre, "groupRoll.call", { dc: 15 });
+    check("teste em grupo sem nome é 400", grupoSemNome.status === 400);
+    const grupo = await acao(base, code, mestre, "groupRoll.call",
+      { label: "Furtividade", dc: 15 });
+    check("mestre chama teste com CD e pendentes visíveis",
+      grupo.status === 200 && grupo.json.groupRoll.call.label === "Furtividade" &&
+      grupo.json.groupRoll.call.dc === 15 &&
+      grupo.json.groupRoll.call.pending.some((m) => m.id === ana.memberId) &&
+      grupo.json.groupRoll.call.pending.some((m) => m.id === beto.memberId));
+    const evGrupo = await sseBeto.esperar((e) => e.event === "groupRoll" &&
+      e.data.groupRoll?.call?.label === "Furtividade" &&
+      e.data.groupRoll.call.pending.some((m) => m.id === beto.memberId));
+    check("chamado do teste chega por SSE", !!evGrupo);
+    const espGrupo = await acao(base, code, espia.memberId, "groupRoll.rollMine", {});
+    check("espectador não rola o teste (403)", espGrupo.status === 403);
+    const grupoAna = await acao(base, code, ana.memberId, "groupRoll.rollMine", {});
+    check("jogadora rola D20 oficial com modificador da ficha e passa na CD",
+      grupoAna.status === 200 && grupoAna.json.entry.modifier === 50 &&
+      grupoAna.json.entry.total === grupoAna.json.roll.total &&
+      grupoAna.json.entry.passed === true &&
+      !grupoAna.json.groupRoll.call.pending.some((m) => m.id === ana.memberId) &&
+      grupoAna.json.groupRoll.call.pending.some((m) => m.id === beto.memberId),
+      JSON.stringify(grupoAna.json));
+    const grupoAnaDeNovo = await acao(base, code, ana.memberId, "groupRoll.rollMine", {});
+    check("rolar o mesmo teste duas vezes é 409", grupoAnaDeNovo.status === 409);
+    const grupoBeto = await acao(base, code, beto.memberId, "groupRoll.rollMine",
+      { modifier: -50 });
+    check("resultados ordenados maior->menor com passou/falhou",
+      grupoBeto.status === 200 &&
+      grupoBeto.json.groupRoll.entries[0].memberId === ana.memberId &&
+      grupoBeto.json.groupRoll.entries[0].passed === true &&
+      grupoBeto.json.groupRoll.entries[1].memberId === beto.memberId &&
+      grupoBeto.json.groupRoll.entries[1].passed === false &&
+      !grupoBeto.json.groupRoll.call.pending.some((m) =>
+        m.id === ana.memberId || m.id === beto.memberId),
+      JSON.stringify(grupoBeto.json.groupRoll));
+    const grupoNpcs = await acao(base, code, mestre, "groupRoll.rollNpcs", {});
+    check("mestre rola pelos tokens/NPCs dele no teste",
+      grupoNpcs.status === 200 && grupoNpcs.json.rolled >= 2,
+      JSON.stringify(grupoNpcs.json));
+    const stGrupoBeto = await estado(base, code, beto.memberId);
+    const stGrupoMestre = await estado(base, code, mestre);
+    const stGrupoEsp = await estado(base, code, espia.memberId);
+    check("teste de token secreto não vaza para jogador nem espectador",
+      stGrupoMestre.groupRoll.entries.some((e) => e.name === "Emboscada") &&
+      !JSON.stringify(stGrupoBeto.groupRoll).includes("Emboscada") &&
+      !JSON.stringify(stGrupoEsp.groupRoll).includes("Emboscada") &&
+      stGrupoEsp.groupRoll.entries.some((e) => e.name === "Goblin"));
+    const chatAntesGrupo = stGrupoBeto.chat.filter((m) =>
+      String(m.text || "").includes("Furtividade")).length;
+    check("chat limpo durante o teste: só o chamado, sem spam por rolagem",
+      chatAntesGrupo === 1, `mensagens=${chatAntesGrupo}`);
+    const fecharJogador = await acao(base, code, ana.memberId, "groupRoll.close", {});
+    check("jogador não encerra o teste (403)", fecharJogador.status === 403);
+    const fechado = await acao(base, code, mestre, "groupRoll.close", {});
+    check("mestre encerra e pendentes somem",
+      fechado.status === 200 && fechado.json.groupRoll.call.closed === true &&
+      fechado.json.groupRoll.call.pending.length === 0);
+    const stFechadoBeto = await estado(base, code, beto.memberId);
+    const stFechadoMestre = await estado(base, code, mestre);
+    check("resumo único no chat público, secreto só no do mestre",
+      stFechadoBeto.chat.some((m) => String(m.text || "").startsWith("🎲 Furtividade (CD 15):") &&
+        String(m.text).includes("✓") && String(m.text).includes("✗")) &&
+      !JSON.stringify(stFechadoBeto.chat).includes("Emboscada") &&
+      stFechadoMestre.chat.some((m) => String(m.text || "").startsWith("🔒 Furtividade")));
+    const rolarFechado = await acao(base, code, ana.memberId, "groupRoll.rollMine", {});
+    check("rolar depois de encerrar é recusado", rolarFechado.status === 400);
+    await acao(base, code, mestre, "groupRoll.clear", {});
+    st = await estado(base, code, ana.memberId);
+    check("limpar remove o teste em grupo", st.groupRoll === null);
+
     // --- régua/área de magia + voltar (ações inversas) ----------------------
     const mapaMetros = await acao(base, code, mestre, "map.set",
       { image: null, grid: { size: 64, metersPerCell: 1.5 } });
