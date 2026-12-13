@@ -82,6 +82,7 @@ const notFound = (msg) => new HttpError(404, msg || "Não encontrado.", "nao_enc
 const rooms = new Map();
 /** @type {Map<string, Set<object>>} code -> conexões SSE {res, memberId} */
 const sseClients = new Map();
+const ultimoPing = new Map(); // anti-spam do pointer (efêmero, em memória)
 let dirty = false; // há mudança em memória ainda não persistida
 
 function novaSala(name, pub) {
@@ -1378,6 +1379,36 @@ function aplicarAcao(room, member, type, payload) {
       return respostaAreas({ area: clone(existente), areaId: id });
     }
 
+    case "ping": {
+      // Pointer efêmero: não grava na campanha nem consome revisão (a rota
+      // trata "ping" fora do caminho de persistência). Só broadcast filtrado.
+      const coordenada = (v) => {
+        const n = num(v);
+        return n !== null && n >= -20000 && n <= 40000 ? Math.round(n) : null;
+      };
+      const x = coordenada(payload.x), y = coordenada(payload.y);
+      if (x === null || y === null) throw bad("Ping precisa de x e y válidos.");
+      const layer = camadaDe(payload);
+      if (layer === "secreta" && !mestre) {
+        throw forbidden("Só o mestre aponta na camada secreta.");
+      }
+      const cores = ["#a68bff", "#7fc97f", "#e6b07a", "#6ec3df", "#e0655a",
+        "#f2d16b", "#e58fd0", "#8fe3c0"];
+      let h = 0;
+      for (const ch of String(member.id)) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+      const ping = { authorId: member.id, authorName: member.name,
+        color: cores[h % cores.length], x, y, layer, at: now() };
+      return {
+        resposta: { ping },
+        evento: "ping",
+        montar: (m) => {
+          if (ehMestre(m)) return { ping };
+          if (room.curtain || layer === "secreta") return null; // não vaza
+          return { ping };
+        },
+      };
+    }
+
     default:
       throw bad(`Ação desconhecida: ${type}`);
   }
@@ -1593,6 +1624,20 @@ async function rotaApi(req, res, url, partes) {
         return responderJson(res, 200, {
           ok: true, duplicate: true, type, ...clone(room.processed[chave]),
         });
+      }
+
+      // Ping é efêmero: broadcast filtrado, sem revisão, sem persistir,
+      // sem idempotência. Espectador também pode apontar (não altera a mesa).
+      if (type === "ping") {
+        const resultadoPing = aplicarAcao(room, member, type, payload); // valida antes
+        const agora = Date.now();
+        const chavePing = `${room.code}:${member.id}`;
+        if (agora - (ultimoPing.get(chavePing) || 0) < 200) {
+          return responderJson(res, 200, { ok: true, type, ignored: true });
+        }
+        ultimoPing.set(chavePing, agora);
+        broadcast(room, resultadoPing.evento, resultadoPing.montar);
+        return responderJson(res, 200, { ok: true, type, ...resultadoPing.resposta });
       }
 
       if (member.role === "espectador") {

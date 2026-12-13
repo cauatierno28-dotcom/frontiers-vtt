@@ -31,4 +31,13 @@ teste('ligar/desligar por pessoa, padrão ligado e guardado no aparelho', () => 
   assert.ok(js.includes("localStorage.setItem('fvtt:breathing'"));
 });
 
+
+const html = readFileSync(join(aqui, '..', 'public', 'index.html'), 'utf8');
+teste('ping: um símbolo só, marcador pulsante que some sozinho', () => {
+  assert.ok(html.includes('id="ping-btn"') && html.includes('id="ping-layer"'));
+  assert.ok(css.includes('@keyframes ping-pulse') && css.includes('.ping-marker .ping-name'));
+  assert.ok(js.includes('frontiers:ping') && js.includes('2600'), 'some em poucos segundos');
+  assert.ok(js.includes('longTimer') && js.includes('550'), 'segurar no mapa também aponta');
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');

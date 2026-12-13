@@ -29,6 +29,8 @@
   var undoStack = [], undoing = false; // só ações próprias; rolagem/chat nunca entram
   var conditionOpen = false, conditionSig = ''; // painel de condições do token selecionado
   var hpOpen = false, hpSig = '';               // painel da barra de vida
+  var pingOn = false, pingDrag = false, pingLast = 0; // pointer efêmero
+  var pingEls = {};                             // authorId -> marcador
   try { snap = localStorage.getItem('fvtt:snap') === '1'; } catch (e) {}
   var breathing = true; // preferência da pessoa (Mais > Mesa); padrão ligado, bem sutil
   try { breathing = localStorage.getItem('fvtt:breathing') !== '0'; } catch (e) {}
@@ -492,6 +494,7 @@
     el.className = 'token'; el.setAttribute('role', 'button'); el.tabIndex = 0;
     el.addEventListener('pointerdown', function (ev) {
       ev.stopPropagation();
+      if (pingOn) { pingDrag = true; enviarPing(screenToWorld(ev.clientX, ev.clientY)); return; }
       var tok = currentToken(t.id); if (!tok) return;
       select(t.id);
       if (!canMove(tok) || tool !== 'move' || measureOn) return;
@@ -1192,6 +1195,7 @@
   function setMeasure(on, shape) {
     if (shape) measureShape = shape;
     measureOn = !!on;
+    if (measureOn && pingOn) setPing(false);
     if (!measureOn) { measureDraft = null; presetArea = null; selectedAreaId = null; }
     $('#measure-tools').hidden = !measureOn;
     $('#measure-btn').classList.toggle('active', measureOn);
@@ -1323,6 +1327,49 @@
       setMeasure(true, d.shape || 'circle');
       App.toast('Marca a área de ' + (d.label || 'magia') + ': arrasta no mapa.');
     });
+  }
+
+  /* ================= ping no mapa (pointer) ================= */
+  function mostrarPing(ping) {
+    if (!ping || typeof ping.x !== 'number') return;
+    var layer = $('#ping-layer'); if (!layer) return;
+    var el = pingEls[ping.authorId];
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'ping-marker';
+      el.innerHTML = '<span class="ping-ring"></span><span class="ping-ring r2"></span>' +
+        '<span class="ping-dot"></span><span class="ping-name"></span>';
+      pingEls[ping.authorId] = el;
+      layer.appendChild(el);
+    }
+    el.style.left = ping.x + 'px'; el.style.top = ping.y + 'px';
+    el.style.setProperty('--ping-cor', ping.color || '#a68bff');
+    el.querySelector('.ping-name').textContent = ping.authorName || '';
+    el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
+    clearTimeout(el._pingTimer);
+    el._pingTimer = setTimeout(function () {
+      el.remove(); delete pingEls[ping.authorId];
+    }, 2600);
+  }
+  function enviarPing(ponto) {
+    var agora = Date.now();
+    if (agora - pingLast < 240) return;
+    pingLast = agora;
+    App.api('ping', { x: Math.round(ponto.x), y: Math.round(ponto.y),
+      layer: isMaster() && activeLayer === 'secret' ? 'secreta' : 'publica' })
+      .catch(function () {});
+  }
+  function setPing(on) {
+    pingOn = !!on;
+    if (pingOn && measureOn) setMeasure(false);
+    var btn = $('#ping-btn');
+    if (btn) { btn.classList.toggle('active', pingOn); btn.setAttribute('aria-pressed', pingOn); }
+    $('#stage').classList.toggle('pinging', pingOn);
+    if (pingOn) App.toast('Toca ou segura no mapa pra apontar pra todo mundo.');
+  }
+  function wirePing() {
+    wireNavButton($('#ping-btn'), function () { setPing(!pingOn); });
+    window.addEventListener('frontiers:ping', function (ev) { mostrarPing(ev.detail); });
   }
 
   /* ================= hub "Mais" ================= */
@@ -1759,11 +1806,15 @@
   }
   function wireStage() {
     var stage = $('#stage'), pointers = {}, pinch = null, panStart = null, tapStart = null;
+    var longTimer = null, longPing = false;
     stage.addEventListener('pointerdown', function (ev) {
       pointers[ev.pointerId] = { x: ev.clientX, y: ev.clientY };
       stage.setPointerCapture(ev.pointerId);
       var pts = Object.values(pointers);
-      if (measureOn && pts.length === 1 && !areaDrag) {
+      if (pingOn && pts.length === 1) {
+        pingDrag = true; panStart = null; tapStart = null;
+        enviarPing(screenToWorld(ev.clientX, ev.clientY));
+      } else if (measureOn && pts.length === 1 && !areaDrag) {
         var inicio = screenToWorld(ev.clientX, ev.clientY);
         measureDraft = { shape: measureShape, x: inicio.x, y: inicio.y, x2: inicio.x, y2: inicio.y };
         ruler = null; selectedAreaId = null;
@@ -1778,11 +1829,29 @@
         panStart = { x: ev.clientX, y: ev.clientY, vx: view.x, vy: view.y };
         tapStart = { x: ev.clientX, y: ev.clientY, t: Date.now() };
         stage.classList.add('panning');
+        // segurar no mapa (sem o modo apontar) também pinga, estilo Pointer
+        if (tool === 'move' && !measureOn) {
+          longPing = false;
+          clearTimeout(longTimer);
+          longTimer = setTimeout(function () {
+            if (!tapStart) return;
+            longPing = true; pingDrag = true; panStart = null;
+            stage.classList.remove('panning');
+            if (navigator.vibrate) navigator.vibrate(15);
+            enviarPing(screenToWorld(tapStart.x, tapStart.y));
+          }, 550);
+        }
       }
       var audio = $('#music-audio');
       if (musicSrc && audio.paused && !musicMuted) audio.play().catch(function () {});
     });
     stage.addEventListener('pointermove', function (ev) {
+      if (pingDrag && pointers[ev.pointerId]) {
+        enviarPing(screenToWorld(ev.clientX, ev.clientY));
+      }
+      if (tapStart && Math.hypot(ev.clientX - tapStart.x, ev.clientY - tapStart.y) > 9) {
+        clearTimeout(longTimer);
+      }
       if (measureDraft && pointers[ev.pointerId]) {
         var fim = pontoComPreset(measureDraft, screenToWorld(ev.clientX, ev.clientY));
         measureDraft.x2 = fim.x; measureDraft.y2 = fim.y;
@@ -1800,13 +1869,22 @@
         view.y += (pts[0].y + pts[1].y) / 2 - pinch.cy;
         pinch = { d: d, cx: (pts[0].x + pts[1].x) / 2, cy: (pts[0].y + pts[1].y) / 2 };
         applyView();
-      } else if (panStart && tool === 'move' && !measureOn) {
+      } else if (panStart && tool === 'move' && !measureOn && !pingOn) {
         view.x = panStart.vx + (ev.clientX - panStart.x);
         view.y = panStart.vy + (ev.clientY - panStart.y);
         applyView();
       }
     });
     function endPointer(ev) {
+      clearTimeout(longTimer);
+      if (pingDrag) {
+        pingDrag = false;
+        delete pointers[ev.pointerId];
+        if (longPing) { longPing = false; tapStart = null; return; }
+        if (!pingOn) return;
+        tapStart = null;
+        return;
+      }
       if (measureDraft && ev.type === 'pointerup') {
         var desenho = measureDraft; measureDraft = null;
         delete pointers[ev.pointerId];
@@ -1841,6 +1919,7 @@
       if (ev.key === 'Escape') {
         if (hpOpen) { hpOpen = false; renderHpPanel(); }
         else if (conditionOpen) { conditionOpen = false; renderConditionPanel(); }
+        else if (pingOn) setPing(false);
         else if (measureOn) setMeasure(false);
         else if (draft) { draft = null; drawMap(); }
         else if (tool !== 'move') { tool = 'move'; stage.classList.remove('drawing'); }
@@ -1992,6 +2071,7 @@
 
     wireStage();
     wireMeasure();
+    wirePing();
     atualizarUndo();
     App.onState(render);
     render();

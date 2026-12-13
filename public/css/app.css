@@ -404,6 +404,22 @@ input[type="range"]{width:100%;min-height:44px;accent-color:var(--purple)}
 #area-layer .area-handle{fill:#fff;stroke:#8b5cf6;stroke-width:3;pointer-events:all;cursor:nwse-resize}
 #area-layer .measure-label{fill:#fff;font-weight:800;text-anchor:middle;paint-order:stroke;
   stroke:rgba(10,6,22,.92);stroke-width:5px;stroke-linejoin:round;pointer-events:none}
+/* ping no mapa (pointer): marcador pulsante efêmero com cor/nome de quem apontou */
+#ping-layer{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:25}
+.ping-marker{position:absolute;transform:translate(-50%,-50%);pointer-events:none;
+  display:grid;place-items:center;animation:ping-fade 2.6s ease-out forwards}
+.ping-marker .ping-dot{width:14px;height:14px;border-radius:50%;background:var(--ping-cor,#a68bff);
+  border:2.5px solid #fff;box-shadow:0 4px 14px rgba(0,0,0,.6);z-index:2}
+.ping-marker .ping-ring{position:absolute;width:22px;height:22px;border-radius:50%;
+  border:3px solid var(--ping-cor,#a68bff);animation:ping-pulse .9s ease-out infinite}
+.ping-marker .ping-ring.r2{animation-delay:.45s}
+.ping-marker .ping-name{position:absolute;top:16px;left:50%;transform:translateX(-50%);
+  background:rgba(9,5,22,.88);border:1.5px solid var(--ping-cor,#a68bff);color:var(--ink);
+  padding:.05rem .55rem;border-radius:999px;font-size:13px;font-weight:700;white-space:nowrap}
+@keyframes ping-pulse{0%{transform:scale(.5);opacity:.95}100%{transform:scale(2.6);opacity:0}}
+@keyframes ping-fade{0%,78%{opacity:1}100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.ping-marker .ping-ring{animation:none;opacity:.6}}
+#stage.pinging{cursor:crosshair}
 #measure-box{position:absolute;z-index:40;left:.6rem;top:calc(4.4rem + var(--safe-t));display:grid;gap:.45rem}
 #measure-box [data-label]::after{left:calc(100% + 8px);bottom:auto;top:50%;transform:translate(4px,-50%)}
 #measure-box [data-label]:hover::after,#measure-box [data-label]:focus-visible::after{transform:translate(0,-50%)}

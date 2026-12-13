@@ -8,7 +8,7 @@
 <title>Frontiers VTT</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M32 6c10 12 20 20 20 32a20 20 0 1 1-40 0C12 26 22 18 32 6z' fill='%231a1030' stroke='%237b5cff' stroke-width='3'/%3E%3Ccircle cx='25' cy='38' r='3.4' fill='%23fff'/%3E%3Ccircle cx='39' cy='38' r='3.4' fill='%23fff'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="/css/app.css?v=7">
+<link rel="stylesheet" href="/css/app.css?v=8">
 <link rel="stylesheet" href="/css/ficha.css?v=2">
 <link rel="stylesheet" href="/css/dados.css?v=1">
 </head>
@@ -107,6 +107,7 @@
       <svg id="area-layer" aria-label="Régua e áreas de magia"></svg>
       <div id="door-layer"></div>
       <div id="token-layer"></div>
+      <div id="ping-layer" aria-hidden="true"></div>
     </div>
     <canvas id="fog-canvas" aria-hidden="true"></canvas>
     <canvas id="weather-canvas" aria-hidden="true"></canvas>
@@ -138,6 +139,9 @@
   <div id="measure-box" aria-label="Régua e área de magia">
     <button type="button" class="icon-btn" id="measure-btn" aria-label="Régua e área de magia" data-label="Régua / área" aria-pressed="false">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17L17 3l4 4L7 21H3v-4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8 16l1.8 1.8M11 13l1.8 1.8M14 10l1.8 1.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    </button>
+    <button type="button" class="icon-btn" id="ping-btn" aria-label="Apontar no mapa" data-label="Apontar" aria-pressed="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor"/><circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
     </button>
     <button type="button" class="icon-btn" id="undo-btn" aria-label="Voltar (Alt+Z)" data-label="Voltar (Alt+Z)" disabled>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6L4 11l5 5M4 11h9a7 7 0 0 1 0 14h-3" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" transform="translate(0,-2)"/></svg>
@@ -253,9 +257,9 @@
 
 <div id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="/js/app.js?v=5" defer></script>
+<script src="/js/app.js?v=6" defer></script>
 <script src="/js/assets.js?v=1" defer></script>
-<script src="/js/mesa.js?v=8" defer></script>
+<script src="/js/mesa.js?v=9" defer></script>
 <script src="/js/ficha.js?v=4" defer></script>
 <script src="/js/dados.js?v=1" defer></script>
 </body>

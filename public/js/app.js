@@ -130,6 +130,12 @@
         listeners.slice().forEach(function (fn) { try { fn(state, 'initiative'); } catch (e) {} });
       } catch (e) {}
     });
+    es.addEventListener('ping', function (ev) {
+      try {
+        var d = JSON.parse(ev.data);
+        if (d && d.ping) window.dispatchEvent(new CustomEvent('frontiers:ping', { detail: d.ping }));
+      } catch (e) {}
+    });
     es.addEventListener('areas', function (ev) {
       try {
         var d = JSON.parse(ev.data);

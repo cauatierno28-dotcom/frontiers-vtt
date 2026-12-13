@@ -639,6 +639,33 @@ async function main() {
       { id: "area-persistente", shape: "square", x: 0, y: 0, x2: 128, y2: 128,
         label: "Zona" });
 
+    // --- ping no mapa (pointer efêmero) ---------------------------------------
+    const revAntesPing = (await estado(base, code, ana.memberId)).revision;
+    const pingAna = await acao(base, code, ana.memberId, "ping", { x: 320, y: 240 });
+    check("ping aceito com cor e nome de quem apontou",
+      pingAna.status === 200 && pingAna.json.ping?.x === 320 &&
+      !!pingAna.json.ping?.color && !!pingAna.json.ping?.authorName);
+    const evPingBeto = await sseBeto.esperar((e) => e.event === "ping" &&
+      e.data.ping?.x === 320 && e.data.ping?.authorId === ana.memberId);
+    const evPingEspia = await sseEspia.esperar((e) => e.event === "ping" &&
+      e.data.ping?.x === 320);
+    check("ping chega por SSE para jogador e espectador", !!evPingBeto && !!evPingEspia);
+    check("ping não consome revisão nem grava na campanha",
+      (await estado(base, code, ana.memberId)).revision === revAntesPing &&
+      !JSON.stringify(await estado(base, code, ana.memberId)).includes('"ping"'));
+    const pingSecreto = await acao(base, code, mestre, "ping",
+      { x: 777, y: 111, layer: "secreta" });
+    await espera(350);
+    check("ping na camada secreta não vaza para jogador nem espectador",
+      pingSecreto.status === 200 &&
+      !sseBeto.eventos.some((e) => e.event === "ping" && e.data.ping?.x === 777) &&
+      !sseEspia.eventos.some((e) => e.event === "ping" && e.data.ping?.x === 777));
+    const pingSecretoJogador = await acao(base, code, ana.memberId, "ping",
+      { x: 1, y: 1, layer: "secreta" });
+    check("jogador não aponta na camada secreta (403)", pingSecretoJogador.status === 403);
+    const pingInvalido = await acao(base, code, ana.memberId, "ping", { x: "oi" });
+    check("ping inválido é 400", pingInvalido.status === 400);
+
     // --- condições no token ---------------------------------------------------
     const condVeneno = await acao(base, code, ana.memberId, "token.condition",
       { tokenId: "tok-ana", condition: { id: "veneno", nome: "Veneno", icone: "veneno" } });
@@ -801,6 +828,10 @@ async function main() {
     check("quem entra com cortina fechada também não vê a cena",
       stTardio.curtain === true && stTardio.map === null && stTardio.tokens.length === 0);
 
+    await acao(base, code, mestre, "ping", { x: 555, y: 222 });
+    await espera(350);
+    check("ping atrás da cortina não vaza para jogador",
+      !sseBeto.eventos.some((e) => e.event === "ping" && e.data.ping?.x === 555));
     await acao(base, code, mestre, "curtain", { on: false });
     st = await estado(base, code, ana.memberId);
     check("cortina aberta devolve mapa, tokens e handout",
