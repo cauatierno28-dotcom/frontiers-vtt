@@ -1,0 +1,34 @@
+/* Testes de contrato da mesa (sem DOM): token respirando. */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import assert from 'node:assert/strict';
+
+const aqui = dirname(fileURLToPath(import.meta.url));
+const css = readFileSync(join(aqui, '..', 'public', 'css', 'app.css'), 'utf8');
+const js = readFileSync(join(aqui, '..', 'public', 'js', 'mesa.js'), 'utf8');
+let passaram = 0;
+const teste = (nome, fn) => { fn(); passaram++; console.log('ok -', nome); };
+
+teste('respiração anima só o corpo do token, com ritmo próprio', () => {
+  assert.ok(css.includes('@keyframes token-breathe'));
+  assert.ok(css.includes('.token.breathing .token-body'));
+  assert.ok(css.includes('var(--breath-dur') && css.includes('var(--breath-delay'));
+  assert.ok(js.includes("setProperty('--breath-dur'") && js.includes("setProperty('--breath-delay'"));
+});
+
+teste('arrastando, caído e reduced-motion param a respiração', () => {
+  assert.ok(css.includes('.token.dragging .token-body'));
+  assert.ok(css.includes('.token.down .token-body'));
+  assert.ok(/prefers-reduced-motion:reduce\)\{\.token\.breathing \.token-body\{animation:none\}/.test(css));
+  assert.ok(js.includes("c.id === 'caido'"), 'condição Caído para de respirar');
+  assert.ok(js.includes('!(dragging && dragging.id === t.id)'));
+});
+
+teste('ligar/desligar por pessoa, padrão ligado e guardado no aparelho', () => {
+  assert.ok(js.includes("localStorage.getItem('fvtt:breathing') !== '0'"));
+  assert.ok(js.includes("'hub-breathing'") && js.includes('Tokens respirando'));
+  assert.ok(js.includes("localStorage.setItem('fvtt:breathing'"));
+});
+
+console.log('\n' + passaram + ' testes de mesa passaram.');

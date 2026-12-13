@@ -30,6 +30,8 @@
   var conditionOpen = false, conditionSig = ''; // painel de condições do token selecionado
   var hpOpen = false, hpSig = '';               // painel da barra de vida
   try { snap = localStorage.getItem('fvtt:snap') === '1'; } catch (e) {}
+  var breathing = true; // preferência da pessoa (Mais > Mesa); padrão ligado, bem sutil
+  try { breathing = localStorage.getItem('fvtt:breathing') !== '0'; } catch (e) {}
 
   function S() { return App.state() || {}; }
   function me() { return App.me() || {}; }
@@ -395,7 +397,19 @@
       var conds = conditionsOf(t);
       var hp = hpOf(t);
       el.classList.toggle('has-hp', !!(hp && hp.visible));
+      var caido = !!(hp && hp.current <= 0) ||
+        conds.some(function (c) { return c.id === 'caido'; });
       el.classList.toggle('down', !!(hp && hp.current <= 0));
+      if (!el._breath) { // ritmo próprio, estável por token (sem exército sincronizado)
+        var h = 0, idTxt = String(t.id || '');
+        for (var i = 0; i < idTxt.length; i++) h = (h * 31 + idTxt.charCodeAt(i)) >>> 0;
+        var dur = 2.8 + (h % 9) * 0.18;
+        el.style.setProperty('--breath-dur', dur.toFixed(2) + 's');
+        el.style.setProperty('--breath-delay', (-((h % 100) / 100) * dur).toFixed(2) + 's');
+        el._breath = true;
+      }
+      el.classList.toggle('breathing',
+        breathing && !caido && !(dragging && dragging.id === t.id));
       var sig = (t.name || '') + '|' + (t.image || '') + '|' + size + '|' +
         JSON.stringify(conds) + '|' + JSON.stringify(hp);
       if (el._sig !== sig) { el._sig = sig; fillToken(el, t, size); }
@@ -1459,6 +1473,7 @@
 
     html += '<section class="hub-section"><h3>Mesa</h3>' +
       switchRow('hub-snap', 'Encaixar token na grade', 'Ao arrastar, o token gruda nas casas', snap) +
+      switchRow('hub-breathing', 'Tokens respirando', 'Animação leve de personagem vivo; só na sua tela', breathing) +
       '<div class="hub-row"><button type="button" class="btn" id="hub-copy-link">Copiar link da sala</button>' +
       '<button type="button" class="btn ghost" id="hub-copy-code">Copiar código</button></div>' +
       '<div class="hub-row"><a class="btn ghost" href="/" style="text-decoration:none">Sair para o início</a></div></section>';
@@ -1694,6 +1709,12 @@
       snap = !snap;
       try { localStorage.setItem('fvtt:snap', snap ? '1' : '0'); } catch (e) {}
       this.setAttribute('aria-checked', snap);
+    });
+    on('hub-breathing', 'click', function () {
+      breathing = !breathing;
+      try { localStorage.setItem('fvtt:breathing', breathing ? '1' : '0'); } catch (e) {}
+      this.setAttribute('aria-checked', breathing);
+      renderTokens();
     });
     on('hub-copy-link', 'click', function () {
       App.copyText(location.origin + '/sala/' + App.roomCode(), 'Link copiado! Manda pra galera.');

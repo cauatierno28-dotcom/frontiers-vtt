@@ -205,6 +205,17 @@ label.check input{width:22px;height:22px;min-height:0;margin:0;accent-color:var(
 .token.down .token-body{filter:grayscale(.85) brightness(.62);opacity:.72}
 .token.down .token-name{opacity:.75}
 
+/* token respirando: só o corpo mexe (nome/vida/condições ficam parados).
+   Ritmo próprio por token via --breath-dur/--breath-delay (mesa.js). */
+@keyframes token-breathe{
+  0%,100%{transform:translateY(0) rotate(-.5deg) scale(1)}
+  50%{transform:translateY(-2.2%) rotate(.5deg) scale(1.016)}
+}
+.token.breathing .token-body{transform-origin:50% 88%;will-change:transform;
+  animation:token-breathe var(--breath-dur,3.4s) ease-in-out var(--breath-delay,0s) infinite}
+.token.dragging .token-body,.token.down .token-body{animation:none}
+@media (prefers-reduced-motion:reduce){.token.breathing .token-body{animation:none}}
+
 /* painel da barra de vida do token selecionado */
 #hp-panel{position:absolute;z-index:46;left:50%;transform:translateX(-50%);
   bottom:calc(9.4rem + var(--safe-b));width:min(380px,94vw);
