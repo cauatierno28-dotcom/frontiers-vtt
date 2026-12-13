@@ -57,7 +57,9 @@ check('frontiers-plus.js é a concatenação exata dos módulos', built === expe
 const html = await readFile(path.join(root, 'dist/index.html'), 'utf8');
 const refs = [...html.matchAll(/(?:src|href)="(?!https?:)([^"]+)"/g)].map((m) => m[1]);
 for (const ref of refs) {
-  check(`existe dist/${ref}`, existsSync(path.join(root, 'dist', ref)));
+  // Frente 14: css/js levam ?v=<hash> (cache busting); o arquivo é o mesmo.
+  const file = ref.split('?')[0];
+  check(`existe dist/${ref}`, existsSync(path.join(root, 'dist', file)));
 }
 
 // 4. Servidor responde
