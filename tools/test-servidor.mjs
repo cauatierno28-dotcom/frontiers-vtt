@@ -459,6 +459,86 @@ async function main() {
     check("mesa pública sem vagas sai da lista", !publicas.some((r) => r.code === code));
     await acao(base, code, mestre, "public", { on: false, slots: null });
 
+    // --- iniciativa: chamado do mestre, pendentes, sigilo, turno ----------
+    await acao(base, code, ana.memberId, "sheet.save", { sheet: {
+      nome: "Ana, a maga", name: "Ana, a maga", blocos: [
+        { id: "ini", tipo: "atributo", nome: "Iniciativa", dado: "d20", bonus: 50 }] } });
+    await acao(base, code, mestre, "token.add",
+      { token: { id: "tok-npc", name: "Goblin", x: 40, y: 40 } });
+    const chamadaJogador = await acao(base, code, ana.memberId, "initiative.call", {});
+    check("jogador não chama iniciativa (403)", chamadaJogador.status === 403);
+    const chamada = await acao(base, code, mestre, "initiative.call", {});
+    check("mestre chama iniciativa para todos",
+      chamada.status === 200 && !!chamada.json.initiative.call &&
+      chamada.json.initiative.call.pending.some((m) => m.id === ana.memberId) &&
+      chamada.json.initiative.call.pending.some((m) => m.id === beto.memberId));
+    const evChamada = await sseBeto.esperar((e) => e.event === "initiative" &&
+      e.data.initiative?.call?.pending?.some((m) => m.id === beto.memberId));
+    check("chamado chega por SSE com pendentes visíveis", !!evChamada);
+    const espIni = await acao(base, code, espia.memberId, "initiative.rollMine", {});
+    check("espectador não rola iniciativa (403)", espIni.status === 403);
+    const iniAna = await acao(base, code, ana.memberId, "initiative.rollMine", {});
+    check("jogadora rola D20 oficial com modificador da ficha e entra ordenada",
+      iniAna.status === 200 && iniAna.json.entry.modifier === 50 &&
+      iniAna.json.entry.total === iniAna.json.roll.total &&
+      iniAna.json.entry.total >= 51 &&
+      iniAna.json.initiative.entries[0].memberId === ana.memberId &&
+      !iniAna.json.initiative.call.pending.some((m) => m.id === ana.memberId) &&
+      iniAna.json.initiative.call.pending.some((m) => m.id === beto.memberId),
+      JSON.stringify(iniAna.json));
+    const iniAnaDeNovo = await acao(base, code, ana.memberId, "initiative.rollMine", {});
+    check("rolar iniciativa duas vezes no mesmo chamado é 409", iniAnaDeNovo.status === 409);
+    const iniBeto = await acao(base, code, beto.memberId, "initiative.rollMine", { modifier: -50 });
+    check("segundo jogador entra depois na ordem",
+      iniBeto.status === 200 &&
+      iniBeto.json.initiative.entries[0].memberId === ana.memberId &&
+      iniBeto.json.initiative.entries[1].memberId === beto.memberId);
+    const npcs = await acao(base, code, mestre, "initiative.rollNpcs", {});
+    check("mestre rola pelos tokens/NPCs dele", npcs.status === 200 && npcs.json.rolled >= 2,
+      JSON.stringify(npcs.json));
+    const stIniBeto = await estado(base, code, beto.memberId);
+    const stIniMestre = await estado(base, code, mestre);
+    check("iniciativa de token secreto não vaza para jogador nem espectador",
+      stIniMestre.initiative.entries.some((e) => e.name === "Emboscada") &&
+      !stIniBeto.initiative.entries.some((e) => e.name === "Emboscada") &&
+      !JSON.stringify(stIniBeto.initiative).includes("Emboscada") &&
+      stIniBeto.initiative.entries.some((e) => e.name === "Goblin"));
+    const stIniEsp = await estado(base, code, espia.memberId);
+    check("espectador vê a ordem pública, sem o secreto",
+      stIniEsp.initiative.entries.length === stIniBeto.initiative.entries.length &&
+      !JSON.stringify(stIniEsp.initiative).includes("Emboscada"));
+    const turnoAntes = stIniMestre.initiative.turnId;
+    const nextJogador = await acao(base, code, ana.memberId, "initiative.next", {});
+    check("jogador não avança turno (403)", nextJogador.status === 403);
+    const next = await acao(base, code, mestre, "initiative.next", {});
+    check("mestre avança o turno em um toque",
+      next.status === 200 && next.json.initiative.turnId !== turnoAntes);
+    const clearJogador = await acao(base, code, ana.memberId, "initiative.clear", {});
+    check("jogador não limpa iniciativa (403)", clearJogador.status === 403);
+    await acao(base, code, mestre, "initiative.clear", {});
+    await acao(base, code, mestre, "initiative.add",
+      { name: "Rápido", sides: 2, modifier: 50 });
+    const lento = await acao(base, code, mestre, "initiative.add",
+      { name: "Lento", sides: 2, modifier: -50 });
+    check("ordem automática pelo total oficial",
+      lento.json.initiative.entries[0].name === "Rápido" &&
+      lento.json.initiative.entries[1].name === "Lento" &&
+      lento.json.initiative.round === 1);
+    await acao(base, code, mestre, "initiative.next", {});
+    const rodada2 = await acao(base, code, mestre, "initiative.next", {});
+    check("voltar ao primeiro conta rodada 2",
+      rodada2.json.initiative.round === 2 &&
+      rodada2.json.initiative.entries[0].id === rodada2.json.initiative.turnId);
+    const removida = await acao(base, code, mestre, "initiative.remove",
+      { id: rodada2.json.initiative.entries[1].id });
+    check("remover entrada mantém o turno atual",
+      removida.status === 200 && removida.json.initiative.entries.length === 1 &&
+      removida.json.initiative.turnId === removida.json.initiative.entries[0].id);
+    await acao(base, code, mestre, "initiative.clear", {});
+    st = await estado(base, code, ana.memberId);
+    check("limpar zera lista, rodada e chamado",
+      st.initiative.entries.length === 0 && st.initiative.round === 1 && !st.initiative.call);
+
     // --- cortina --------------------------------------------------------------
     await acao(base, code, mestre, "curtain", { on: true });
     // Mestre prepara a próxima sala atrás da cortina:

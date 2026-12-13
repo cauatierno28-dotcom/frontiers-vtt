@@ -113,6 +113,7 @@ function novaSala(name, pub) {
     members: [], // {id,name,role,joinedAt,kicked}
     chat: [], // {id,kind,authorId,authorName,text,rollId?,spell?,createdAt,revision}
     rolls: [], // registro oficial único {id,authorId,mode,dice,modifier,total,...}
+    initiative: { round: 1, turnId: null, entries: [], call: null }, // ordem de turno simples
     processed: {}, // "memberId:clientId" -> {revision,type,...ids} (idempotência)
   };
 }
@@ -191,6 +192,9 @@ function carregar() {
       room.tokens ||= []; room.walls ||= []; room.doors ||= [];
       room.handouts ||= []; room.sheets ||= {}; room.chat ||= [];
       room.rolls ||= []; room.processed ||= {};
+      if (!isObj(room.initiative) || !Array.isArray(room.initiative.entries))
+        room.initiative = { round: 1, turnId: null, entries: [], call: null };
+      room.initiative.call ??= null;
       room.map ??= null; room.weather ??= null; room.music ??= null;
       room.curtain = !!room.curtain; room.public = !!room.public;
       rooms.set(room.code, room);
@@ -260,6 +264,71 @@ function handoutVisivel(member, room, handout) {
   return true;
 }
 
+// ------------------------------------------------------------- iniciativa
+// Simples: lista ordenada pelo total oficial. Entrada de token secreto (ou
+// sob cortina) não existe para jogador/espectador — nem nome, nem total.
+function iniciativaOrdenada(room) {
+  return [...room.initiative.entries].sort((a, b) =>
+    b.total - a.total || b.modifier - a.modifier || a.createdAt - b.createdAt);
+}
+function entradaVisivel(member, room, entry) {
+  if (ehMestre(member)) return true;
+  if (entry.secret) return false;
+  if (entry.tokenId) {
+    const token = room.tokens.find((t) => t.id === entry.tokenId);
+    if (token) return tokenVisivel(member, room, token);
+  }
+  return !room.curtain;
+}
+function iniciativaPara(member, room) {
+  const entries = iniciativaOrdenada(room)
+    .filter((e) => entradaVisivel(member, room, e)).map(clone);
+  const call = room.initiative.call;
+  return {
+    round: room.initiative.round,
+    turnId: entries.some((e) => e.id === room.initiative.turnId)
+      ? room.initiative.turnId : null,
+    entries,
+    // Chamado do mestre: quem ainda não rolou fica pendente, visível p/ todos.
+    call: call ? {
+      id: call.id,
+      pending: room.members
+        .filter((m) => !m.kicked && m.role === "jogador" &&
+          !room.initiative.entries.some((e) => e.memberId === m.id && e.callId === call.id))
+        .map((m) => ({ id: m.id, name: m.name })),
+    } : null,
+  };
+}
+function modificadorDaFicha(room, memberId, token) {
+  const doToken = intIn(token?.initiativeModifier ?? token?.modificador, -99, 99);
+  if (doToken !== null) return doToken;
+  const sheet = room.sheets[memberId];
+  const blocos = [...(sheet?.blocos || []), ...(sheet?.blocks || [])];
+  const atributo = blocos.find((b) => isObj(b) &&
+    semAcento(b.nome || b.name || "") === "iniciativa");
+  const bonus = intIn(atributo?.bonus, -99, 99);
+  return bonus ?? 0;
+}
+function criarEntradaIniciativa(room, autor, { token, name, ownerId, memberId, secret, sides, modifier }) {
+  const ini = room.initiative;
+  const roll = sortearRolagem(autor, {
+    dice: [{ sides, count: 1 }], modifier,
+    mode: secret ? "reservada" : "publica",
+    label: `Iniciativa — ${name}`,
+  });
+  const msg = registrarRolagem(room, autor, roll);
+  const entry = {
+    id: uid(), tokenId: token ? token.id : null, name,
+    ownerId: ownerId ?? null, memberId: memberId ?? null,
+    callId: ini.call ? ini.call.id : null,
+    sides, modifier, total: roll.total, rollId: roll.id,
+    secret, createdAt: now(),
+  };
+  ini.entries.push(entry);
+  if (!ini.turnId) ini.turnId = iniciativaOrdenada(room)[0].id;
+  return { entry, msg, roll };
+}
+
 /** Estado completo da sala, filtrado para esta pessoa. */
 function estadoPara(member, room) {
   const mestre = ehMestre(member);
@@ -288,6 +357,7 @@ function estadoPara(member, room) {
     music: clone(room.music),
     chat: room.chat.map((msg) => filtrarMensagem(member, room, msg)).filter(Boolean),
     rolls: room.rolls.map((r) => filtrarRolagem(member, r)).filter(Boolean),
+    initiative: iniciativaPara(member, room),
   };
 }
 
@@ -398,6 +468,7 @@ function registrarRolagem(room, member, roll, textoChat) {
 const ACOES_MESTRE = new Set([
   "map.set", "curtain", "walls.set", "handout.add", "handout.reveal",
   "handout.remove", "weather", "music", "public", "kick",
+  "initiative.next", "initiative.clear", "initiative.call", "initiative.rollNpcs",
 ]);
 
 function camadaDe(token) {
@@ -490,6 +561,17 @@ function aplicarAcao(room, member, type, payload) {
       }
       if (type === "token.remove") {
         room.tokens = room.tokens.filter((t) => t.id !== id);
+        const ini = room.initiative;
+        const ordem = iniciativaOrdenada(room);
+        const idx = ordem.findIndex((e) => e.tokenId === id);
+        if (idx >= 0) {
+          const removida = ordem[idx];
+          ini.entries = ini.entries.filter((e) => e.id !== removida.id);
+          if (ini.turnId === removida.id) {
+            const resto = iniciativaOrdenada(room);
+            ini.turnId = resto.length ? resto[Math.min(idx, resto.length - 1)].id : null;
+          }
+        }
         return {
           resposta: { tokenId: id },
           evento: type,
@@ -809,6 +891,161 @@ function aplicarAcao(room, member, type, payload) {
       };
     }
 
+    case "initiative.add": {
+      const ini = room.initiative;
+      const tokenId = str(payload.tokenId, 80) || null;
+      const token = tokenId ? room.tokens.find((t) => t.id === tokenId) : null;
+      if (tokenId && !token) throw notFound("Token não encontrado.");
+      if (token && !mestre) {
+        if (token.layer === "secreta") throw forbidden("Token da camada secreta é só do mestre.");
+        if (token.ownerId && token.ownerId !== member.id)
+          throw forbidden("Jogador só rola iniciativa do token dele ou sem dono.");
+      }
+      if (token && ini.entries.some((e) => e.tokenId === token.id))
+        throw new HttpError(409, "Esse token já está na iniciativa.", "conflito");
+      if (ini.entries.length >= 60) throw bad("Iniciativa cheia (máx. 60).");
+      const name = str(payload.name, 60) || str(token?.name, 60) || member.name;
+      const secret = token ? token.layer === "secreta" : payload.secret === true;
+      if (secret && !mestre) throw forbidden("Entrada secreta é só do mestre.");
+      const sides = payload.sides === undefined ? 20 : intIn(payload.sides, 2, 1000);
+      const modifier = payload.modifier === undefined ? 0 : intIn(payload.modifier, -99, 99);
+      if (sides === null || modifier === null)
+        throw bad("Iniciativa: sides 2–1000 e modifier -99–99.");
+      const { entry, msg, roll } = criarEntradaIniciativa(room, member, {
+        token, name, secret, sides, modifier,
+        ownerId: token ? (token.ownerId ?? null) : member.id,
+        memberId: token ? (token.ownerId ?? null) : member.id,
+      });
+      return {
+        resposta: { initiative: iniciativaPara(member, room), entry: clone(entry),
+          roll: filtrarRolagem(member, roll), rollId: roll.id },
+        evento: "initiative",
+        montar: (m) => ({
+          initiative: iniciativaPara(m, room),
+          ...(filtrarMensagem(m, room, msg) ? { message: filtrarMensagem(m, room, msg) } : {}),
+        }),
+      };
+    }
+
+    case "initiative.call": { // só mestre: "rolar iniciativa para todos"
+      room.initiative = { round: 1, turnId: null, entries: [],
+        call: { id: uid(), startedAt: now() } };
+      const msg = {
+        id: uid(), kind: "system", authorId: member.id, authorName: member.name,
+        text: "⚔ Rolar iniciativa!", createdAt: now(), revision: room.revision,
+      };
+      room.chat.push(msg);
+      if (room.chat.length > MAX_CHAT) room.chat.splice(0, room.chat.length - MAX_CHAT);
+      return {
+        resposta: { initiative: iniciativaPara(member, room) },
+        evento: "initiative",
+        montar: (m) => ({ initiative: iniciativaPara(m, room), message: clone(msg) }),
+      };
+    }
+
+    case "initiative.rollMine": { // jogador responde ao chamado: D20 oficial
+      const ini = room.initiative;
+      if (!ini.call) throw bad("O mestre ainda não chamou a iniciativa.");
+      if (ini.entries.some((e) => e.memberId === member.id && e.callId === ini.call.id))
+        throw new HttpError(409, "Você já rolou a iniciativa.", "conflito");
+      const token = room.tokens.find((t) =>
+        t.layer !== "secreta" && (t.sheetId === member.id || t.ownerId === member.id)) || null;
+      if (token && ini.entries.some((e) => e.tokenId === token.id))
+        throw new HttpError(409, "Seu token já está na iniciativa.", "conflito");
+      const sheet = room.sheets[member.id];
+      const name = str(sheet?.nome, 60) || str(token?.name, 60) || member.name;
+      const sides = payload.sides === undefined ? 20 : intIn(payload.sides, 2, 1000);
+      const modifier = payload.modifier === undefined
+        ? modificadorDaFicha(room, member.id, token)
+        : intIn(payload.modifier, -99, 99);
+      if (sides === null || modifier === null)
+        throw bad("Iniciativa: sides 2–1000 e modifier -99–99.");
+      const { entry, msg, roll } = criarEntradaIniciativa(room, member, {
+        token, name, secret: false, sides, modifier,
+        ownerId: member.id, memberId: member.id,
+      });
+      return {
+        resposta: { initiative: iniciativaPara(member, room), entry: clone(entry),
+          roll: filtrarRolagem(member, roll), rollId: roll.id },
+        evento: "initiative",
+        montar: (m) => ({
+          initiative: iniciativaPara(m, room),
+          ...(filtrarMensagem(m, room, msg) ? { message: filtrarMensagem(m, room, msg) } : {}),
+        }),
+      };
+    }
+
+    case "initiative.rollNpcs": { // só mestre: rola pelos tokens dele/NPCs
+      const ini = room.initiative;
+      const npcs = room.tokens.filter((t) =>
+        (!t.ownerId || t.ownerId === member.id) &&
+        !ini.entries.some((e) => e.tokenId === t.id));
+      if (!npcs.length) throw bad("Nenhum token seu fora da iniciativa.");
+      const mensagens = [];
+      for (const token of npcs.slice(0, 60 - ini.entries.length)) {
+        const { msg } = criarEntradaIniciativa(room, member, {
+          token, name: str(token.name, 60) || "NPC",
+          secret: token.layer === "secreta", sides: 20,
+          modifier: modificadorDaFicha(room, member.id, token),
+          ownerId: token.ownerId ?? null, memberId: null,
+        });
+        mensagens.push(msg);
+      }
+      return {
+        resposta: { initiative: iniciativaPara(member, room), rolled: mensagens.length },
+        evento: "initiative",
+        montar: (m) => ({
+          initiative: iniciativaPara(m, room),
+          messages: mensagens.map((msg) => filtrarMensagem(m, room, msg)).filter(Boolean),
+        }),
+      };
+    }
+
+    case "initiative.next": { // só mestre (ACOES_MESTRE)
+      const ini = room.initiative;
+      const ordem = iniciativaOrdenada(room);
+      if (!ordem.length) throw bad("Ninguém na iniciativa ainda.");
+      const idx = ordem.findIndex((e) => e.id === ini.turnId);
+      if (idx < 0) ini.turnId = ordem[0].id;
+      else if (idx === ordem.length - 1) { ini.turnId = ordem[0].id; ini.round += 1; }
+      else ini.turnId = ordem[idx + 1].id;
+      return {
+        resposta: { initiative: iniciativaPara(member, room) },
+        evento: "initiative",
+        montar: (m) => ({ initiative: iniciativaPara(m, room) }),
+      };
+    }
+
+    case "initiative.remove": {
+      const ini = room.initiative;
+      const id = str(payload.id ?? payload.entryId, 80);
+      const ordem = iniciativaOrdenada(room);
+      const idx = ordem.findIndex((e) => e.id === id);
+      if (idx < 0) throw notFound("Entrada de iniciativa não encontrada.");
+      const entry = ordem[idx];
+      if (!mestre && entry.ownerId && entry.ownerId !== member.id)
+        throw forbidden("Jogador só remove a própria entrada.");
+      ini.entries = ini.entries.filter((e) => e.id !== id);
+      if (ini.turnId === id) {
+        const resto = iniciativaOrdenada(room);
+        ini.turnId = resto.length ? resto[Math.min(idx, resto.length - 1)].id : null;
+      }
+      return {
+        resposta: { initiative: iniciativaPara(member, room) },
+        evento: "initiative",
+        montar: (m) => ({ initiative: iniciativaPara(m, room) }),
+      };
+    }
+
+    case "initiative.clear": { // só mestre (ACOES_MESTRE)
+      room.initiative = { round: 1, turnId: null, entries: [], call: null };
+      return {
+        resposta: { initiative: iniciativaPara(member, room) },
+        evento: "initiative",
+        montar: (m) => ({ initiative: iniciativaPara(m, room) }),
+      };
+    }
+
     default:
       throw bad(`Ação desconhecida: ${type}`);
   }
@@ -1044,7 +1281,7 @@ async function rotaApi(req, res, url, partes) {
       const registro = { revision: room.revision, type, ...resultado.resposta };
       if (chave) {
         // Guarda só o resumo (ids/revisão), sem conteúdo que possa vazar depois.
-        const { message, roll, token, sheet, handout, map, walls, doors, ...resumo } = registro;
+        const { message, roll, token, sheet, handout, map, walls, doors, initiative, entry, ...resumo } = registro;
         room.processed[chave] = resumo;
         const chaves = Object.keys(room.processed);
         if (chaves.length > MAX_PROCESSED) {

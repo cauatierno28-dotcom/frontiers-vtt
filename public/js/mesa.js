@@ -29,14 +29,14 @@
   function S() { return App.state() || {}; }
   function me() { return App.me() || {}; }
   function isMaster() { return App.isMaster(); }
-  function isSpectator() { var r = me().role; return r === 'spectator' || r === 'viewer'; }
+  function isSpectator() { var r = me().role; return r === 'espectador' || r === 'spectator' || r === 'viewer'; }
   function members() { return S().members || []; }
   function memberName(id) {
     var m = members().filter(function (x) { return x.id === id; })[0];
     return m ? m.name : null;
   }
   function roleLabel(r) {
-    return { master: 'mestre', host: 'mestre', gm: 'mestre', player: 'jogador',
+    return { mestre: 'mestre', master: 'mestre', host: 'mestre', gm: 'mestre', jogador: 'jogador', player: 'jogador', espectador: 'espectador',
              spectator: 'espectador', viewer: 'espectador' }[r] || r || 'jogador';
   }
   function grid() {
@@ -324,6 +324,9 @@
       el.classList.toggle('secret', t.layer === 'secret');
       el.classList.toggle('draggable', canMove(t));
       el.classList.toggle('selected', t.id === selectedId);
+      var ini = S().initiative;
+      var atual = ini && (ini.entries || []).filter(function (e) { return e.id === ini.turnId; })[0];
+      el.classList.toggle('ini-current', !!(atual && atual.tokenId === t.id));
       el.style.opacity = (t.layer === 'secret' && activeLayer !== 'secret') ? .55 : 1;
       var sig = (t.name || '') + '|' + (t.image || '') + '|' + size;
       if (el._sig !== sig) { el._sig = sig; fillToken(el, t, size); }
@@ -453,7 +456,7 @@
   function renderTop() {
     $('#room-code-label').textContent = App.roomCode() || '';
     $('#presence').innerHTML = members().map(function (m) {
-      var master = ['master', 'host', 'gm'].indexOf(m.role) >= 0;
+      var master = ['mestre', 'master', 'host', 'gm'].indexOf(m.role) >= 0;
       return '<span class="presence-dot' + (master ? ' master' : '') + '" title="' +
         esc(m.name) + ' · ' + esc(roleLabel(m.role)) + '"><i>' +
         esc((m.name || '?').charAt(0).toUpperCase()) + '</i><span>' + esc(m.name) + '</span></span>';
@@ -545,9 +548,12 @@
   function openDrawer(which) { // uma gaveta por vez
     $('#drawer-chat').hidden = which !== 'chat';
     $('#drawer-more').hidden = which !== 'more';
+    $('#drawer-initiative').hidden = which !== 'initiative';
     $('#nav-chat').classList.toggle('active', which === 'chat');
     $('#nav-more').classList.toggle('active', which === 'more');
+    $('#nav-initiative').classList.toggle('active', which === 'initiative');
     $('#nav-map').classList.toggle('active', !which);
+    if (which === 'initiative') renderInitiative(true);
     if (which === 'chat') {
       chatSeen = (S().chat || []).length; updateBadge();
       renderChat();
@@ -556,7 +562,8 @@
     if (which === 'more') buildHub(true);
   }
   function toggleDrawer(which) {
-    var el = which === 'chat' ? $('#drawer-chat') : $('#drawer-more');
+    var el = which === 'chat' ? $('#drawer-chat')
+      : which === 'initiative' ? $('#drawer-initiative') : $('#drawer-more');
     openDrawer(el.hidden ? which : null);
   }
   function openSheet(tokenId) {
@@ -595,6 +602,160 @@
     btn.addEventListener('click', function () {
       if (longPressed) { longPressed = false; return; }
       action();
+    });
+  }
+
+  /* ================= iniciativa simples ================= */
+  var iniSig = '', iniCallSig = '';
+  function meuModificadorIniciativa() {
+    var sheet = (S().sheets || {})[me().id] || {};
+    var blocos = (sheet.blocos || []).concat(sheet.blocks || []);
+    var atributo = blocos.filter(function (b) {
+      return b && String(b.nome || b.name || '').toLowerCase() === 'iniciativa';
+    })[0];
+    if (atributo && isFinite(+atributo.bonus)) return +atributo.bonus;
+    var token = (S().tokens || []).filter(function (t) {
+      return t.sheetId === me().id || t.ownerId === me().id;
+    })[0];
+    var mod = token && (token.initiativeModifier != null ? token.initiativeModifier : token.modificador);
+    return isFinite(+mod) && mod != null ? +mod : 0;
+  }
+  function renderIniCall() {
+    var box = $('#ini-call'); if (!box) return;
+    var ini = iniData(), call = ini.call;
+    var pendente = !!(call && !isMaster() && !isSpectator() &&
+      (call.pending || []).some(function (m) { return m.id === me().id; }));
+    box.hidden = !pendente;
+    if (!pendente) { iniCallSig = ''; return; }
+    if (iniCallSig !== call.id) {
+      iniCallSig = call.id;
+      $('#ini-call-mod').value = meuModificadorIniciativa();
+    }
+  }
+  function iniData() { return S().initiative || { round: 1, turnId: null, entries: [] }; }
+  function renderInitiative(force) {
+    var box = $('#initiative-scroll'); if (!box) return;
+    var ini = iniData(), master = isMaster(), spec = isSpectator();
+    $('#ini-round').textContent = ini.entries.length ? '· Rodada ' + ini.round : '';
+    var naLista = {};
+    ini.entries.forEach(function (e) { if (e.tokenId) naLista[e.tokenId] = 1; });
+    var tokensLivres = (S().tokens || []).filter(function (t) {
+      if (naLista[t.id]) return false;
+      return master || (t.layer !== 'secret' && t.layer !== 'secreta' &&
+        (!t.ownerId || t.ownerId === me().id));
+    });
+    var sig = JSON.stringify([ini, master, spec, tokensLivres.map(function (t) { return t.id + t.name; })]);
+    if (!force && sig === iniSig) return;
+    // preserva o que a pessoa está digitando no formulário
+    var antes = {};
+    ['ini-token', 'ini-name', 'ini-mod', 'ini-sides'].forEach(function (id) {
+      var el = document.getElementById(id); if (el) antes[id] = el.value;
+    });
+    iniSig = sig;
+    var html = '';
+    if (master) {
+      html += '<div class="hub-row"><button type="button" class="btn primary" id="ini-call-all" ' +
+        'title="Chama todo mundo para rolar iniciativa">⚔ Rolar iniciativa para todos</button></div>';
+    }
+    if (ini.call && (ini.call.pending || []).length) {
+      html += '<p class="ini-pending">⏳ Esperando rolar: ' +
+        ini.call.pending.map(function (m) { return esc(m.name); }).join(', ') + '</p>';
+    } else if (ini.call && ini.entries.length) {
+      html += '<p class="ini-pending">✓ Todo mundo rolou.</p>';
+    }
+    if (!ini.entries.length) {
+      html += '<p class="muted">Ninguém na ordem ainda.' +
+        (spec ? '' : ' Escolhe o personagem, ajusta o modificador e rola.') + '</p>';
+    } else {
+      html += '<ol class="ini-list">' + ini.entries.map(function (e) {
+        var atual = e.id === ini.turnId;
+        var podeRemover = !spec && (master || !e.ownerId || e.ownerId === me().id);
+        return '<li class="ini-row' + (atual ? ' current' : '') + '">' +
+          '<span class="ini-turn" aria-hidden="true">' + (atual ? '▶' : '') + '</span>' +
+          '<span class="ini-total" title="Total oficial da rolagem">' + esc(e.total) + '</span>' +
+          '<span class="who"><b>' + esc(e.name) + (e.secret ? ' 🔒' : '') + '</b>' +
+          '<span>d' + esc(e.sides) + (e.modifier ? (e.modifier > 0 ? ' +' : ' ') + esc(e.modifier) : '') +
+          (atual ? ' · vez dele' : '') + '</span></span>' +
+          (podeRemover
+            ? '<button type="button" class="icon-btn ini-remove" data-ini-remove="' + esc(e.id) +
+              '" aria-label="Remover ' + esc(e.name) + ' da iniciativa" data-label="Remover" title="Remover">✕</button>'
+            : '') + '</li>';
+      }).join('') + '</ol>';
+    }
+    if (master && ini.entries.length) {
+      html += '<div class="hub-row"><button type="button" class="btn primary" id="ini-next" ' +
+        'title="Passar para o próximo turno">▶ Próximo turno</button>' +
+        '<button type="button" class="btn" id="ini-npcs" ' +
+        'title="Rolar pelos seus tokens e NPCs">⚄ Meus tokens/NPCs</button>' +
+        '<button type="button" class="btn ghost" id="ini-clear" title="Limpar a iniciativa">Limpar</button></div>';
+    } else if (master) {
+      html += '<div class="hub-row"><button type="button" class="btn" id="ini-npcs" ' +
+        'title="Rolar pelos seus tokens e NPCs">⚄ Rolar pelos meus tokens/NPCs</button></div>';
+    }
+    if (!spec) {
+      html += '<section class="hub-section"><h3>Entrar na ordem</h3>' +
+        '<label>Personagem<select id="ini-token">' +
+          tokensLivres.map(function (t) {
+            return '<option value="' + esc(t.id) + '">' + esc(t.name || 'Token') + '</option>';
+          }).join('') +
+          '<option value="">— só o nome, sem token —</option></select></label>' +
+        '<label>Nome (se não usar token)<input id="ini-name" maxlength="60" placeholder="Ex.: ' +
+          esc(me().name || 'Meu personagem') + '"></label>' +
+        '<div class="ini-form-row">' +
+          '<label>Dado<select id="ini-sides">' +
+            [20, 6, 10, 12, 100].map(function (d) {
+              return '<option value="' + d + '"' + (d === 20 ? ' selected' : '') + '>d' + d + '</option>';
+            }).join('') + '</select></label>' +
+          '<label>Modificador<input id="ini-mod" type="number" min="-99" max="99" value="0"></label>' +
+        '</div>' +
+        '<div class="hub-row"><button type="button" class="btn primary" id="ini-add" ' +
+          'title="Rolar pelo registro oficial e entrar na ordem">⚄ Rolar e entrar</button></div>' +
+        '<p class="muted" style="margin:.2rem 0">A rolagem é oficial do servidor e aparece no chat. ' +
+        'Token secreto só o mestre vê na lista.</p></section>';
+    } else {
+      html += '<p class="muted">Espectador só assiste à ordem de turno.</p>';
+    }
+    box.innerHTML = html;
+    Object.keys(antes).forEach(function (id) {
+      var el = document.getElementById(id); if (el && antes[id] !== '') el.value = antes[id];
+    });
+    wireInitiative();
+  }
+  function wireInitiative() {
+    on('ini-call-all', 'click', function () {
+      App.act('initiative.call', {}, 'Não consegui chamar a iniciativa.')
+        .then(function () { App.toast('⚔ Chamado enviado: rolar iniciativa!'); })
+        .catch(function () {});
+    });
+    on('ini-npcs', 'click', function () {
+      App.act('initiative.rollNpcs', {}, 'Nenhum token seu fora da iniciativa.')
+        .catch(function () {});
+    });
+    on('ini-next', 'click', function () {
+      App.act('initiative.next', {}, 'Não consegui avançar o turno.').catch(function () {});
+    });
+    on('ini-clear', 'click', function () {
+      if (!confirm('Limpar a iniciativa inteira?')) return;
+      App.act('initiative.clear', {}, 'Não consegui limpar.').catch(function () {});
+    });
+    on('ini-add', 'click', function () {
+      var tokenId = ($('#ini-token') || {}).value || '';
+      var nome = (($('#ini-name') || {}).value || '').trim();
+      App.act('initiative.add', {
+        tokenId: tokenId || null,
+        name: nome || undefined,
+        sides: +($('#ini-sides') || {}).value || 20,
+        modifier: Math.max(-99, Math.min(99, +($('#ini-mod') || {}).value || 0))
+      }, 'Não consegui entrar na iniciativa.').then(function () {
+        var n = $('#ini-name'); if (n) n.value = '';
+        App.toast('Entrou na ordem de turno!');
+      }).catch(function () {});
+    });
+    $$('[data-ini-remove]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        App.act('initiative.remove', { id: b.getAttribute('data-ini-remove') },
+          'Não consegui remover.').catch(function () {});
+      });
     });
   }
 
@@ -665,7 +826,7 @@
         '<label>Nome<input id="hub-token-name" maxlength="40" placeholder="' +
           (master ? 'Ex.: Goblin, Baú, NPC…' : 'Nome do seu personagem') + '"></label>' +
         (master ? '<label>Dono<select id="hub-token-owner"><option value="">Sem dono (você controla)</option>' +
-          members().filter(function (m) { return ['master', 'host', 'gm'].indexOf(m.role) < 0; })
+          members().filter(function (m) { return ['mestre', 'master', 'host', 'gm'].indexOf(m.role) < 0; })
             .map(function (m) { return '<option value="' + esc(m.id) + '">' + esc(m.name) + '</option>'; }).join('') +
           '</select></label>' : '') +
         '<div class="hub-row">' + fileBtn('hub-token-file', 'Foto do token', 'image/*') +
@@ -707,7 +868,7 @@
       html += '<label>Título da pista<input id="hub-handout-title" maxlength="80" placeholder="Ex.: Carta rasgada"></label>' +
         '<label>Texto<textarea id="hub-handout-text" maxlength="2000" placeholder="O que os jogadores vão ler…"></textarea></label>' +
         '<label>Revelar para<select id="hub-handout-to"><option value="all">Todos</option>' +
-        members().filter(function (m) { return ['master', 'host', 'gm'].indexOf(m.role) < 0; })
+        members().filter(function (m) { return ['mestre', 'master', 'host', 'gm'].indexOf(m.role) < 0; })
           .map(function (m) { return '<option value="' + esc(m.id) + '">Só ' + esc(m.name) + '</option>'; }).join('') +
         '</select></label>' +
         '<div class="hub-row">' + fileBtn('hub-handout-file', 'Imagem da pista', 'image/*') +
@@ -1081,12 +1242,16 @@
     renderTokens();
     renderDoors();
     renderChat();
+    renderIniCall();
     renderHandouts();
     renderMusic();
     setWeather(normWeather(S().weather));
     drawFog();
     if (!fitted && (S().map || S().tokens)) { fitted = true; fitView(); }
     if (!$('#drawer-more').hidden) buildHub(false);
+    if (!$('#drawer-initiative').hidden) renderInitiative(false);
+    else { var ini = iniData();
+      $('#ini-round').textContent = ini.entries.length ? '· Rodada ' + ini.round : ''; }
     if (selectedId) select(selectedId);
   }
 
@@ -1098,6 +1263,13 @@
     wireNavButton($('#nav-map'), function () { openDrawer(null); fitView(); });
     wireNavButton($('#nav-sheet'), function () { openSheet(selectedId || undefined); });
     wireNavButton($('#nav-dice'), openDice);
+    wireNavButton($('#nav-initiative'), function () { toggleDrawer('initiative'); });
+    on('ini-call-roll', 'click', function () {
+      var mod = Math.max(-99, Math.min(99, +($('#ini-call-mod') || {}).value || 0));
+      App.act('initiative.rollMine', { modifier: mod }, 'Não consegui rolar a iniciativa.')
+        .then(function () { App.toast('⚔ Iniciativa rolada!'); toggleDrawer('initiative'); })
+        .catch(function () {});
+    });
     wireNavButton($('#nav-chat'), function () { toggleDrawer('chat'); });
     wireNavButton($('#nav-more'), function () { toggleDrawer('more'); });
     $$('[data-close-drawer]').forEach(function (b) {

@@ -72,11 +72,12 @@
     listeners.slice().forEach(function (fn) { try { fn(state, source); } catch (e) { console.error(e); } });
   }
   function me() {
+    if (state && state.you) return { id: state.you.memberId, role: state.you.role, name: state.you.name };
     if (state && state.me) return state.me;
     if (session) return { id: session.memberId, role: session.role || 'player', name: session.name };
     return null;
   }
-  function isMaster() { var m = me(); return !!m && (m.role === 'master' || m.role === 'host' || m.role === 'gm'); }
+  function isMaster() { var m = me(); return !!m && ['mestre', 'master', 'host', 'gm'].indexOf(m.role) >= 0; }
 
   /* ---------- API de ações ---------- */
   async function api(type, payload) {
@@ -112,6 +113,21 @@
           state = Object.assign({}, state, { chat: (state.chat || []).concat([msg]) });
           listeners.slice().forEach(function (fn) { try { fn(state, 'chat'); } catch (e) {} });
         } else if (!state) refreshState();
+      } catch (e) {}
+    });
+    es.addEventListener('initiative', function (ev) {
+      try {
+        var d = JSON.parse(ev.data);
+        if (!state || !d || !d.initiative) return;
+        var chat = state.chat || [];
+        var novas = (d.messages || []).concat(d.message ? [d.message] : []);
+        novas.forEach(function (msg) {
+          if (msg && msg.id && !chat.some(function (m) { return m.id === msg.id; }))
+            chat = chat.concat([msg]);
+        });
+        state = Object.assign({}, state, { initiative: d.initiative, chat: chat,
+          revision: d.revision != null ? d.revision : state.revision });
+        listeners.slice().forEach(function (fn) { try { fn(state, 'initiative'); } catch (e) {} });
       } catch (e) {}
     });
     es.addEventListener('message', function (ev) { // tolerância: estado sem nome de evento

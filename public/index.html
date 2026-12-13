@@ -8,7 +8,7 @@
 <title>Frontiers VTT</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M32 6c10 12 20 20 20 32a20 20 0 1 1-40 0C12 26 22 18 32 6z' fill='%231a1030' stroke='%237b5cff' stroke-width='3'/%3E%3Ccircle cx='25' cy='38' r='3.4' fill='%23fff'/%3E%3Ccircle cx='39' cy='38' r='3.4' fill='%23fff'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="/css/app.css?v=1">
+<link rel="stylesheet" href="/css/app.css?v=2">
 <link rel="stylesheet" href="/css/ficha.css?v=2">
 <link rel="stylesheet" href="/css/dados.css?v=1">
 </head>
@@ -164,6 +164,14 @@
     </form>
   </aside>
 
+  <!-- gaveta: iniciativa -->
+  <aside id="drawer-initiative" class="drawer" hidden aria-label="Iniciativa">
+    <div class="drawer-head"><h2>⚔ Iniciativa <span id="ini-round" class="ini-round"></span></h2>
+      <button type="button" class="icon-btn" data-close-drawer aria-label="Fechar iniciativa" data-label="Fechar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    </div>
+    <div class="drawer-scroll" id="initiative-scroll"><!-- mesa.js monta conforme o papel --></div>
+  </aside>
+
   <!-- gaveta: mais (hub) -->
   <aside id="drawer-more" class="drawer" hidden aria-label="Mais opções da mesa">
     <div class="drawer-head"><h2>Mais</h2>
@@ -171,6 +179,13 @@
     </div>
     <div class="drawer-scroll" id="more-scroll"><!-- mesa.js monta conforme o papel --></div>
   </aside>
+
+  <!-- chamado de iniciativa (aparece para todos) -->
+  <div id="ini-call" hidden role="alertdialog" aria-label="Rolar iniciativa">
+    <strong>⚔ Rolar iniciativa</strong>
+    <label>Modificador <input id="ini-call-mod" type="number" min="-99" max="99" value="0"></label>
+    <button type="button" class="btn primary" id="ini-call-roll">⚄ Rolar D20</button>
+  </div>
 
   <!-- cartão de pista revelada -->
   <div id="handout-pop" hidden role="dialog" aria-modal="false" aria-label="Pista revelada">
@@ -189,6 +204,9 @@
     <button type="button" class="nav-btn" id="nav-dice" aria-label="Dados" data-label="Dados">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="8.6" cy="8.6" r="1.5" fill="currentColor"/><circle cx="15.4" cy="8.6" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="8.6" cy="15.4" r="1.5" fill="currentColor"/><circle cx="15.4" cy="15.4" r="1.5" fill="currentColor"/></svg>
     </button>
+    <button type="button" class="nav-btn" id="nav-initiative" aria-label="Iniciativa" data-label="Iniciativa">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4v16M5 5h11l-2.5 3.5L16 12H5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 17h7M5 20.5h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    </button>
     <button type="button" class="nav-btn" id="nav-chat" aria-label="Chat" data-label="Chat">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H9l-5 4.5v-15z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8 8h8M8 11.5h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
       <span id="chat-badge" hidden></span>
@@ -204,9 +222,9 @@
 
 <div id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="/js/app.js?v=1" defer></script>
+<script src="/js/app.js?v=2" defer></script>
 <script src="/js/assets.js?v=1" defer></script>
-<script src="/js/mesa.js?v=2" defer></script>
+<script src="/js/mesa.js?v=3" defer></script>
 <script src="/js/ficha.js?v=3" defer></script>
 <script src="/js/dados.js?v=1" defer></script>
 </body>
