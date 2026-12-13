@@ -660,6 +660,35 @@ async function main() {
     st = await estado(base, code, ana.memberId);
     check("limpar remove o teste em grupo", st.groupRoll === null);
 
+    // --- névoa manual: mestre pinta explorado, jogador não pinta --------
+    const nevoaJogador = await acao(base, code, ana.memberId, "fog.paint",
+      { cells: [[64, 64]] });
+    check("jogador não pinta névoa (403)", nevoaJogador.status === 403);
+    const nevoa = await acao(base, code, mestre, "fog.paint",
+      { cells: [[64, 64], [128, 64], [64, 64]] });
+    check("mestre pinta explorado e névoa liga sozinha",
+      nevoa.status === 200 && nevoa.json.fog.on === true &&
+      nevoa.json.fog.cells.length === 2);
+    const evNevoa = await sseBeto.esperar((e) => e.event === "fog" &&
+      e.data.fog?.cells?.length === 2);
+    check("névoa sincroniza por SSE para jogador", !!evNevoa);
+    st = await estado(base, code, espia.memberId);
+    check("espectador recebe a névoa pública", st.fog.on === true && st.fog.cells.length === 2);
+    const nevoaApaga = await acao(base, code, mestre, "fog.paint",
+      { cells: [[64, 64]], erase: true });
+    check("mestre esconde casa de novo",
+      nevoaApaga.status === 200 && nevoaApaga.json.fog.cells.length === 1);
+    const nevoaInvalida = await acao(base, code, mestre, "fog.paint",
+      { cells: [["x", 1]] });
+    check("casa inválida da névoa é 400", nevoaInvalida.status === 400);
+    await acao(base, code, mestre, "fog.set", { on: false });
+    st = await estado(base, code, ana.memberId);
+    check("desligar névoa mantém o explorado guardado",
+      st.fog.on === false && st.fog.cells.length === 1);
+    await acao(base, code, mestre, "fog.clear", {});
+    st = await estado(base, code, ana.memberId);
+    check("apagar névoa zera explorado", st.fog.on === false && st.fog.cells.length === 0);
+
     // --- régua/área de magia + voltar (ações inversas) ----------------------
     const mapaMetros = await acao(base, code, mestre, "map.set",
       { image: null, grid: { size: 64, metersPerCell: 1.5 } });

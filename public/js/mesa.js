@@ -33,6 +33,7 @@
   var lightRAF = null;                          // tremular da chama (só com luz ativa)
   var pingOn = false, pingDrag = false, pingLast = 0; // pointer efêmero
   var drawOn = false, drawMode = 'pencil', drawColor = null; // desenho/texto
+  var fogOn = false, fogMode = 'reveal', fogBrush = 1, fogDraft = null; // névoa manual (mestre)
   var drawDraft = null, textDrag = null, erasing = false, textPoint = null;
   var pingEls = {};                             // authorId -> marcador
   try { snap = localStorage.getItem('fvtt:snap') === '1'; } catch (e) {}
@@ -295,6 +296,89 @@
       return { x: o.x + Math.cos(a) * d, y: o.y + Math.sin(a) * d };
     });
   }
+  function nevoaManual() { return S().fog || { on: false, cells: [] }; }
+  function desenharNevoaManual(ctx, r) {
+    var fog = nevoaManual();
+    var draftCells = fogDraft ? fogDraft.cells : [];
+    if (!fog.on && !draftCells.length) return;
+    // Inexplorado opaco roxo-escuro; explorado cortado com borda suave e
+    // alpha parcial = memória do lugar (meio escuro, não some).
+    ctx.fillStyle = isMaster() ? 'rgba(16,8,36,.55)' : 'rgba(7,4,18,.96)';
+    ctx.fillRect(0, 0, r.width, r.height);
+    ctx.globalCompositeOperation = 'destination-out';
+    var g = grid();
+    var desenhaCelula = function (cell, alpha) {
+      var cx = view.x + cell[0] * view.scale, cy = view.y + cell[1] * view.scale;
+      var raio = g.size * 0.95 * view.scale;
+      var grad = ctx.createRadialGradient(cx, cy, raio * .25, cx, cy, raio);
+      grad.addColorStop(0, 'rgba(0,0,0,' + alpha + ')');
+      grad.addColorStop(.72, 'rgba(0,0,0,' + alpha + ')');
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath(); ctx.arc(cx, cy, raio, 0, 7); ctx.fill();
+    };
+    (fog.cells || []).forEach(function (cell) {
+      desenhaCelula(cell, isMaster() ? .88 : .58);
+    });
+    if (fogDraft && fogDraft.mode === 'reveal') {
+      draftCells.forEach(function (cell) { desenhaCelula(cell, .58); });
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    if (fogDraft && fogDraft.mode === 'hide') {
+      ctx.fillStyle = 'rgba(16,8,36,.75)';
+      draftCells.forEach(function (cell) {
+        var cx = view.x + cell[0] * view.scale, cy = view.y + cell[1] * view.scale;
+        ctx.beginPath(); ctx.arc(cx, cy, g.size * .8 * view.scale, 0, 7); ctx.fill();
+      });
+    }
+  }
+  function celulasDoPincel(p) {
+    var g = grid(), cells = [], vistos = {};
+    var cx = Math.round((p.x - g.offsetX) / g.size), cy = Math.round((p.y - g.offsetY) / g.size);
+    for (var dx = -fogBrush; dx <= fogBrush; dx++) {
+      for (var dy = -fogBrush; dy <= fogBrush; dy++) {
+        if (Math.hypot(dx, dy) > fogBrush + .35) continue;
+        var cell = [g.offsetX + (cx + dx) * g.size, g.offsetY + (cy + dy) * g.size];
+        var chave = cell[0] + ',' + cell[1];
+        if (!vistos[chave]) { vistos[chave] = 1; cells.push(cell); }
+      }
+    }
+    return cells;
+  }
+  function pintarNevoa(p) {
+    if (!fogDraft) fogDraft = { mode: fogMode, cells: [], vistos: {} };
+    celulasDoPincel(p).forEach(function (cell) {
+      var chave = cell[0] + ',' + cell[1];
+      if (!fogDraft.vistos[chave]) { fogDraft.vistos[chave] = 1; fogDraft.cells.push(cell); }
+    });
+    drawFog();
+  }
+  function concluirNevoa() {
+    if (!fogDraft || !fogDraft.cells.length) { fogDraft = null; return; }
+    var cells = fogDraft.cells, erase = fogDraft.mode === 'hide';
+    fogDraft = null;
+    App.api('fog.paint', { cells: cells, erase: erase }).then(function () {
+      registrarDesfazer(erase ? 'esconder névoa' : 'revelar névoa', function () {
+        return App.api('fog.paint', { cells: cells, erase: !erase });
+      });
+    }).catch(function () { App.toast('Não consegui pintar a névoa.'); drawFog(); });
+  }
+  function setFog(on, mode) {
+    fogOn = !!on && isMaster();
+    if (mode) fogMode = mode;
+    if (fogOn) { if (measureOn) setMeasure(false); if (pingOn) setPing(false); if (drawOn) setDraw(false); }
+    if (!fogOn) fogDraft = null;
+    var tools = $('#fog-tools'); if (tools) tools.hidden = !fogOn;
+    var btn = $('#fog-btn');
+    if (btn) { btn.classList.toggle('active', fogOn); btn.setAttribute('aria-pressed', fogOn); }
+    $$('[data-fog-mode]').forEach(function (b) {
+      b.classList.toggle('active', b.getAttribute('data-fog-mode') === fogMode);
+    });
+    $('#stage').classList.toggle('fogging', fogOn);
+    if (fogOn) App.toast(fogMode === 'hide'
+      ? 'Pinta no mapa pra esconder de novo.' : 'Pinta onde os jogadores já viram.');
+    drawFog();
+  }
   function drawFog() {
     var c = $('#fog-canvas'); if (!c) return;
     var stage = $('#stage'), r = stage.getBoundingClientRect();
@@ -305,6 +389,8 @@
     var ctx = c.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, r.width, r.height);
+    if (S().curtain && !isMaster()) return;
+    desenharNevoaManual(ctx, r);
     if (!visionOn() || S().curtain) return;
     var segs = walls().concat(doors().filter(function (d) { return !d.open; }));
     if (!segs.length && isMaster()) return;
@@ -598,7 +684,7 @@
     var el = document.createElement('div');
     el.className = 'token'; el.setAttribute('role', 'button'); el.tabIndex = 0;
     el.addEventListener('pointerdown', function (ev) {
-      if (drawOn) return; // desenho ligado: o gesto é do palco, não do token
+      if (drawOn || fogOn) return; // ferramenta ligada: o gesto é do palco, não do token
       ev.stopPropagation();
       if (pingOn) { pingDrag = true; enviarPing(screenToWorld(ev.clientX, ev.clientY)); return; }
       var tok = currentToken(t.id); if (!tok) return;
@@ -1465,6 +1551,7 @@
     measureOn = !!on;
     if (measureOn && pingOn) setPing(false);
     if (measureOn && drawOn) setDraw(false);
+    if (measureOn && fogOn) setFog(false);
     if (!measureOn) { measureDraft = null; presetArea = null; selectedAreaId = null; }
     $('#measure-tools').hidden = !measureOn;
     $('#measure-btn').classList.toggle('active', measureOn);
@@ -1632,6 +1719,7 @@
     pingOn = !!on;
     if (pingOn && measureOn) setMeasure(false);
     if (pingOn && drawOn) setDraw(false);
+    if (pingOn && fogOn) setFog(false);
     var btn = $('#ping-btn');
     if (btn) { btn.classList.toggle('active', pingOn); btn.setAttribute('aria-pressed', pingOn); }
     $('#stage').classList.toggle('pinging', pingOn);
@@ -1802,6 +1890,7 @@
     if (!drawColor) drawColor = corDaPessoa();
     if (drawOn && measureOn) setMeasure(false);
     if (drawOn && pingOn) setPing(false);
+    if (drawOn && fogOn) setFog(false);
     if (!drawOn) { drawDraft = null; erasing = false; fecharTexto(); }
     $('#draw-tools').hidden = !drawOn;
     var btn = $('#draw-btn');
@@ -2416,7 +2505,10 @@
       pointers[ev.pointerId] = { x: ev.clientX, y: ev.clientY };
       stage.setPointerCapture(ev.pointerId);
       var pts = Object.values(pointers);
-      if (pingOn && pts.length === 1) {
+      if (fogOn && pts.length === 1) {
+        panStart = null; tapStart = null;
+        pintarNevoa(screenToWorld(ev.clientX, ev.clientY));
+      } else if (pingOn && pts.length === 1) {
         pingDrag = true; panStart = null; tapStart = null;
         enviarPing(screenToWorld(ev.clientX, ev.clientY));
       } else if (drawOn && pts.length === 1 && !textDrag) {
@@ -2448,7 +2540,7 @@
         tapStart = { x: ev.clientX, y: ev.clientY, t: Date.now() };
         stage.classList.add('panning');
         // segurar no mapa (sem o modo apontar) também pinga, estilo Pointer
-        if (tool === 'move' && !measureOn && !drawOn) {
+        if (tool === 'move' && !measureOn && !drawOn && !fogOn) {
           longPing = false;
           clearTimeout(longTimer);
           longTimer = setTimeout(function () {
@@ -2464,6 +2556,9 @@
       if (musicSrc && audio.paused && !musicMuted) audio.play().catch(function () {});
     });
     stage.addEventListener('pointermove', function (ev) {
+      if (fogDraft && pointers[ev.pointerId]) {
+        pintarNevoa(screenToWorld(ev.clientX, ev.clientY));
+      }
       if (pingDrag && pointers[ev.pointerId]) {
         enviarPing(screenToWorld(ev.clientX, ev.clientY));
       }
@@ -2496,7 +2591,7 @@
         view.y += (pts[0].y + pts[1].y) / 2 - pinch.cy;
         pinch = { d: d, cx: (pts[0].x + pts[1].x) / 2, cy: (pts[0].y + pts[1].y) / 2 };
         applyView();
-      } else if (panStart && tool === 'move' && !measureOn && !pingOn && !drawOn) {
+      } else if (panStart && tool === 'move' && !measureOn && !pingOn && !drawOn && !fogOn) {
         view.x = panStart.vx + (ev.clientX - panStart.x);
         view.y = panStart.vy + (ev.clientY - panStart.y);
         applyView();
@@ -2512,6 +2607,12 @@
         tapStart = null;
         return;
       }
+      if (fogDraft && ev.type === 'pointerup') {
+        delete pointers[ev.pointerId];
+        concluirNevoa();
+        return;
+      }
+      if (fogDraft && ev.type === 'pointercancel') { fogDraft = null; drawFog(); }
       if (drawDraft && ev.type === 'pointerup') {
         delete pointers[ev.pointerId];
         concluirTraco();
@@ -2561,6 +2662,7 @@
       if (ev.key === 'Escape') {
         if (hpOpen) { hpOpen = false; renderHpPanel(); }
         else if (conditionOpen) { conditionOpen = false; renderConditionPanel(); }
+        else if (fogOn) setFog(false);
         else if (pingOn) setPing(false);
         else if (drawOn) setDraw(false);
         else if (measureOn) setMeasure(false);
@@ -2585,6 +2687,8 @@
     renderChat();
     renderIniCall();
     renderGroupCall();
+    var fogBtn = $('#fog-btn'); if (fogBtn) fogBtn.hidden = !isMaster();
+    if (!isMaster() && fogOn) setFog(false);
     renderHandouts();
     renderMusic();
     setWeather(normWeather(S().weather));
@@ -2622,6 +2726,25 @@
           toggleDrawer('initiative');
         }).catch(function () {});
     });
+    wireNavButton($('#fog-btn'), function () { setFog(!fogOn); });
+    $$('[data-fog-mode]').forEach(function (b) {
+      wireNavButton(b, function () { setFog(true, b.getAttribute('data-fog-mode')); });
+    });
+    wireNavButton($('#fog-size'), function () {
+      fogBrush = fogBrush >= 3 ? 0 : fogBrush + 1;
+      $('#fog-size').textContent = ['•', '●', '⬤', '⬢'][fogBrush];
+      App.toast('Pincel da névoa: ' + ['pequeno', 'médio', 'grande', 'enorme'][fogBrush] + '.');
+    });
+    wireNavButton($('#fog-toggle'), function () {
+      App.act('fog.set', { on: !nevoaManual().on }, 'Não consegui mexer na névoa.')
+        .then(function () { App.toast(nevoaManual().on ? 'Névoa ligada.' : 'Névoa desligada.'); })
+        .catch(function () {});
+    });
+    wireNavButton($('#fog-clear'), function () {
+      if (!confirm('Apagar a névoa inteira e o explorado?')) return;
+      App.act('fog.clear', {}, 'Não consegui apagar a névoa.').catch(function () {});
+    });
+    wireNavButton($('#fog-close'), function () { setFog(false); });
     wireNavButton($('#nav-chat'), function () { toggleDrawer('chat'); });
     wireNavButton($('#nav-more'), function () { toggleDrawer('more'); });
     $$('[data-close-drawer]').forEach(function (b) {

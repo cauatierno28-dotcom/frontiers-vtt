@@ -145,6 +145,17 @@
         listeners.slice().forEach(function (fn) { try { fn(state, 'groupRoll'); } catch (e) {} });
       } catch (e) {}
     });
+    es.addEventListener('fog', function (ev) {
+      try {
+        var d = JSON.parse(ev.data);
+        if (!state || !d) return;
+        if (d.curtain && !d.fog) { refreshState().catch(function () {}); return; }
+        if (!d.fog) return;
+        state = Object.assign({}, state, { fog: d.fog,
+          revision: d.revision != null ? d.revision : state.revision });
+        listeners.slice().forEach(function (fn) { try { fn(state, 'fog'); } catch (e) {} });
+      } catch (e) {}
+    });
     es.addEventListener('ping', function (ev) {
       try {
         var d = JSON.parse(ev.data);

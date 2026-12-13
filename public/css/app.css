@@ -463,11 +463,11 @@ input[type="range"]{width:100%;min-height:44px;accent-color:var(--purple)}
 #draw-layer.editing .draw-hit.editable,#draw-layer.editing .draw-text.editable{pointer-events:all}
 #draw-layer.editing .draw-text.editable{cursor:move}
 #stage.drawing-map{cursor:crosshair}
-#draw-tools{position:absolute;z-index:47;left:50%;transform:translateX(-50%);
+#draw-tools,#fog-tools{position:absolute;z-index:47;left:50%;transform:translateX(-50%);
   bottom:calc(5.6rem + var(--safe-b));display:flex;align-items:center;gap:.4rem;padding:.45rem;max-width:96vw;
   background:rgba(13,7,32,.94);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow)}
-#draw-tools[hidden]{display:none}
-#draw-tools .icon-btn{width:48px;height:48px}
+#draw-tools[hidden],#fog-tools[hidden]{display:none}
+#draw-tools .icon-btn,#fog-tools .icon-btn{width:48px;height:48px}
 .draw-colors{display:flex;gap:.3rem;padding:0 .2rem}
 .draw-color{position:relative;width:30px;height:30px;border-radius:50%;flex:none;
   background:var(--cor);border:2px solid rgba(255,255,255,.35);cursor:pointer}
@@ -479,7 +479,7 @@ input[type="range"]{width:100%;min-height:44px;accent-color:var(--purple)}
 #draw-text-form[hidden]{display:none}
 #draw-text-form input{flex:1;min-width:0;min-height:48px}
 #draw-text-form .btn{min-height:48px;white-space:nowrap}
-@media(max-width:480px){#draw-tools{gap:.25rem;padding:.4rem}#draw-tools .icon-btn{width:44px;height:44px}
+@media(max-width:480px){#draw-tools,#fog-tools{gap:.25rem;padding:.4rem}#draw-tools .icon-btn,#fog-tools .icon-btn{width:44px;height:44px}
   .draw-color{width:26px;height:26px}}
 
 /* reações rápidas: fileira curta + flutuar subindo e sumir */
@@ -514,3 +514,6 @@ input[type="range"]{width:100%;min-height:44px;accent-color:var(--purple)}
 .grp-pass{color:#7fc97f;font-weight:800}
 .grp-fail{color:#e0655a;font-weight:800}
 .ini-row .grp-badge{flex:none;font-weight:850}
+
+#fog-btn[hidden]{display:none}
+#stage.fogging{cursor:crosshair}

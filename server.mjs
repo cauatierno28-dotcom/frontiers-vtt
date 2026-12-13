@@ -117,6 +117,7 @@ function novaSala(name, pub) {
     rolls: [], // registro oficial único {id,authorId,mode,dice,modifier,total,...}
     initiative: { round: 1, turnId: null, entries: [], call: null }, // ordem de turno simples
     groupRoll: null, // rolagem em grupo {call:{id,label,dc,closed},entries:[]}
+    fog: { on: false, cells: [] }, // névoa manual: casas exploradas [[x,y],...]
     areas: [], // áreas de magia {id,ownerId,shape,x,y,x2,y2,layer,label}
     drawings: [], // desenho/texto no mapa {id,kind,ownerId,layer,color,points?|text,x,y}
     processed: {}, // "memberId:clientId" -> {revision,type,...ids} (idempotência)
@@ -207,6 +208,7 @@ function carregar() {
         room.initiative = { round: 1, turnId: null, entries: [], call: null };
       room.initiative.call ??= null;
       if (!isObj(room.groupRoll) || !isObj(room.groupRoll.call) || !Array.isArray(room.groupRoll.entries)) room.groupRoll = null;
+      room.fog = normalizarNevoa(room.fog);
       for (const t of room.tokens) if (isObj(t)) sincronizarVidaDoToken(room, t);
       room.map ??= null; room.weather ??= null; room.music ??= null;
       room.curtain = !!room.curtain; room.public = !!room.public;
@@ -496,6 +498,21 @@ function desenhosPara(member, room) {
   return (room.drawings || []).filter((d) => desenhoVisivel(member, room, d)).map(clone);
 }
 
+function normalizarNevoa(bruto) {
+  if (!isObj(bruto)) return { on: false, cells: [] };
+  const vistas = new Set(); const cells = [];
+  for (const c of Array.isArray(bruto.cells) ? bruto.cells : []) {
+    const x = coordenadaMapa(Array.isArray(c) ? c[0] : c?.x);
+    const y = coordenadaMapa(Array.isArray(c) ? c[1] : c?.y);
+    if (x === null || y === null) continue;
+    const chave = `${x},${y}`;
+    if (vistas.has(chave)) continue;
+    vistas.add(chave); cells.push([x, y]);
+    if (cells.length >= 20000) break;
+  }
+  return { on: !!bruto.on, cells };
+}
+
 /** Estado completo da sala, filtrado para esta pessoa. */
 function estadoPara(member, room) {
   const mestre = ehMestre(member);
@@ -526,6 +543,7 @@ function estadoPara(member, room) {
     rolls: room.rolls.map((r) => filtrarRolagem(member, r)).filter(Boolean),
     initiative: iniciativaPara(member, room),
     groupRoll: grupoPara(member, room),
+    fog: cortina ? { on: false, cells: [] } : clone(normalizarNevoa(room.fog)),
     areas: areasPara(member, room),
     drawings: desenhosPara(member, room),
   };
@@ -639,7 +657,7 @@ const ACOES_MESTRE = new Set([
   "map.set", "curtain", "walls.set", "handout.add", "handout.reveal",
   "handout.remove", "weather", "music", "public", "kick",
   "initiative.next", "initiative.clear", "initiative.call", "initiative.rollNpcs",
-  "groupRoll.call", "groupRoll.rollNpcs", "groupRoll.close", "groupRoll.clear",
+  "groupRoll.call", "groupRoll.rollNpcs", "groupRoll.close", "groupRoll.clear", "fog.set", "fog.paint", "fog.clear",
 ]);
 
 function camadaDe(token) {
@@ -1634,6 +1652,46 @@ function aplicarAcao(room, member, type, payload) {
       };
     }
 
+
+    case "fog.set": { // só mestre
+      room.fog = normalizarNevoa(room.fog);
+      if (typeof payload.on !== "boolean") throw bad("fog.on deve ser true/false.");
+      room.fog.on = payload.on;
+      return { resposta: { fog: clone(room.fog) }, evento: "fog",
+        montar: (m) => cortinaPara(m) ? pingCortina() : { fog: clone(room.fog) } };
+    }
+    case "fog.paint": { // só mestre: pinta casas exploradas ou apaga
+      room.fog = normalizarNevoa(room.fog);
+      const bruto = Array.isArray(payload.cells) ? payload.cells : [];
+      if (!bruto.length || bruto.length > 2000) throw bad("Pinte de 1 a 2000 casas por vez.");
+      const cells = [];
+      for (const c of bruto) {
+        const x = coordenadaMapa(Array.isArray(c) ? c[0] : c?.x);
+        const y = coordenadaMapa(Array.isArray(c) ? c[1] : c?.y);
+        if (x === null || y === null) throw bad("Casa da névoa inválida.");
+        cells.push([x, y]);
+      }
+      const chaves = new Set(cells.map(([x, y]) => `${x},${y}`));
+      if (payload.erase === true) {
+        room.fog.cells = room.fog.cells.filter(([x, y]) => !chaves.has(`${x},${y}`));
+      } else {
+        const existentes = new Set(room.fog.cells.map(([x, y]) => `${x},${y}`));
+        for (const cell of cells) {
+          const chave = `${cell[0]},${cell[1]}`;
+          if (!existentes.has(chave)) { existentes.add(chave); room.fog.cells.push(cell); }
+        }
+        if (room.fog.cells.length > 20000) throw bad("Névoa explorada demais (máx. 20000 casas).");
+        room.fog.on = true; // pintar já liga a névoa
+      }
+      return { resposta: { fog: clone(room.fog) }, evento: "fog",
+        montar: (m) => cortinaPara(m) ? pingCortina() : { fog: clone(room.fog) } };
+    }
+    case "fog.clear": { // só mestre
+      room.fog = { on: false, cells: [] };
+      return { resposta: { fog: clone(room.fog) }, evento: "fog",
+        montar: (m) => cortinaPara(m) ? pingCortina() : { fog: clone(room.fog) } };
+    }
+
     case "area.add":
     case "area.move":
     case "area.remove":
@@ -2081,7 +2139,7 @@ async function rotaApi(req, res, url, partes) {
       const registro = { revision: room.revision, type, ...resultado.resposta };
       if (chave) {
         // Guarda só o resumo (ids/revisão), sem conteúdo que possa vazar depois.
-        const { message, roll, token, sheet, handout, map, walls, doors, initiative, groupRoll, entry, areas, area, drawings, drawing, ...resumo } = registro;
+        const { message, roll, token, sheet, handout, map, walls, doors, initiative, groupRoll, fog, entry, areas, area, drawings, drawing, ...resumo } = registro;
         room.processed[chave] = resumo;
         const chaves = Object.keys(room.processed);
         if (chaves.length > MAX_PROCESSED) {
