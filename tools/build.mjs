@@ -69,7 +69,27 @@ async function main() {
 
   await cp(path.join(root, 'src/index.html'), path.join(dist, 'index.html'));
   await cp(path.join(root, 'src/styles'), path.join(dist, 'css'), { recursive: true });
-  await cp(path.join(root, 'assets'), path.join(dist, 'assets'), { recursive: true });
+  if (existsSync(path.join(root, 'assets'))) {
+    await cp(path.join(root, 'assets'), path.join(dist, 'assets'), { recursive: true });
+  } else {
+    await mkdir(path.join(dist, 'assets'), { recursive: true });
+  }
+  // Frente 10: imagens que faltarem (ex.: só texto subiu ao GitHub)
+  // são restauradas de assets-b64/*.b64.txt, texto puro no repositório.
+  const b64Index = path.join(root, 'assets-b64', 'indice.json');
+  if (existsSync(b64Index)) {
+    const { arquivos } = JSON.parse(await readFile(b64Index, 'utf8'));
+    let restored = 0;
+    for (const rel of arquivos) {
+      const dest = path.join(dist, 'assets', rel);
+      if (existsSync(dest)) continue;
+      const txt = await readFile(path.join(root, 'assets-b64', rel + '.b64.txt'), 'utf8');
+      await mkdir(path.dirname(dest), { recursive: true });
+      await writeFile(dest, Buffer.from(txt.replace(/\s+/g, ''), 'base64'));
+      restored++;
+    }
+    if (restored) console.log(`Artes restauradas do texto: ${restored} imagens.`);
+  }
 
   for (const [from, to] of STANDALONE_SCRIPTS) {
     await cp(path.join(root, from), path.join(dist, to));

@@ -25,8 +25,8 @@ body.fx-landing main{max-width:72rem}
   background:linear-gradient(160deg,rgba(22,48,37,.96),rgba(10,26,18,.97))!important;
   box-shadow:0 24px 50px -22px rgba(0,0,0,.85),inset 0 1px 0 rgba(255,235,200,.09)}
 .fx-entry-card::before{content:"";position:absolute;inset:0;opacity:.16;background-size:cover;background-position:center;pointer-events:none}
-.fx-entry-join::before{background-image:url(assets/art/cena-taverna.webp)}
-.fx-entry-create::before{background-image:url(assets/art/map-masmorra.webp)}
+.fx-entry-join::before{background-image:url(../assets/art/cena-taverna.webp)}
+.fx-entry-create::before{background-image:url(../assets/art/map-masmorra.webp)}
 .fx-entry-card>*{position:relative}
 body.fx-landing input{min-height:52px!important;font-size:16px!important;border-radius:14px!important}
 .fx-demo-btn{min-height:58px!important;font-size:16px!important;border:1px solid rgba(232,182,76,.65)!important;
@@ -108,13 +108,13 @@ aside[aria-label^="Painel"]{border-left:1px solid rgba(237,164,94,.32)!important
 .fx-head{position:relative;isolation:isolate;padding:22px 18px 16px;border-bottom:1px solid rgba(237,164,94,.35);overflow:hidden}
 .fx-head::before{content:"";position:absolute;inset:0;z-index:-2;background-size:cover;background-position:center 38%;opacity:.55}
 .fx-head::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,rgba(5,14,10,.92),rgba(5,14,10,.55) 60%,rgba(5,14,10,.25)),linear-gradient(0deg,rgba(7,19,14,.9),transparent 55%)}
-.fx-sheet[data-tab="minha-mesa"] .fx-head::before{background-image:url(assets/art/cena-taverna.webp)}
-.fx-sheet[data-tab="tokens"] .fx-head::before{background-image:url(assets/art/retrato-cavaleiro.webp);background-position:center 22%}
-.fx-sheet[data-tab="mapa"] .fx-head::before{background-image:url(assets/art/map-masmorra.webp)}
-.fx-sheet[data-tab="plugins"] .fx-head::before{background-image:url(assets/art/cena-mansao.webp)}
-.fx-sheet[data-tab="caderno"] .fx-head::before{background-image:url(assets/art/map-pergaminho.webp)}
-.fx-sheet[data-tab="sessao"] .fx-head::before{background-image:url(assets/art/hero-frontiers.webp)}
-.fx-sheet[data-tab="testes"] .fx-head::before{background-image:url(assets/art/map-arena.webp)}
+.fx-sheet[data-tab="minha-mesa"] .fx-head::before{background-image:url(../assets/art/cena-taverna.webp)}
+.fx-sheet[data-tab="tokens"] .fx-head::before{background-image:url(../assets/art/retrato-cavaleiro.webp);background-position:center 22%}
+.fx-sheet[data-tab="mapa"] .fx-head::before{background-image:url(../assets/art/map-masmorra.webp)}
+.fx-sheet[data-tab="plugins"] .fx-head::before{background-image:url(../assets/art/cena-mansao.webp)}
+.fx-sheet[data-tab="caderno"] .fx-head::before{background-image:url(../assets/art/map-pergaminho.webp)}
+.fx-sheet[data-tab="sessao"] .fx-head::before{background-image:url(../assets/art/hero-frontiers.webp)}
+.fx-sheet[data-tab="testes"] .fx-head::before{background-image:url(../assets/art/map-arena.webp)}
 .fx-head h2{font-size:25px;text-shadow:0 3px 16px #000}
 .fx-head .fx-sub{color:#d8e4d2;text-shadow:0 2px 8px #000}
 .fx-x{background:rgba(7,19,14,.85);border-color:rgba(237,164,94,.5)}
