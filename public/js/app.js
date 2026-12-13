@@ -148,6 +148,30 @@
         listeners.slice().forEach(function (fn) { try { fn(state, 'map'); } catch (e) {} });
       } catch (e) {}
     });
+    // Tokens (inclui condições): aplica o token filtrado que o servidor mandou.
+    ['token.add', 'token.move', 'token.remove', 'token.condition'].forEach(function (nome) {
+      es.addEventListener(nome, function (ev) {
+        try {
+          var d = JSON.parse(ev.data);
+          if (!state || !d) return;
+          if (d.curtain && !d.token && !d.tokenId) { refreshState().catch(function () {}); return; }
+          var tokens = state.tokens || [];
+          if (nome === 'token.remove' && d.tokenId) {
+            tokens = tokens.filter(function (t) { return t.id !== d.tokenId; });
+          } else if (d.token && d.token.id) {
+            var achou = false;
+            tokens = tokens.map(function (t) {
+              if (t.id === d.token.id) { achou = true; return d.token; }
+              return t;
+            });
+            if (!achou) tokens = tokens.concat([d.token]);
+          } else return;
+          state = Object.assign({}, state, { tokens: tokens,
+            revision: d.revision != null ? d.revision : state.revision });
+          listeners.slice().forEach(function (fn) { try { fn(state, 'token'); } catch (e) {} });
+        } catch (e) {}
+      });
+    });
     es.addEventListener('message', function (ev) { // tolerância: estado sem nome de evento
       try { var d = JSON.parse(ev.data); if (d && (d.tokens || d.members || d.code)) setState(d, 'sse'); } catch (e) {}
     });

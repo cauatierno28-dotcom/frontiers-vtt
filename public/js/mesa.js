@@ -27,6 +27,7 @@
   var measureOn = false, measureShape = 'line', measureDraft = null, ruler = null;
   var selectedAreaId = null, areaDrag = null, presetArea = null; // {meters,label}
   var undoStack = [], undoing = false; // só ações próprias; rolagem/chat nunca entram
+  var conditionOpen = false, conditionSig = ''; // painel de condições do token selecionado
   try { snap = localStorage.getItem('fvtt:snap') === '1'; } catch (e) {}
 
   function S() { return App.state() || {}; }
@@ -55,6 +56,14 @@
   function canMove(t) {
     if (isSpectator()) return false;
     return isMaster() || t.ownerId === me().id || !t.ownerId;
+  }
+  /* condições: só dono e mestre mexem (servidor valida igual) */
+  function canCondition(t) {
+    return !!t && !isSpectator() && (isMaster() || t.ownerId === me().id);
+  }
+  function conditionsOf(t) {
+    return (t && Array.isArray(t.conditions) ? t.conditions : [])
+      .filter(function (c) { return c && c.id && c.nome && (c.icone || c.emoji); });
   }
 
   /* ================= voltar (Alt+Z): só a última ação própria ================= */
@@ -362,9 +371,15 @@
       var atual = ini && (ini.entries || []).filter(function (e) { return e.id === ini.turnId; })[0];
       el.classList.toggle('ini-current', !!(atual && atual.tokenId === t.id));
       el.style.opacity = (t.layer === 'secret' && activeLayer !== 'secret') ? .55 : 1;
-      var sig = (t.name || '') + '|' + (t.image || '') + '|' + size;
+      var conds = conditionsOf(t);
+      var sig = (t.name || '') + '|' + (t.image || '') + '|' + size + '|' +
+        JSON.stringify(conds);
       if (el._sig !== sig) { el._sig = sig; fillToken(el, t, size); }
-      el.setAttribute('aria-label', 'Token ' + (t.name || 'sem nome'));
+      el.setAttribute('aria-label', 'Token ' + (t.name || 'sem nome') +
+        (conds.length ? ' — condições: ' +
+          conds.map(function (c) { return c.nome; }).join(', ') : ''));
+      el.title = (t.name || 'Token') + (conds.length
+        ? '\nCondições: ' + conds.map(function (c) { return c.nome; }).join(', ') : '');
     });
     Object.keys(tokenEls).forEach(function (id) {
       if (!seen[id]) { tokenEls[id].remove(); delete tokenEls[id]; if (selectedId === id) select(null); }
@@ -394,6 +409,28 @@
       var nm = document.createElement('span'); nm.className = 'token-name'; nm.textContent = t.name;
       nm.style.fontSize = Math.max(12, Math.min(17, size * .24)) + 'px';
       el.appendChild(nm);
+    }
+    var conds = conditionsOf(t);
+    if (conds.length) {
+      var wrap = document.createElement('span'); wrap.className = 'token-conditions';
+      var badge = Math.max(18, Math.min(30, Math.round(size * .36)));
+      conds.slice(0, 4).forEach(function (c) {
+        var b = document.createElement('span'); b.className = 'token-condition';
+        b.style.width = badge + 'px'; b.title = c.nome;
+        var svg = c.icone && window.FrontiersAssets
+          ? window.FrontiersAssets.svgIcone(c.icone) : '';
+        if (svg) b.innerHTML = svg; else b.textContent = c.emoji || '✨';
+        wrap.appendChild(b);
+      });
+      if (conds.length > 4) {
+        var mais = document.createElement('span');
+        mais.className = 'token-condition more';
+        mais.style.height = badge + 'px';
+        mais.textContent = '+' + (conds.length - 4);
+        mais.title = conds.slice(4).map(function (c) { return c.nome; }).join(', ');
+        wrap.appendChild(mais);
+      }
+      el.appendChild(wrap);
     }
   }
   function buildToken(t) {
@@ -455,7 +492,7 @@
   function select(id) {
     selectedId = id;
     var tools = $('#token-tools'), t = id ? currentToken(id) : null;
-    if (!t || isSpectator()) { tools.hidden = true; }
+    if (!t || isSpectator()) { tools.hidden = true; conditionOpen = false; }
     else {
       tools.hidden = false;
       $('#token-tools-name').textContent = t.name || 'Token';
@@ -463,8 +500,98 @@
       var mine = isMaster() || t.ownerId === me().id;
       $('#tt-remove').hidden = !mine;
       $('#tt-bigger').hidden = $('#tt-smaller').hidden = !mine;
+      $('#tt-conditions').hidden = !canCondition(t);
+      if (!canCondition(t)) conditionOpen = false;
     }
+    renderConditionPanel();
     renderTokens();
+  }
+
+  /* ================= condições no token ================= */
+  function toggleCondition(cond, on) {
+    var t = currentToken(selectedId);
+    if (!t || !canCondition(t)) return;
+    var payload = { tokenId: t.id, condition: cond };
+    if (typeof on === 'boolean') payload.on = on;
+    App.act('token.condition', payload, 'Não consegui mexer na condição.')
+      .then(function (r) {
+        var ficou = !!(r && r.on);
+        registrarDesfazer((ficou ? 'ligar ' : 'desligar ') + cond.nome +
+          ' em ' + (t.name || 'token'), function () {
+            return App.api('token.condition',
+              { tokenId: t.id, condition: cond, on: !ficou });
+          });
+      }).catch(function () {});
+  }
+  function renderConditionPanel() {
+    var panel = $('#condition-panel'); if (!panel) return;
+    var t = selectedId ? currentToken(selectedId) : null;
+    var btn = $('#tt-conditions');
+    if (btn) btn.setAttribute('aria-expanded', conditionOpen && canCondition(t) ? 'true' : 'false');
+    if (!conditionOpen || !canCondition(t)) {
+      panel.hidden = true; conditionSig = ''; return;
+    }
+    var conds = conditionsOf(t);
+    var sig = t.id + '|' + JSON.stringify(conds);
+    panel.hidden = false;
+    if (sig === conditionSig) return; // não apaga o que a pessoa está digitando
+    var nomeAntes = ($('#cond-custom-name') || {}).value || '';
+    var emojiAntes = ($('#cond-custom-emoji') || {}).value || '';
+    conditionSig = sig;
+    var ativas = {};
+    conds.forEach(function (c) { ativas[c.id] = c; });
+    var icones = (window.FrontiersAssets && window.FrontiersAssets.ICONES) || [];
+    var conhecidas = {};
+    icones.forEach(function (i) { conhecidas[i.id] = true; });
+    var html = '<div class="cond-grid" role="group" aria-label="Ligar ou desligar condição">' +
+      icones.map(function (i) {
+        var on = !!ativas[i.id];
+        return '<button type="button" class="cond-btn' + (on ? ' on' : '') +
+          '" data-cond-icon="' + esc(i.id) + '" data-cond-nome="' + esc(i.nome) +
+          '" aria-pressed="' + on + '" aria-label="' +
+          esc((on ? 'Desligar ' : 'Ligar ') + i.nome) + '" data-label="' +
+          esc(i.nome) + '">' + window.FrontiersAssets.svgIcone(i.id) + '</button>';
+      }).join('') + '</div>';
+    var proprias = conds.filter(function (c) { return !conhecidas[c.id]; });
+    if (proprias.length) {
+      html += '<div class="cond-active">' + proprias.map(function (c) {
+        return '<button type="button" class="cond-chip" data-cond-off="' + esc(c.id) +
+          '" aria-label="Desligar ' + esc(c.nome) + '" data-label="Desligar">' +
+          esc(c.emoji || '✨') + ' ' + esc(c.nome) + ' ✕</button>';
+      }).join('') + '</div>';
+    }
+    html += '<form class="cond-custom" id="cond-custom-form">' +
+      '<input id="cond-custom-name" maxlength="40" placeholder="Condição própria…" ' +
+      'aria-label="Nome da condição própria" autocomplete="off">' +
+      '<input id="cond-custom-emoji" maxlength="8" placeholder="✨" ' +
+      'aria-label="Emoji da condição própria" autocomplete="off">' +
+      '<button type="submit" class="btn primary" aria-label="Adicionar condição própria">+</button>' +
+      '</form>';
+    panel.innerHTML = html;
+    $('#cond-custom-name').value = nomeAntes;
+    $('#cond-custom-emoji').value = emojiAntes;
+    $$('[data-cond-icon]', panel).forEach(function (b) {
+      b.addEventListener('click', function () {
+        toggleCondition({ id: b.getAttribute('data-cond-icon'),
+          nome: b.getAttribute('data-cond-nome'),
+          icone: b.getAttribute('data-cond-icon') });
+      });
+    });
+    $$('[data-cond-off]', panel).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var c = ativas[b.getAttribute('data-cond-off')];
+        if (c) toggleCondition(c, false);
+      });
+    });
+    $('#cond-custom-form').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var nome = $('#cond-custom-name').value.trim();
+      var emoji = $('#cond-custom-emoji').value.trim() || '✨';
+      if (!nome) { App.toast('Dá um nome pra condição.'); return; }
+      $('#cond-custom-name').value = ''; $('#cond-custom-emoji').value = '';
+      conditionSig = ''; // força redesenhar já com a nova condição
+      toggleCondition({ nome: nome, emoji: emoji }, true);
+    });
   }
 
   /* ================= portas ================= */
@@ -1561,7 +1688,8 @@
         ev.preventDefault(); voltar(); return;
       }
       if (ev.key === 'Escape') {
-        if (measureOn) setMeasure(false);
+        if (conditionOpen) { conditionOpen = false; renderConditionPanel(); }
+        else if (measureOn) setMeasure(false);
         else if (draft) { draft = null; drawMap(); }
         else if (tool !== 'move') { tool = 'move'; stage.classList.remove('drawing'); }
         else openDrawer(null);
@@ -1697,6 +1825,10 @@
           });
           select(null);
         }).catch(function () {});
+    });
+    $('#tt-conditions').addEventListener('click', function () {
+      conditionOpen = !conditionOpen;
+      renderConditionPanel();
     });
     $('#tt-close').addEventListener('click', function () { select(null); });
 

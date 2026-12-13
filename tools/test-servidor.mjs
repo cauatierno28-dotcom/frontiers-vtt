@@ -639,6 +639,56 @@ async function main() {
       { id: "area-persistente", shape: "square", x: 0, y: 0, x2: 128, y2: 128,
         label: "Zona" });
 
+    // --- condições no token ---------------------------------------------------
+    const condVeneno = await acao(base, code, ana.memberId, "token.condition",
+      { tokenId: "tok-ana", condition: { id: "veneno", nome: "Veneno", icone: "veneno" } });
+    check("dona liga condição no próprio token",
+      condVeneno.status === 200 && condVeneno.json.on === true &&
+      condVeneno.json.token.conditions.some((c) => c.id === "veneno"));
+    const evCondBeto = await sseBeto.esperar((e) => e.event === "token.condition" &&
+      e.data.token?.conditions?.some((c) => c.id === "veneno"));
+    check("condição sincroniza por SSE para outro jogador", !!evCondBeto);
+    const condPropria = await acao(base, code, ana.memberId, "token.condition",
+      { tokenId: "tok-ana", condition: { nome: "Amaldiçoada", emoji: "🌀" }, on: true });
+    check("condição própria com nome e emoji entra no token",
+      condPropria.status === 200 &&
+      condPropria.json.token.conditions.some((c) => c.nome === "Amaldiçoada" && c.emoji === "🌀"));
+    const condAlheia = await acao(base, code, beto.memberId, "token.condition",
+      { tokenId: "tok-ana", condition: { id: "fogo", nome: "Fogo", icone: "fogo" } });
+    check("jogador não mexe em condição de token alheio (403)",
+      condAlheia.status === 403);
+    const condEspia = await acao(base, code, espia.memberId, "token.condition",
+      { tokenId: "tok-ana", condition: { id: "fogo", nome: "Fogo", icone: "fogo" } });
+    check("espectador só vê, não liga condição (403)", condEspia.status === 403);
+    const condMestre = await acao(base, code, mestre, "token.condition",
+      { tokenId: "tok-ana", condition: { id: "alvo", nome: "Alvo", icone: "alvo" }, on: true });
+    check("mestre liga condição em token de jogador",
+      condMestre.status === 200 &&
+      condMestre.json.token.conditions.some((c) => c.id === "alvo"));
+    const condSecreta = await acao(base, code, mestre, "token.condition",
+      { tokenId: "tok-secreto", condition: { nome: "Emboscada pronta", emoji: "👁️" }, on: true });
+    st = await estado(base, code, beto.memberId);
+    check("condição de token secreto não vaza para jogador",
+      condSecreta.status === 200 && !JSON.stringify(st).includes("Emboscada pronta") &&
+      st.tokens.find((t) => t.id === "tok-ana")?.conditions?.length === 3);
+    const condSecretaJogador = await acao(base, code, ana.memberId, "token.condition",
+      { tokenId: "tok-secreto", condition: { id: "fogo", nome: "Fogo", icone: "fogo" } });
+    check("jogador não mexe em condição de token secreto (403)",
+      condSecretaJogador.status === 403);
+    const condInvalida = await acao(base, code, ana.memberId, "token.condition",
+      { tokenId: "tok-ana", condition: { nome: "X", icone: "nao-existe" } });
+    check("ícone de condição inválido é 400", condInvalida.status === 400);
+    // Alt+Z no cliente = mesma ação com on invertido:
+    const condDesfeita = await acao(base, code, ana.memberId, "token.condition",
+      { tokenId: "tok-ana", condition: { id: "veneno", nome: "Veneno", icone: "veneno" }, on: false });
+    check("voltar (Alt+Z) desliga a condição ligada",
+      condDesfeita.status === 200 && condDesfeita.json.on === false &&
+      !condDesfeita.json.token.conditions.some((c) => c.id === "veneno"));
+    const condReligada = await acao(base, code, ana.memberId, "token.condition",
+      { tokenId: "tok-ana", condition: { id: "veneno", nome: "Veneno", icone: "veneno" }, on: true });
+    check("religar condição mantém as outras (p/ persistência)",
+      condReligada.status === 200 && condReligada.json.token.conditions.length === 3);
+
     // --- cortina --------------------------------------------------------------
     await acao(base, code, mestre, "curtain", { on: true });
     // Mestre prepara a próxima sala atrás da cortina:
@@ -710,6 +760,9 @@ async function main() {
       !JSON.stringify(stEsp2).includes("segredo-reservado") &&
       !JSON.stringify(stEsp2).includes("segredo-cego"));
     const stAna2 = await estado(base, code, ana.memberId);
+    check("condições do token sobrevivem ao reinício",
+      stAna2.tokens.find((t) => t.id === "tok-ana")?.conditions?.length === 3 &&
+      !JSON.stringify(stAna2).includes("Emboscada pronta"));
     const recibo2 = stAna2.rolls.find((r) => r.id === cega.json.rollId);
     check("após reiniciar, autora da cega segue só com recibo",
       recibo2?.receipt === true && !("total" in recibo2));

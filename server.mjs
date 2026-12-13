@@ -191,6 +191,7 @@ function carregar() {
       // Preenche campos que faltarem, sem inventar conteúdo.
       room.revision = Number.isInteger(room.revision) ? room.revision : 1;
       room.tokens ||= []; room.walls ||= []; room.doors ||= [];
+      for (const t of room.tokens) if (isObj(t)) t.conditions = normalizarCondicoes(t.conditions);
       room.handouts ||= []; room.sheets ||= {}; room.chat ||= [];
       room.rolls ||= []; room.processed ||= {}; room.areas ||= [];
       if (!isObj(room.initiative) || !Array.isArray(room.initiative.entries))
@@ -493,6 +494,45 @@ function camadaDe(token) {
   return "publica";
 }
 
+// Condições no token: os 12 ícones do pacote + condição própria (nome+emoji).
+// Guardadas no próprio token, então camada secreta/cortina já filtram tudo.
+const ICONES_CONDICAO = new Set([
+  "fogo", "gelo", "raio", "cura", "veneno", "sono",
+  "invisivel", "caido", "escudo", "coracao", "estrela", "alvo",
+]);
+const MAX_CONDICOES = 12;
+
+function normalizarCondicao(bruto) {
+  if (!isObj(bruto)) return null;
+  const nome = str(bruto.nome ?? bruto.name ?? bruto.label, 40);
+  if (!nome) return null;
+  const icone = semAcento(bruto.icone ?? bruto.icon ?? "");
+  const emojiBruto = typeof bruto.emoji === "string" ? bruto.emoji.trim() : "";
+  const emoji = emojiBruto && [...emojiBruto].length <= 8 &&
+    /^[^\w\s<>&"']+$/u.test(emojiBruto) ? emojiBruto : null;
+  if (!ICONES_CONDICAO.has(icone) && !emoji) return null;
+  const idBruto = str(bruto.id, 60);
+  const slug = semAcento(idBruto || nome).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  if (!slug) return null;
+  return ICONES_CONDICAO.has(icone)
+    ? { id: slug, nome, icone }
+    : { id: slug, nome, emoji };
+}
+
+function normalizarCondicoes(lista) {
+  if (!Array.isArray(lista)) return [];
+  const vistas = new Set();
+  const out = [];
+  for (const item of lista) {
+    const c = normalizarCondicao(item);
+    if (!c || vistas.has(c.id)) continue;
+    vistas.add(c.id);
+    out.push(c);
+    if (out.length >= MAX_CONDICOES) break;
+  }
+  return out;
+}
+
 function aplicarAcao(room, member, type, payload) {
   // Retorna {resposta, evento, montar} — montar(member) filtra por pessoa.
   const mestre = ehMestre(member);
@@ -568,6 +608,7 @@ function aplicarAcao(room, member, type, payload) {
           throw forbidden("Jogador só adiciona token dele ou sem dono.");
         }
         token.ownerId = token.ownerId ?? null;
+        token.conditions = normalizarCondicoes(token.conditions);
         // Imagem própria do usuário: só dataURL de imagem (ou URL) e com teto,
         // para um token não pesar a sala. Papel/camada já validados acima.
         for (const campo of ["image", "img"]) {
@@ -631,6 +672,9 @@ function aplicarAcao(room, member, type, payload) {
         existente.layer = novaCamada;
         delete campos.layer; delete campos.camada; delete campos.secret;
       }
+      if (campos.conditions !== undefined) {
+        campos.conditions = normalizarCondicoes(campos.conditions);
+      }
       Object.assign(existente, campos);
       return {
         resposta: { token: clone(existente), tokenId: id },
@@ -638,6 +682,46 @@ function aplicarAcao(room, member, type, payload) {
         montar: (m) => (tokenVisivel(m, room, existente)
           ? { token: clone(existente) }
           : cortinaPara(m) && existente.layer !== "secreta" ? pingCortina() : null),
+      };
+    }
+
+    case "token.condition": {
+      // Liga/desliga uma condição. Sem `on`, alterna; com `on`, fixa o estado
+      // (é assim que o Alt+Z desfaz sem depender do estado atual).
+      const tokenId = str(payload.tokenId ?? payload.id, 80);
+      const token = tokenId ? room.tokens.find((t) => t.id === tokenId) : null;
+      if (!token) throw notFound("Token não encontrado.");
+      if (!mestre && token.layer === "secreta") {
+        throw forbidden("Token da camada secreta é só do mestre.");
+      }
+      if (!mestre && token.ownerId !== member.id) {
+        throw forbidden("Só o dono do token e o mestre mexem nas condições dele.");
+      }
+      const condicao = normalizarCondicao(
+        isObj(payload.condition) ? payload.condition : payload);
+      if (!condicao) {
+        throw bad("Condição precisa de nome e um dos ícones, ou nome e emoji.");
+      }
+      token.conditions = normalizarCondicoes(token.conditions);
+      const ativa = token.conditions.some((c) => c.id === condicao.id);
+      const ligar = typeof payload.on === "boolean" ? payload.on : !ativa;
+      if (ligar && !ativa) {
+        if (token.conditions.length >= MAX_CONDICOES) {
+          throw bad(`Máximo de ${MAX_CONDICOES} condições por token.`);
+        }
+        token.conditions.push(condicao);
+      } else if (!ligar && ativa) {
+        token.conditions = token.conditions.filter((c) => c.id !== condicao.id);
+      }
+      return {
+        resposta: {
+          token: clone(token), tokenId: token.id,
+          condition: condicao, on: ligar,
+        },
+        evento: type,
+        montar: (m) => (tokenVisivel(m, room, token)
+          ? { token: clone(token) }
+          : cortinaPara(m) && token.layer !== "secreta" ? pingCortina() : null),
       };
     }
 

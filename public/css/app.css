@@ -178,6 +178,38 @@ label.check input{width:22px;height:22px;min-height:0;margin:0;accent-color:var(
   max-width:94vw}
 #token-tools-name{font-weight:700;padding:0 .4rem;max-width:32vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
+/* condições grudadas no token: no máximo 4 ícones + contador, sem poluir */
+.token-conditions{position:absolute;top:-14%;left:50%;transform:translateX(-50%);
+  display:flex;gap:2px;pointer-events:none;z-index:3}
+.token-condition{width:24px;aspect-ratio:1;border-radius:50%;
+  display:grid;place-items:center;background:rgba(13,7,32,.92);
+  border:1.5px solid var(--purple2);box-shadow:0 4px 12px rgba(0,0,0,.55);
+  font-size:15px;line-height:1;color:var(--ink)}
+.token-condition svg{width:100%;height:100%;display:block}
+.token-condition.more{font-size:11px;font-weight:800;color:var(--purple2);padding:0 3px;width:auto;border-radius:999px}
+
+/* painel de condições do token selecionado */
+#condition-panel{position:absolute;z-index:46;left:50%;transform:translateX(-50%);
+  bottom:calc(9.4rem + var(--safe-b));width:min(430px,94vw);
+  background:rgba(13,7,32,.96);border:1px solid var(--line);border-radius:18px;
+  padding:.65rem;box-shadow:var(--shadow)}
+#condition-panel .cond-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:.4rem}
+#condition-panel .cond-btn{position:relative;min-height:52px;border-radius:14px;display:grid;place-items:center;
+  background:rgba(26,16,48,.75);border:1px solid var(--line);opacity:.55;filter:saturate(.55)}
+#condition-panel .cond-btn svg{width:40px;height:40px;display:block}
+#condition-panel .cond-btn.on{opacity:1;filter:none;border-color:var(--purple2);
+  box-shadow:inset 0 0 0 1.5px rgba(123,92,255,.65);background:rgba(58,42,110,.85)}
+#condition-panel .cond-custom{display:flex;gap:.4rem;margin-top:.55rem}
+#condition-panel .cond-custom input{min-height:44px;border-radius:12px;border:1px solid var(--line);
+  background:#0d0720;color:var(--ink);padding:.45rem .65rem}
+#condition-panel #cond-custom-name{flex:1;min-width:0}
+#condition-panel #cond-custom-emoji{width:64px;text-align:center;font-size:1.15rem}
+#condition-panel .cond-active{display:flex;flex-wrap:wrap;gap:.35rem;margin-top:.55rem}
+#condition-panel .cond-chip{display:inline-flex;align-items:center;gap:.3rem;min-height:36px;
+  padding:.2rem .6rem;border-radius:999px;border:1px solid var(--purple2);
+  background:rgba(58,42,110,.7);color:var(--ink);font-size:.88rem;font-weight:600}
+@media(max-width:480px){#condition-panel .cond-grid{grid-template-columns:repeat(4,1fr)}}
+
 #curtain{position:absolute;inset:0;z-index:35; /* opaca sobre o mapa; chat/nav seguem usáveis */display:grid;place-content:center;justify-items:center;gap:1rem;
   text-align:center;padding:2rem;
   background:radial-gradient(800px 500px at 50% 30%,rgba(123,92,255,.22),transparent 60%),
