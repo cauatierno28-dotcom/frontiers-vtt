@@ -83,7 +83,9 @@ function ensureImmersion(){
   ['segments','objects','documents','portals'].forEach(function(k){if(!Array.isArray(im[k]))im[k]=[]});
   if(!im.timeOfDay)im.timeOfDay='tarde';
   if(!im.weather)im.weather='nenhum';
-  if(!im.camera)im.camera='cima';
+  /* Frente 13: só 2D. Aérea/isométrica inclinavam o desenho e o
+     clique deixava de bater com a parede — câmera é de cima. */
+  im.camera='cima';
   if(im.vision===undefined)im.vision=true;
   if(im.roofAuto===undefined)im.roofAuto=true;
   return im;
@@ -224,8 +226,8 @@ handleHostMessage=function(entry,msg){
   }
 };
 /* ---------- aba Imersão ---------- */
-function immChip(act,value,label,current){
-  return '<button class="fx-chip" data-act="'+act+'" data-value="'+value+'" aria-pressed="'+(current===value)+'">'+label+'</button>';
+function immChip(act,value,label,current,disabled){
+  return '<button class="fx-chip" data-act="'+act+'" data-value="'+value+'" aria-pressed="'+(current===value)+'"'+(disabled?' disabled':'')+'>'+label+'</button>';
 }
 function tabImersao(){
   var im=ensureImmersion(),host=isHost();
@@ -238,16 +240,32 @@ function tabImersao(){
       '<p class="fx-muted">O servidor não confirmou a última ação (porta/portal). A lista abaixo mostra o último estado confirmado — nada foi anunciado como feito sem confirmação.</p>'+
       '<button class="fx-btn primary" data-act="imm-retry">Tentar de novo</button></div>';
   }
+  /* Frente 13: p/ jogador, hora/clima/visão são leitura do estado
+     (botões desligados, não mortos); câmera é só 2D de cima. */
   html+='<div class="fx-card"><h3>Hora do dia e clima</h3><div class="fx-row" role="group" aria-label="Hora do dia">'+
-    [['manha','Manhã'],['tarde','Tarde'],['noite','Noite']].map(function(x){return immChip('imm-time',x[0],x[1],im.timeOfDay)}).join('')+'</div>'+
+    [['manha','Manhã'],['tarde','Tarde'],['noite','Noite']].map(function(x){return immChip('imm-time',x[0],x[1],im.timeOfDay,!host)}).join('')+'</div>'+
     '<div class="fx-row" style="margin-top:8px" role="group" aria-label="Clima">'+
-    [['nenhum','Limpo'],['chuva','Chuva'],['neblina','Névoa'],['neve','Neve']].map(function(x){return immChip('imm-weather',x[0],x[1],im.weather)}).join('')+'</div>'+
-    '<div class="fx-row" style="margin-top:10px"><button class="fx-chip" data-act="imm-vision" aria-pressed="'+!!im.vision+'">Visão dinâmica '+(im.vision?'ligada':'desligada')+'</button>'+
-    '<button class="fx-chip" data-act="imm-roof" aria-pressed="'+!!im.roofAuto+'">Telhado some ao passar '+(im.roofAuto?'ligado':'desligado')+'</button></div>'+
-    (host?'':'<p class="fx-muted">O mestre controla hora, clima e visão para a mesa.</p>')+'</div>';
-  html+='<div class="fx-card"><h3>Câmera</h3><div class="fx-row" role="group" aria-label="Câmera">'+
-    [['cima','De cima'],['aerea','Aérea'],['isometrica','Isométrica']].map(function(x){return immChip('imm-camera',x[0],x[1],im.camera)}).join('')+'</div>'+
-    '<p class="fx-muted">Aérea e isométrica são para apreciar a cena; desenhar paredes fica mais preciso de cima.</p></div>';
+    [['nenhum','Limpo'],['chuva','Chuva'],['neblina','Névoa'],['neve','Neve']].map(function(x){return immChip('imm-weather',x[0],x[1],im.weather,!host)}).join('')+'</div>'+
+    '<div class="fx-row" style="margin-top:10px"><button class="fx-chip" data-act="imm-vision" aria-pressed="'+!!im.vision+'"'+(host?'':' disabled')+'>Visão dinâmica '+(im.vision?'ligada':'desligada')+'</button>'+
+    '<button class="fx-chip" data-act="imm-roof" aria-pressed="'+!!im.roofAuto+'"'+(host?'':' disabled')+'>Telhado some ao passar '+(im.roofAuto?'ligado':'desligado')+'</button></div>'+
+    '<p class="fx-muted">Visão 2D de cima, sempre — o clique bate com o desenho.'+
+    (host?'':' O mestre controla hora, clima e visão para a mesa.')+'</p></div>';
+  if(!host){
+    /* portas e portais que o jogador pode usar de verdade */
+    var doors=im.segments.filter(function(s){return s.type==='porta'||(s.type==='secreta'&&s.revealed)});
+    var portals=im.portals.filter(function(p){return !p.secret});
+    if(doors.length||portals.length){
+      html+='<div class="fx-card"><h3>Portas e portais da cena</h3><div class="fx-list">'+
+        doors.map(function(s){
+          return '<div class="fx-item"><div class="fx-row" style="justify-content:space-between"><span><strong>'+(s.type==='secreta'?'Passagem secreta':'Porta')+'</strong> <span class="fx-muted">'+(s.open?'aberta':'fechada')+'</span></span>'+
+          '<button class="fx-btn small" data-act="imm-door" data-id="'+s.id+'">'+(s.open?'Fechar':'Abrir')+'</button></div></div>';
+        }).join('')+
+        portals.map(function(p){
+          return '<div class="fx-item"><div class="fx-row" style="justify-content:space-between"><span><strong>Portal: '+esc(p.name)+'</strong> <span class="fx-muted">→ '+esc(p.destName||'outro ponto')+'</span></span>'+
+          '<button class="fx-btn small" data-act="imm-portal-use" data-id="'+p.id+'">Usar</button></div></div>';
+        }).join('')+'</div></div>';
+    }
+  }
   if(host){
     html+='<div class="fx-card"><h3>Desenhar sobre o mapa importado</h3>'+
       '<p class="fx-muted">Escolha a ferramenta e arraste sobre a foto do mapa. Porta fechada bloqueia visão; janela deixa ver; passagem secreta só você enxerga até revelar.</p>'+
@@ -329,8 +347,8 @@ function immOverlay(){
   if(cv.width!==Math.round(rect.width*dpr)||cv.height!==Math.round(rect.height*dpr)){
     cv.width=rect.width*dpr;cv.height=rect.height*dpr;
   }
-  wrap.classList.toggle('fx-cam-aerea',ensureImmersion().camera==='aerea');
-  wrap.classList.toggle('fx-cam-iso',ensureImmersion().camera==='isometrica');
+  /* só 2D: sem inclinação de câmera sobre o mapa */
+  wrap.classList.remove('fx-cam-aerea','fx-cam-iso');
   bindImmersionCanvas(cv);
   return cv;
 }
@@ -499,7 +517,7 @@ document.addEventListener('click',function(e){
   var act=btn.dataset.act,id=btn.dataset.id,im=ensureImmersion();
   if(act==='imm-time'&&isHost()){im.timeOfDay=btn.dataset.value;S.ambience.light=im.timeOfDay==='noite'?'noite':im.timeOfDay==='tarde'?'entardecer':'dia';applyAmbience(true);immChanged()}
   else if(act==='imm-weather'&&isHost()){im.weather=btn.dataset.value;S.ambience.weather=im.weather;applyAmbience(true);immChanged()}
-  else if(act==='imm-camera'){im.camera=btn.dataset.value;save();drawImmersionOverlay();renderSheetBody()}
+  else if(act==='imm-camera'){im.camera='cima';save();drawImmersionOverlay();renderSheetBody()}
   else if(act==='imm-vision'&&isHost()){im.vision=!im.vision;immChanged()}
   else if(act==='imm-roof'&&isHost()){im.roofAuto=!im.roofAuto;immChanged()}
   else if(act==='imm-tool'){IMM.tool=btn.dataset.value;IMM.placing=null;renderSheetBody();if(IMM.tool!=='mover')openSheet('mapa')}

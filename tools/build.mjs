@@ -51,13 +51,15 @@ export const PLUS_PARTS = [
   'src/nucleo/27-paineis.js',
   'src/inicial/29-pagina-inicial.js',
   'src/inicial/30-mesas-livres-publicas.js',
+  'src/magias/32-magias-e-habilidades.js',
+  'src/tokens/31-gerador-corpo-inteiro.js',
   'src/nucleo/28-integracao.js',
 ];
 
 // Frente 7: o bundle compilado e os scripts que só remendavam o DOM
 // dele saíram do carregamento (guardados em referencia/). Sobra a
 // prévia de importação, que é genérica, e o service worker.
-// Frente 11: as camadas de CSS (01..19) viram um arquivo só,
+// Frente 11: as camadas de CSS (01..20) viram um arquivo só,
 // concatenadas byte a byte na mesma ordem (cascata idêntica), para a
 // abertura fazer 1 requisição de CSS em vez de 18. Os arquivos
 // individuais continuam em dist/css/ para links diretos e testes.
@@ -69,7 +71,8 @@ export const CSS_PARTS = [
   '10-revisao-profunda.css', '11-imersao.css', '12-contas.css',
   '13-facilidade.css', '14-preparacao.css', '15-nucleo.css',
   '16-pagina-inicial.css', '17-mesas-publicas.css', '18-acabamento.css',
-  '19-elevacao.css',
+  '19-elevacao.css', '20-organizacao.css', '21-ferramentas-magias.css',
+  '22-gerador-token.css',
 ];
 
 const STANDALONE_SCRIPTS = [

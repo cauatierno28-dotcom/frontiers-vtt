@@ -244,7 +244,7 @@ function tabPreparacao(){
   var p=ensurePrep();
   var html='<div class="fx-card fx-prep-hero"><h3>Preparação do mestre</h3>'+
     '<p class="fx-muted">Ferramenta de preparação, sem narrativa pronta e sem spoiler: tudo aqui é só seu até você publicar, entregar ou revelar. '+
-    (curtainActive()?'<strong>Tabuleiro oculto:</strong> prepare a próxima sala com calma.':'Oculte o tabuleiro no trilho para preparar a próxima sala em segredo.')+'</p>'+
+    (curtainActive()?'<strong>Tabuleiro oculto:</strong> prepare a próxima sala com calma.':'Oculte o tabuleiro em Mais → Ocultar tabuleiro para preparar a próxima sala em segredo.')+'</p>'+
     '<div class="fx-row" role="group" aria-label="Área de preparação">'+
     [['editor','Editor de mapas'],['atlas','Atlas'],['biblioteca','Biblioteca'],['encontros','Encontros'],['cena','Ferramentas de cena'],['caderno','Caderno do mestre']]
       .map(function(x){return prepSectionBtn(x[0],x[1],p.section)}).join('')+'</div>'+
@@ -788,22 +788,9 @@ if(typeof FX5_HELP!=='undefined'){
   FX5_HELP.preparacao={title:'Preparação do mestre',
     body:'Editor de mapas, atlas, biblioteca da conta, encontros, ferramentas de cena e caderno por trecho. Tudo nasce secreto: só aparece para a mesa quando você publica, entrega ou revela. Exemplo: oculte o tabuleiro, prepare a próxima sala e mostre de uma vez.'};
 }
-var _renderDockPrep=renderDock;
-renderDock=function(){
-  _renderDockPrep();
-  var dock=$('#fx-dock');if(!dock||dock.querySelector('[data-tab="preparacao"]'))return;
-  var btn=document.createElement('button');
-  btn.type='button';btn.className='fx-rail-btn';btn.dataset.act='open-sheet';btn.dataset.tab='preparacao';
-  btn.setAttribute('aria-label',isHost()
-    ?'Preparação do mestre — editor, atlas, biblioteca, encontros e caderno secreto'
-    :'Ferramentas da cena — só o que o mestre revelou');
-  btn.title=btn.getAttribute('aria-label');
-  btn.innerHTML=railIcon('quadro')+'<span class="fx-rail-label">'+(isHost()?'Preparar':'Cena')+'</span>';
-  var sep=dock.querySelector('.fx-rail-sep');
-  if(sep)dock.insertBefore(btn,sep);else dock.appendChild(btn);
-  btn.classList.toggle('fx-rail-active',!!(SHEET.open&&SHEET.tab==='preparacao'));
-  btn.setAttribute('aria-pressed',String(!!(SHEET.open&&SHEET.tab==='preparacao')));
-};
+/* Frente 13: Preparação não injeta mais botão no trilho — a
+   navegação principal tem 5 destinos e ela mora em Mais →
+   "Preparação do mestre" (jogador: "Ferramentas da cena"). */
 var _renderSheetBodyPrep=renderSheetBody;
 renderSheetBody=function(){
   if(SHEET.open&&SHEET.tab==='preparacao'){

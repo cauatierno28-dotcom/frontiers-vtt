@@ -1,0 +1,72 @@
+/* ============================================================
+   Frente 13 — organização: navegação principal mínima.
+   Mapa · Ficha · Dados · Chat · Mais, igual no PC e no celular.
+   O resto mora no hub de Mais, agrupado e nomeado. Só pintura
+   e layout desta camada; comportamento fica no trilho (18).
+   ============================================================ */
+
+/* PC: trilho curto à direita, 5 destinos, sem rolagem */
+#fx-dock{width:68px;max-height:none;overflow:visible}
+#fx-dock .fx-rail-btn{min-height:54px;font-size:10.5px}
+#fx-dock .fx-rail-badge{max-width:60px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* hub de Mais: botões grandes, nome claro + uma linha do que é */
+.fx-hub-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.fx-hub-btn{display:flex;flex-direction:column;gap:2px;text-align:left;
+  min-height:56px;padding:10px 12px;border-radius:14px;cursor:pointer;
+  border:1px solid var(--f11-line-soft,#2c4a3a);
+  background:rgba(16,38,28,.55);color:var(--f11-ink,#f2ead8);font:inherit}
+.fx-hub-btn strong{font-size:14.5px;line-height:1.2}
+.fx-hub-btn span{font-size:12.5px;line-height:1.35;color:var(--f11-muted,#a9bfae)}
+.fx-hub-btn:hover{border-color:rgba(237,164,94,.6)}
+.fx-hub-btn:active{transform:scale(.98)}
+.fx-hub-btn:focus-visible{outline:2px solid rgba(237,164,94,.8);outline-offset:1px}
+.fx-hub-primary{grid-column:1/-1;min-height:64px;
+  background:linear-gradient(180deg,rgba(196,123,58,.35),rgba(196,123,58,.18));
+  border-color:rgba(237,164,94,.65)}
+.fx-hub-primary strong{font-size:16px}
+
+/* voltar da gaveta secundária para o hub */
+.fx-back{flex:none;min-height:40px;padding:6px 12px;border-radius:999px;cursor:pointer;
+  border:1px solid var(--f11-line-soft,#2c4a3a);background:transparent;
+  color:var(--f11-ink,#f2ead8);font:inherit;font-weight:750;font-size:13px}
+.fx-back:hover{border-color:rgba(237,164,94,.6)}
+#fx-sheet .fx-head{align-items:center;gap:10px}
+
+/* ajuda curta (?) */
+.fx-help-top{width:40px;padding-left:0;padding-right:0;font-weight:900}
+.fx-nav-help-fundo{position:fixed;inset:0;z-index:2147483020;
+  display:flex;align-items:center;justify-content:center;padding:16px;
+  background:rgba(3,9,6,.72)}
+.fx-nav-help-card{width:min(440px,100%);max-height:calc(100dvh - 32px);overflow:auto;
+  border-radius:18px;padding:18px;
+  background:linear-gradient(180deg,var(--f11-panel-a,#10231b),var(--f11-panel-b,#0a1a12));
+  border:1px solid rgba(237,164,94,.5);color:var(--f11-ink,#f2ead8);
+  box-shadow:0 24px 60px rgba(0,0,0,.6)}
+.fx-nav-help-list{margin:12px 0 0;padding-left:18px;line-height:1.55;font-size:14.5px}
+.fx-nav-help-list li{margin:6px 0}
+
+/* conta: na mesa ela mora em Mais → Configurações, sem flutuar
+   sobre o mapa; na página inicial continua visível no topo */
+body:not(.fx-landing) .fx-conta-btn{display:none!important}
+
+/* painéis flutuantes do jogador nunca passam da tela */
+.fx-widget{max-width:min(320px,calc(100vw - 96px))}
+
+@media(max-width:767px){
+  /* celular: barra inferior com os mesmos 5, sem rolar de lado */
+  #fx-dock{overflow:visible;width:auto}
+  #fx-dock .fx-rail-btn{flex:1 1 0;min-width:0;min-height:54px;font-size:10.5px}
+  #fx-dock .fx-rail-btn[data-nav="mapa"]{order:1}
+  #fx-dock .fx-rail-btn[data-nav="ficha"]{order:2}
+  #fx-dock .fx-rail-btn[data-nav="dados"]{order:3}
+  #fx-dock .fx-rail-btn[data-nav="chat"]{order:4}
+  #fx-dock .fx-rail-btn[data-nav="mais"]{order:5}
+  #fx-dock .fx-rail-label{font-size:10.5px}
+  .fx-hub-grid{grid-template-columns:1fr}
+  .fx-hub-btn{min-height:52px}
+  .fx-widget{max-width:calc(100vw - 24px)}
+}
+@media(prefers-reduced-motion:reduce){
+  .fx-hub-btn:active{transform:none}
+}

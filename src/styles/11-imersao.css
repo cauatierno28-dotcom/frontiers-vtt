@@ -1,8 +1,7 @@
 /* Frente 3 — gráficos e imersão */
 .fx-mapwrap{position:relative;overflow:hidden;border-radius:18px}
 #fx-immersion-canvas{position:absolute;z-index:3;touch-action:none}
-.fx-mapwrap.fx-cam-aerea #fx-map-canvas,.fx-mapwrap.fx-cam-aerea #fx-immersion-canvas{transform:perspective(900px) rotateX(18deg) scale(1.04);transform-origin:50% 65%}
-.fx-mapwrap.fx-cam-iso #fx-map-canvas,.fx-mapwrap.fx-cam-iso #fx-immersion-canvas{transform:perspective(1000px) rotateX(34deg) rotateZ(-18deg) scale(1.08);transform-origin:50% 60%}
+/* Frente 13: só 2D — sem câmera aérea/isométrica inclinando o mapa */
 .fx-imm-hero{background:linear-gradient(145deg,rgba(18,60,42,.92),rgba(48,31,18,.92));border:1px solid rgba(224,154,84,.45)}
 .fx-doc-item{align-items:stretch}
 .fx-doc-cover{min-height:74px;border-radius:12px;display:flex;align-items:flex-end;padding:12px;margin-bottom:10px;color:#f7ead0;font-family:Cinzel,Georgia,serif;font-weight:800;box-shadow:inset 0 0 0 1px rgba(255,220,170,.25),0 10px 24px rgba(0,0,0,.28)}

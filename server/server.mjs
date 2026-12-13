@@ -527,6 +527,55 @@ function stateFor(room, session, state) {
     if (Array.isArray(shared)) {
       plus.sharedNotebook = shared.filter((x) => x && (x.audience === 'todos' || x.audience === session.playerId));
     }
+    // Frente 13 (ferramentas+magias): a biblioteca de magias é por
+    // personagem/pessoa. Privada não viaja; "mestre" só dono+mestre;
+    // "grupo" a mesa lê (usar continua sendo do dono, ou do mestre).
+    if (Array.isArray(plus.spells)) {
+      plus.spells = plus.spells.filter((sp) => sp && (
+        sp.ownerId === session.playerId ||
+        (sp.visibility === 'grupo' && session.role !== 'espectador') ||
+        (sp.visibility === 'grupo' && session.role === 'espectador')));
+    }
+    // Trackers: privado alheio não viaja; "mestre" só dono+mestre;
+    // grupo-resumo viaja sem o número (só o estado resumido, como
+    // sharedFor faz no aparelho do mestre); grupo-numero viaja
+    // inteiro. plus.shared é recalculado por destinatário a partir
+    // dos trackers salvos — é o que a ficha do jogador lê.
+    if (Array.isArray(plus.trackers)) {
+      const summaryOf = (t) => {
+        const ratio = t.max > t.min ? (t.value - t.min) / (t.max - t.min) : 0;
+        if (t.value <= t.min) return 'Caído';
+        if (ratio <= 0.25) return 'Grave';
+        if (ratio <= 0.5) return 'Ferido';
+        if (ratio < 1) return 'Arranhado';
+        return 'Íntegro';
+      };
+      const sharedOut = {};
+      plus.trackers = plus.trackers.filter((t) => {
+        if (!t || !t.id) return false;
+        if (t.ownerId === session.playerId) return true;
+        if (!t.visibility || t.visibility === 'privado' || t.visibility === 'mestre') return false;
+        if (t.visibility === 'grupo-resumo') {
+          sharedOut[t.id] = { tracker: { id: t.id, title: t.title, icon: t.icon, color: t.color,
+            format: t.format, summary: summaryOf(t), ownerId: t.ownerId, ownerName: t.ownerName,
+            visibility: t.visibility }, summaryOnly: true };
+          return false;
+        }
+        sharedOut[t.id] = { tracker: t, summaryOnly: false };
+        return true;
+      });
+      plus.shared = sharedOut;
+    }
+    // Painéis, layouts, plugins, PDFs pessoais e ajustes são de cada
+    // aparelho: o cliente preserva os dele ao receber o estado; aqui
+    // eles nem viajam, p/ não vazar a tela do mestre p/ a mesa.
+    delete plus.panels;
+    delete plus.layouts;
+    delete plus.plugins;
+    delete plus.settings;
+    if (Array.isArray(plus.pdfs)) {
+      plus.pdfs = plus.pdfs.filter((pdf) => pdf && (pdf.shared === true || pdf.audience === 'todos' || pdf.audience === session.playerId));
+    }
   }
   return clone;
 }
@@ -1404,15 +1453,18 @@ async function api(req, res, url) {
   // (mover/reivindicar a própria peça, PV, ficha, chat, ping).
   if (req.method === 'POST' && action === 'core-action') {
     if (session.role === 'espectador') return send(req, res, 403, { error: 'Espectador assiste, mas não mexe na mesa.' });
-    if (room.curtain.hidden && session.role !== 'mestre') return send(req, res, 403, { error: 'O tabuleiro está oculto.' });
     const body = await readBody(req);
     const act = body.action || {};
+    // reação e desconforto não mostram a cena: funcionam até com a
+    // cortina fechada, enquanto o mestre prepara a próxima sala.
+    const curtainOk = act.type === 'relay' && (act.kind === 'emote' || act.kind === 'discomfort');
+    if (room.curtain.hidden && session.role !== 'mestre' && !curtainOk) return send(req, res, 403, { error: 'O tabuleiro está oculto.' });
     const core = room.state && room.state.core;
-    if (!core) return send(req, res, 409, { error: 'A mesa ainda não foi salva pelo mestre.' });
-    const fr = core.frontiers || {};
-    const sc = (core.scenes || []).find((x) => x && x.id === fr.liveSceneId) || (core.scenes || [])[0];
-    if (!sc) return send(req, res, 409, { error: 'Sem cena ao vivo.' });
-    const t = act.tokenId ? (sc.tokens || []).find((x) => x && x.id === act.tokenId) : null;
+    if (!core && act.type !== 'relay') return send(req, res, 409, { error: 'A mesa ainda não foi salva pelo mestre.' });
+    const fr = (core && core.frontiers) || {};
+    const sc = core ? ((core.scenes || []).find((x) => x && x.id === fr.liveSceneId) || (core.scenes || [])[0]) : null;
+    if (!sc && act.type !== 'relay') return send(req, res, 409, { error: 'Sem cena ao vivo.' });
+    const t = (sc && act.tokenId) ? (sc.tokens || []).find((x) => x && x.id === act.tokenId) : null;
     let ok = false;
     if (act.type === 'ping') ok = true;
     else if (act.type === 'chat' && act.message) {
@@ -1476,6 +1528,78 @@ async function api(req, res, url) {
         if (existing) Object.assign(existing, piece); else sc.tokens.push(piece);
         ok = true;
       }
+    }
+    else if (act.type === 'tracker' && act.tracker && act.tracker.id) {
+      // Frente 13: contador/recurso compartilhado na nuvem. Só o
+      // dono ou quem pode editar pelo grupo mexe; valor preso entre
+      // min/max (salvo allowOverflow) e registro de quem alterou.
+      const plus = room.state.plus || (room.state.plus = {});
+      plus.trackers = Array.isArray(plus.trackers) ? plus.trackers : [];
+      const incoming = act.tracker;
+      const existing = plus.trackers.find((x) => x && x.id === incoming.id);
+      if (existing) {
+        if (existing.ownerId === session.playerId || existing.editableBy === 'grupo' || session.role === 'mestre') {
+          const from = existing.value;
+          const keepOwner = { ownerId: existing.ownerId, ownerName: existing.ownerName };
+          Object.assign(existing, incoming, keepOwner);
+          let v = Number(existing.value);
+          if (!Number.isFinite(v)) v = from;
+          const min = Number(existing.min) || 0;
+          const max = Number(existing.max);
+          if (!existing.allowOverflow && Number.isFinite(max)) v = Math.min(max, v);
+          existing.value = Math.max(min, v);
+          existing.log = (Array.isArray(existing.log) ? existing.log : [])
+            .concat([{ who: session.name, from, to: existing.value, at: Date.now() }]).slice(-30);
+          ok = true;
+        }
+      } else if (incoming.visibility && incoming.visibility !== 'privado') {
+        // primeira publicação de um tracker compartilhado do jogador
+        const t2 = { ...incoming, ownerId: session.playerId, ownerName: session.name };
+        plus.trackers.push(t2);
+        ok = true;
+      }
+    }
+    else if (act.type === 'relay' && act.kind) {
+      // Frente 13: ferramentas sociais que só andavam no aparelho do
+      // mestre (PeerJS) ganham caminho na nuvem, com destinatário
+      // validado aqui: reação p/ a mesa, sussurro p/ a pessoa (o
+      // mestre lê, declarado na tela), desconforto/reroll só p/ o
+      // mestre, sugestão só do mestre p/ a mesa, trecho de nota p/
+      // quem foi indicado (ou grupo).
+      const kind = String(act.kind);
+      const payload = (act.payload && typeof act.payload === 'object') ? act.payload : {};
+      const EMOTES_OK = ['✦', '♥', '⚔', '☠', '?', '!', '♪', '☾'];
+      let deliver = null; // (sessão) => bool
+      let clean = {};
+      if (kind === 'emote' && EMOTES_OK.includes(String(payload.symbol || ''))) {
+        clean = { symbol: String(payload.symbol), label: String(payload.label || '').slice(0, 40) };
+        deliver = (s2) => s2.playerId !== session.playerId;
+      } else if (kind === 'whisper' && payload.toId && String(payload.text || '').trim()) {
+        clean = { id: String(payload.id || '').slice(0, 80) || ('sussurro-' + randomBytes(6).toString('hex')),
+          toId: String(payload.toId).slice(0, 80), text: String(payload.text).slice(0, 500) };
+        deliver = (s2) => s2.playerId === clean.toId || s2.role === 'mestre';
+      } else if (kind === 'discomfort' && session.role !== 'mestre') {
+        deliver = (s2) => s2.role === 'mestre';
+      } else if (kind === 'reroll-ask' && session.role !== 'mestre') {
+        clean = { recordId: String(payload.recordId || '').slice(0, 20), reason: String(payload.reason || '').slice(0, 200) };
+        deliver = (s2) => s2.role === 'mestre';
+      } else if (kind === 'suggest' && session.role === 'mestre' && payload.type) {
+        clean = { type: String(payload.type).slice(0, 40), title: String(payload.title || 'Painel sugerido').slice(0, 80) };
+        deliver = (s2) => s2.playerId !== session.playerId && s2.role !== 'espectador';
+      } else if (kind === 'note-share' && payload.share && typeof payload.share === 'object') {
+        const sh = payload.share;
+        clean = { share: { id: String(sh.id || '').slice(0, 80) || ('nota-' + randomBytes(6).toString('hex')),
+          title: String(sh.title || 'Nota compartilhada').slice(0, 120),
+          text: String(sh.text || '').slice(0, 8000),
+          toName: String(sh.toName || '').slice(0, 60), fromName: session.name } };
+        deliver = (s2) => !clean.share.toName ||
+          s2.name.toLowerCase() === clean.share.toName.toLowerCase() || s2.role === 'mestre';
+      }
+      if (!deliver) return send(req, res, 403, { error: 'Ferramenta não permitida para o seu papel.' });
+      emit(room, (s2) => deliver(s2)
+        ? { type: 'relay', data: { kind, fromId: session.playerId, fromName: session.name, payload: clean } }
+        : null);
+      return send(req, res, 200, { ok: true });
     }
     if (!ok) return send(req, res, 403, { error: 'Ação não permitida para a sua peça.' });
     room.stateRevision += 1;

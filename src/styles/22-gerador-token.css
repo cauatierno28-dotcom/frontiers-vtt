@@ -1,0 +1,66 @@
+/* Frente 13 — gerador de token de corpo inteiro.
+   Paleta Frontiers: floresta, cobre e roxo do Ryn. */
+.fx13-entry{border-color:rgba(184,115,51,.45)}
+.fx13-overlay{position:fixed;inset:0;z-index:1200;background:rgba(4,12,8,.78);
+  display:flex;align-items:center;justify-content:center;padding:14px}
+.fx13-card{background:linear-gradient(180deg,#10231b,#0b1a13);color:#f2ead8;
+  border:1px solid #2c4a3a;border-radius:20px;max-width:980px;width:100%;
+  max-height:94vh;display:flex;flex-direction:column;
+  box-shadow:0 24px 60px rgba(0,0,0,.55)}
+.fx13-head{display:flex;justify-content:space-between;gap:14px;align-items:flex-start;
+  padding:16px 20px 10px}
+.fx13-head h2{margin:0;font-family:Cinzel,Georgia,serif;font-size:22px}
+.fx13-head p{margin:4px 0 0;color:#a9bfae;font-size:14px;max-width:560px}
+.fx13-x{background:none;border:1px solid #2c4a3a;color:#f2ead8;border-radius:10px;
+  width:38px;height:38px;font-size:20px;cursor:pointer;flex:none}
+.fx13-body{display:grid;grid-template-columns:300px 1fr;gap:18px;
+  padding:6px 20px 14px;overflow:auto}
+.fx13-stage{display:flex;flex-direction:column;gap:12px;align-items:stretch}
+.fx13-preview{background:radial-gradient(circle at 50% 38%,#1d3a2a,#0a1712 72%);
+  border:1px solid #2c4a3a;border-radius:16px;padding:10px}
+.fx13-preview svg{display:block;width:100%;height:auto;max-height:380px}
+.fx13-smallrow{display:flex;gap:12px;align-items:center;color:#a9bfae;font-size:13px}
+.fx13-small{width:52px;height:52px;flex:none;border-radius:50%;overflow:hidden;
+  background:#163025;border:3px solid #b87333;display:block}
+.fx13-small svg{width:100%;height:100%;display:block}
+.fx13-name{display:flex;flex-direction:column;gap:6px;font-weight:700;font-size:14px}
+.fx13-name input{background:#0a1712;border:1px solid #2c4a3a;border-radius:10px;
+  color:#f2ead8;padding:10px 12px;font-size:16px}
+.fx13-presets{display:flex;flex-wrap:wrap;gap:7px}
+.fx13-controls{display:flex;flex-direction:column;gap:12px;min-width:0}
+.fx13-sec{border:1px solid #22392c;border-radius:14px;padding:10px 12px;margin:0}
+.fx13-sec legend{padding:0 6px;font-weight:700;font-size:13px;color:#e8c9a0}
+.fx13-opts{display:flex;flex-wrap:wrap;gap:7px;align-items:center}
+.fx13-chip{background:#10231b;color:#f2ead8;border:1px solid #2c4a3a;
+  border-radius:999px;padding:7px 12px;cursor:pointer;font-weight:600;font-size:13px;
+  min-height:36px}
+.fx13-chip:hover{border-color:#b87333}
+.fx13-chip.on{background:linear-gradient(180deg,#f4b26e,#c47b3a);color:#1d1005;
+  border-color:rgba(255,214,150,.6)}
+.fx13-random{border-color:#7d3ff2}
+.fx13-swatch{width:34px;height:34px;border-radius:50%;cursor:pointer;padding:0;
+  border:2px solid rgba(242,234,216,.35)}
+.fx13-swatch.on{border-color:#e8b64c;box-shadow:0 0 0 3px rgba(232,182,76,.45)}
+.fx13-custom{width:34px;height:34px;border-radius:50%;overflow:hidden;cursor:pointer;
+  border:2px dashed rgba(242,234,216,.5);display:block}
+.fx13-custom input{width:200%;height:200%;border:0;padding:0;cursor:pointer;
+  transform:translate(-25%,-25%)}
+.fx13-actions{display:flex;flex-wrap:wrap;gap:9px;justify-content:flex-end;
+  padding:12px 20px 18px;border-top:1px solid #22392c}
+.fx13-btn{background:#10231b;color:#f2ead8;border:1px solid #2c4a3a;
+  border-radius:12px;padding:11px 16px;cursor:pointer;font-weight:700;min-height:44px}
+.fx13-btn:hover{border-color:#b87333}
+.fx13-btn.primary{background:linear-gradient(180deg,#f4b26e,#c47b3a);color:#1d1005;
+  border-color:rgba(255,214,150,.6)}
+.fx13-btn:disabled{opacity:.45;cursor:not-allowed}
+.fx13-card :focus-visible,.fx13-entry :focus-visible{
+  outline:2px solid #e8b64c;outline-offset:2px}
+@media (max-width:760px){
+  .fx13-body{grid-template-columns:1fr}
+  .fx13-preview svg{max-height:300px}
+  .fx13-actions{justify-content:stretch}
+  .fx13-actions .fx13-btn{flex:1 1 44%}
+}
+@media (prefers-reduced-motion:reduce){
+  .fx13-card *{transition:none!important;animation:none!important}
+}

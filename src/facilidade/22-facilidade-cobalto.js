@@ -50,7 +50,7 @@ function fx5Reorder(list,from,to){
   return out;
 }
 var FX5_HELP={
-  'minha-mesa':{title:'Minha mesa',body:'Sua ficha, só na sua tela, sem sistema imposto. Toque no + para adicionar barra, símbolos, contador ou atributo com dado. Sem ideia? Use “Personagem simples”. Para mudar a ordem, arraste pela alça ⠿ ou use ↑ ↓.'},
+  'minha-mesa':{title:'Ficha',body:'Sua ficha, só na sua tela, sem sistema imposto. Toque no + para adicionar barra, símbolos, contador ou atributo com dado. Sem ideia? Use “Personagem simples”. Para mudar a ordem, arraste pela alça ⠿ ou use ↑ ↓.'},
   'tokens':{title:'Tokens',body:'Importe uma foto e ela vira token na hora, com moldura e anel. Escolha a cor do anel nos botões prontos, ajuste zoom e recorte se quiser, e toque em "Colocar no mapa". Exemplo: foto do personagem, anel roxo, pronto em um clique.'},
   'mapa':{title:'Mapa e grids',body:'O mestre importa a foto do mapa e guarda grids customizáveis. O botão de ocultar some com o tabuleiro inteiro para os jogadores não tomarem spoiler da próxima sala.'},
   'imersao':{title:'Imersão',body:'Paredes, portas e janelas desenhadas sobre o mapa, visão dinâmica, hora do dia, clima e documentos que folheiam. Porta fechada bloqueia a visão; janela deixa ver.'},

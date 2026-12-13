@@ -26,6 +26,7 @@ var PLUGINS=[
   ['pdf','PDFs na mesa','Fichas em PDF editáveis, várias abertas ao mesmo tempo.','acao'],
   ['outliner','Outliner','Ache qualquer coisa da cena por categoria, sem caçar no mapa.','panel'],
   ['ataque','Ataque e dano num clique','Arma ou magia na ficha: rola ataque e dano direto.','panel'],
+  ['magias','Magias e habilidades','Biblioteca por personagem: usar posta o cartão no chat, gasta o recurso da ficha e rola pelo registro oficial.','acao'],
   ['iluminacao','Iluminação dinâmica','Escuridão com luz ao redor de cada token.','mapa'],
   ['som-critico','Som de crítico','Fanfarra quando alguém tira o máximo no dado.','mesa'],
   ['musica','Música em loop infinito','A música de vocês repetindo, sincronizada para o grupo.','mesa'],
@@ -34,7 +35,7 @@ var PLUGINS=[
 function pluginOn(id){
   if(!S.plugins)S.plugins={};
   if(id in S.plugins)return !!S.plugins[id];
-  return ['barras-vida','reacoes','diario'].indexOf(id)>=0;
+  return ['barras-vida','reacoes','diario','magias'].indexOf(id)>=0;
 }
 function autoLog(text){
   if(!pluginOn('diario'))return;
@@ -57,15 +58,65 @@ function setPlugin(id,on){
     }
   }
   if(id==='tv'){
+    /* Frente 13: TV de verdade — tela limpa só com o mapa e um
+       botão flutuante p/ sair (antes, fechar a gaveta prendia a
+       pessoa sem dock e sem caminho de volta). */
     document.body.classList.toggle('fx-tv',!!on);
-    if(on){openSheet('mapa');toast('Modo TV: só o mapa. Desligue em Plugins para voltar.')}
+    var exitBtn=document.getElementById('fx-tv-exit');
+    if(on){
+      openSheet('mapa');
+      if(!exitBtn){
+        exitBtn=document.createElement('button');
+        exitBtn.id='fx-tv-exit';exitBtn.type='button';exitBtn.className='fx-tv-exit';
+        exitBtn.textContent='Sair da TV';
+        exitBtn.setAttribute('aria-label','Sair do modo TV e voltar à mesa');
+        exitBtn.addEventListener('click',function(){setPlugin('tv',false)});
+        document.body.appendChild(exitBtn);
+      }
+      exitBtn.hidden=false;
+      toast('Modo TV: só o mapa. Toque em “Sair da TV” para voltar.');
+    }else if(exitBtn){
+      exitBtn.hidden=true;
+      toast('Modo TV desligado.');
+    }
   }
-  if(id==='contadores'&&on){
-    var panel=addPanel('contador',{title:'Contador do grupo'});
-    var t=trackerById(panel.trackerId);
-    if(t){t.title='Contador do grupo';t.icon='◆';t.color='#2b5fc7';t.value=0;t.labelTop='';t.labelBottom='';
-      t.visibility='grupo-numero';t.editableBy='grupo';syncTracker(t)}
-    toast('Contador compartilhado criado na sua ficha — o grupo vê e pode mexer.');
+  if(id==='contadores'){
+    /* Frente 13: reusar o contador do grupo que já existe — ligar
+       de novo não cria outro nem zera o valor; desligar só esconde. */
+    var existingPanel=S.panels.filter(function(p){
+      var tt=p.trackerId?trackerById(p.trackerId):null;
+      return p.type==='contador'&&tt&&tt.title==='Contador do grupo';
+    })[0];
+    if(on&&!existingPanel){
+      var panel=addPanel('contador',{title:'Contador do grupo'});
+      var t=trackerById(panel.trackerId);
+      if(t){t.title='Contador do grupo';t.icon='◆';t.color='#2b5fc7';t.value=0;t.labelTop='';t.labelBottom='';
+        t.visibility='grupo-numero';t.editableBy='grupo';syncTracker(t)}
+      toast('Contador compartilhado criado na sua ficha — o grupo vê e pode mexer.');
+    }else if(existingPanel){
+      var l2=S.layouts[S.profile][existingPanel.id]||(S.layouts[S.profile][existingPanel.id]={x:16,y:80,w:260});
+      l2.hidden=!on;
+      if(on)toast('Contador do grupo de volta à tela, com o valor que estava.');
+    }
+  }
+  if(id==='magias'){
+    if(on){openSheet('magias')}
+    else{
+      S.panels.filter(function(p){return p.type==='magias'}).forEach(function(p){
+        var l3=S.layouts[S.profile][p.id]||(S.layouts[S.profile][p.id]={x:16,y:80,w:260});
+        l3.hidden=true;
+      });
+      toast('Magias escondidas da tela. A biblioteca continua guardada.');
+    }
+  }
+  if(id==='soundpad'&&!on&&typeof stopAllSounds==='function')stopAllSounds();
+  if(id==='clima-luz'&&!on&&typeof applyAmbience==='function'){
+    /* desligar o plugin limpa o clima/luz da minha tela */
+    S.ambience={weather:'nenhum',light:'dia'};applyAmbience(false);
+  }
+  if(id==='musica'&&!on&&typeof applyMusic==='function'){
+    if(S.music)S.music.playing=false;
+    applyMusic(false);
   }
   if(id==='pdf'&&on){openSheet('pdf')}
   if(id==='resumo'&&on){
@@ -257,9 +308,13 @@ function outlinerHtml(panel){
       return{label:t.name,act:'out-open-tokens'}})],
     ['Objetos',S.board.placed.filter(function(pl){return (pl.snapshot||{}).kind==='objeto'}).map(function(pl){
       return{label:(pl.snapshot||{}).name||'Objeto',act:'out-open-mapa'}})],
-    ['Desenhos',[]],
+    /* Frente 13: "Desenhos" era categoria sempre vazia (botão morto)
+       e grid clicável p/ jogador não fazia nada. Sai a morta, grid
+       só p/ quem pode trocar, e entram as magias da biblioteca. */
+    ['Magias e habilidades',(S.spells||[]).map(function(sp){
+      return{label:(sp.characterName?sp.characterName+' · ':'')+sp.name,act:'out-open-magias',id:sp.id}})],
     ['Mapas',[{label:m.name||'Mapa do mestre',act:'out-open-mapa'}].concat(
-      m.grids.map(function(g){return{label:'Grid: '+g.name,act:'grid-apply-preset',id:g.id}}))]
+      isHost()?m.grids.map(function(g){return{label:'Grid: '+g.name,act:'grid-apply-preset',id:g.id}}):[])]
   ];
   return '<input class="fx-input" placeholder="Buscar na cena…" value="'+esc(panel.data.q||'')+'" data-outliner-search="'+panel.id+'" aria-label="Buscar no Outliner">'+
     '<div class="fx-outliner">'+cats.map(function(cat){
@@ -289,9 +344,11 @@ function applyMusic(fromHost){
   el.volume=mus.volume==null?0.7:mus.volume;
   if(mus.src&&el.src!==mus.src)el.src=mus.src;
   if(mus.playing&&mus.src){
-    var p=el.play();
-    if(p&&p.catch)p.catch(function(){toast('Toque em qualquer botão para liberar o som neste aparelho.')});
-  }else el.pause();
+    try{
+      var p=el.play();
+      if(p&&p.catch)p.catch(function(){toast('Toque em qualquer botão para liberar o som neste aparelho.')});
+    }catch(e){}
+  }else{try{el.pause()}catch(e){}}
   if(SHEET.open&&SHEET.tab==='plugins')renderSheetBody();
 }
 function broadcastMusic(){

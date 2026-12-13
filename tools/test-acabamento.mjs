@@ -47,9 +47,14 @@ const css02 = await readFile(path.join(root,'dist/css/02-premium.css'),'utf8');
 const cssBundle = await readFile(path.join(root,'dist/css/frontiers.css'),'utf8');
 const elevacao = existsSync(path.join(root,'dist/css/19-elevacao.css'))
   ? await readFile(path.join(root,'dist/css/19-elevacao.css'),'utf8') : null;
-check('css de acabamento no pacote único, só elevação depois dele',
+const organizacao = existsSync(path.join(root,'dist/css/20-organizacao.css'))
+  ? await readFile(path.join(root,'dist/css/20-organizacao.css'),'utf8') : null;
+// Frente 13: camadas novas (21+) podem vir depois da organização;
+// o que importa é acabamento < elevação < organização, nessa ordem.
+check('css de acabamento no pacote único, elevação e organização depois dele',
   index.includes('css/frontiers.css') &&
-  (elevacao ? cssBundle.endsWith(css18 + '\n' + elevacao) : cssBundle.endsWith(css18)));
+  cssBundle.includes(css18 + (elevacao ? '\n' + elevacao : '') +
+    (organizacao ? '\n' + organizacao : '')));
 check('direção de arte presente (vidro, cobre, roxo do Ryn, movimento reduzido)',
   css18.includes('--f10-ryn') && css18.includes('backdrop-filter') &&
   css18.includes('prefers-reduced-motion') && css18.includes('.home-hero') &&
@@ -57,8 +62,8 @@ check('direção de arte presente (vidro, cobre, roxo do Ryn, movimento reduzido
 check('URLs de arte do CSS apontam para ../assets', css02.includes('url(../assets/art/') && !css02.includes('url(assets/'));
 const bundle = await readFile(path.join(root,'dist/js/frontiers-plus.js'),'utf8');
 check('vitrine com selos e novidade da Frente 10', bundle.includes('home-badges') && bundle.includes('Frente 10'));
-check('service worker v12 com o pacote de css na casca',
-  (await readFile(path.join(root,'dist/sw.js'),'utf8')).includes('frontiers-v12') &&
+check('service worker v13 com o pacote de css na casca',
+  (await readFile(path.join(root,'dist/sw.js'),'utf8')).includes('frontiers-v13') &&
   (await readFile(path.join(root,'dist/sw.js'),'utf8')).includes('css/frontiers.css'));
 
 // 3) servidor servindo página, css e arte

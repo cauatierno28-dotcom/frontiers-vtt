@@ -25,5 +25,5 @@
     "test:performance": "node tools/build.mjs && node tools/test-performance.mjs"
   },
   "type": "module",
-  "version": "12.0.0"
+  "version": "13.0.0"
 }

@@ -60,19 +60,50 @@ function annulRoll(recId,reason){
    A animação representa o registro já confirmado; o gesto muda
    só a trajetória visual, nunca a probabilidade.
    ============================================================ */
-var TRAY={open:false,counts:{20:1},modifier:0,explode:false,audience:'publica',character:'',reason:'',origin:'bandeja',showSettings:false,showHistory:false,
-  opportunityId:null,queue:[],animating:false,skip:false,status:'',statusKind:'',sim:false,three:null};
+var TRAY={open:false,counts:{20:1},modifier:0,explode:false,mode:null,audience:'publica',character:'',reason:'',origin:'bandeja',showSettings:false,showHistory:false,
+  opportunityId:null,queue:[],animating:false,skip:false,status:'',statusKind:'',sim:false,three:null,
+  lastRequest:null,overlayFormula:null,throwVec:null,currentRec:null};
+/* Vantagem/desvantagem (Frente 13): vale para a seleção 1d20 e vira a
+   fórmula oficial 2d20kh1 / 2d20kl1 — o servidor sorteia os dois dados,
+   descarta um e registra os dois; nada é decidido no aparelho. Se a
+   seleção deixar de ser 1d20, o modo simplesmente não se aplica. */
+function trayModeActive(){
+  if(!TRAY.mode)return null;
+  var keys=Object.keys(TRAY.counts).filter(function(s){return TRAY.counts[s]>0});
+  return (keys.length===1&&keys[0]==='20'&&TRAY.counts[20]===1)?TRAY.mode:null;
+}
 function trayFormula(){
+  var mod=TRAY.modifier?(TRAY.modifier>0?'+'+TRAY.modifier:String(TRAY.modifier)):'';
+  var mode=trayModeActive();
+  if(mode)return '2d20'+(mode==='vantagem'?'kh1':'kl1')+mod;
   var parts=Object.keys(TRAY.counts).filter(function(s){return TRAY.counts[s]>0}).map(function(s){
     return TRAY.counts[s]+'d'+s+(TRAY.explode?'!':'')});
   if(!parts.length)parts=['1d20'];
-  return parts.join('+')+(TRAY.modifier?(TRAY.modifier>0?'+'+TRAY.modifier:String(TRAY.modifier)):'');
+  return parts.join('+')+mod;
+}
+var AUDIENCE_META={
+  publica:{label:'Todos veem',short:'Pública',next:'reservada',
+    title:'Olho aberto: todo mundo vê o resultado. Toque para reservar.'},
+  reservada:{label:'Eu + mestre',short:'Reservada',next:'cega',
+    title:'Reservada: só você e o mestre veem. Toque para cega.'},
+  cega:{label:'Só o mestre',short:'Cega',next:'publica',
+    title:'Cega: só o mestre vê; você recebe o comprovante. Toque para pública.'}};
+function eyeSvg(audience){
+  var slash=audience==='cega'?'<line x1="4" y1="20" x2="20" y2="4"/>':'';
+  var pupil=audience==='publica'?'<circle cx="12" cy="12" r="3.2" fill="currentColor" stroke="none"/>'
+    :'<circle cx="12" cy="12" r="3.2"/>';
+  return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/>'+pupil+slash+'</svg>';
 }
 function setTrayStatus(msg,kind){TRAY.status=msg;TRAY.statusKind=kind||'';var el=$('#fx-tray-status');if(el){el.textContent=msg;el.className='fx-pill '+(kind||'');el.style.display=msg?'':'none'}}
 function openTray(prefill){
   refreshCamp();
   if(prefill){
-    if(prefill.formula){try{var p=parseFormula(prefill.formula);TRAY.counts={};p.terms.forEach(function(t){TRAY.counts[t.sides]=(TRAY.counts[t.sides]||0)+t.count;if(t.explode)TRAY.explode=true});TRAY.modifier=p.modifier}catch(e){}}
+    if(prefill.formula){try{var p=parseFormula(prefill.formula);TRAY.counts={};TRAY.mode=null;
+      var only=p.terms.length===1?p.terms[0]:null;
+      if(only&&only.sides===20&&only.count===2&&only.keepN===1&&(only.keep==='kh'||only.keep==='kl')){
+        TRAY.counts={20:1};TRAY.mode=only.keep==='kh'?'vantagem':'desvantagem';TRAY.explode=false;
+      }else p.terms.forEach(function(t){TRAY.counts[t.sides]=(TRAY.counts[t.sides]||0)+t.count;if(t.explode)TRAY.explode=true});
+      TRAY.modifier=p.modifier}catch(e){}}
     if(prefill.character!=null)TRAY.character=prefill.character;
     if(prefill.reason!=null)TRAY.reason=prefill.reason;
     if(prefill.origin)TRAY.origin=prefill.origin;
@@ -86,7 +117,12 @@ function openTray(prefill){
   TRAY.open=true;closeSheet();renderTray();
   var el=$('#fx-tray');if(el)el.hidden=false;
 }
-function closeTray(){TRAY.open=false;var el=$('#fx-tray');if(el)el.hidden=true;renderDock()}
+function closeTray(){TRAY.open=false;var el=$('#fx-tray');if(el)el.hidden=true;
+  /* fecha = solta a GPU: contexto WebGL não fica vivo atrás da mesa */
+  var stage=$('#fx-stage');
+  if(stage&&stage._fxRenderer){try{stage._fxRenderer.dispose()}catch(e){}
+    if(stage._fxRenderer.domElement)stage._fxRenderer.domElement.remove();stage._fxRenderer=null}
+  renderDock()}
 function myOpportunities(){return S.opportunities.filter(function(o){return o.toId===ME.playerId&&!o.usedAt})}
 function dieShapeSvg(sides){
   var pts={4:'12,3 21,20 3,20',6:'4,4 20,4 20,20 4,20',8:'12,2 21,12 12,22 3,12',
@@ -107,48 +143,60 @@ function restingDiceHtml(){
 }
 function renderTray(){
   var el=$('#fx-tray');if(!el)return;
-  el.className='dock-'+S.tray.dock;
-  if(S.tray.dock!=='bottom')el.style.width='min('+S.tray.size+'px,100vw)';else el.style.width='';
+  /* Frente 13: o palco (canvas 3D + dados parados + total grande) é
+     PRESERVADO entre renders — tocar num dado da coluna não apaga a
+     rolagem anterior nem recria o contexto WebGL. */
+  var oldStage=el.querySelector('#fx-stage');
+  el.className='dock-'+S.tray.dock+' fx13';
+  if(S.tray.dock!=='bottom')el.style.width='min('+Math.max(S.tray.size,520)+'px,100vw)';else el.style.width='';
   var formula=trayFormula();
+  var mode=trayModeActive();
   var opps=myOpportunities();
   var opp=TRAY.opportunityId?S.opportunities.filter(function(o){return o.id===TRAY.opportunityId})[0]:null;
   var offline=!isHost()&&NET.status!=='conectado';
-  var diceColors=['#9a5a28','#c0392b','#2f7d5b','#2b5fc7','#7d3ff2','#e8b64c','#20262e','#f2ead8'];
+  var diceColors=['#20262e','#9a5a28','#c0392b','#2f7d5b','#2b5fc7','#7d3ff2','#e8b64c','#f2ead8'];
+  var aud=AUDIENCE_META[TRAY.audience]||AUDIENCE_META.publica;
   el.innerHTML=
-  '<div class="fx-tray-top"><div class="fx-row" style="justify-content:space-between;align-items:center">'+
+  '<div class="fx-tray-top"><div class="fx-row" style="justify-content:space-between;align-items:center;gap:8px">'+
     '<div class="fx-formula">'+esc(opp?opp.formula:formula)+
       (opp?'<span class="fx-tray-reason">Teste do mestre: '+esc(opp.label)+(opp.cost?' · custo '+esc(opp.cost):'')+'</span>'
         :(TRAY.reason?'<span class="fx-tray-reason">'+esc(TRAY.reason)+(TRAY.character?' · '+esc(TRAY.character):'')+'</span>':''))+
     '</div>'+
-    '<button class="fx-x" data-act="tray-close" aria-label="Fechar dados">×</button></div>'+
+    '<span class="fx13-topbtns">'+
+      '<button type="button" class="fx13-eye aud-'+esc(TRAY.audience)+'" data-act="fx13-eye" aria-label="'+esc(aud.title)+'" title="'+esc(aud.title)+'">'+eyeSvg(TRAY.audience)+'<span>'+esc(aud.short)+'</span></button>'+
+      '<button type="button" class="fx-icon-btn" data-act="tray-history" aria-pressed="'+(!!TRAY.showHistory)+'" aria-label="Histórico de rolagens" title="Histórico oficial">↺</button>'+
+      '<button type="button" class="fx-icon-btn" data-act="tray-settings" aria-pressed="'+(!!TRAY.showSettings)+'" aria-label="Cor e ajustes dos dados" title="Ajustes">⚙</button>'+
+      '<button class="fx-x" data-act="tray-close" aria-label="Fechar dados">×</button>'+
+    '</span></div>'+
     (offline?'<div class="fx-pill warn" style="margin-top:4px">Sem conexão com o mestre — rolagem oficial indisponível</div>':'')+
     '<span id="fx-tray-status" class="fx-pill '+esc(TRAY.statusKind)+'" style="'+(TRAY.status?'':'display:none')+'">'+esc(TRAY.status)+'</span>'+
   '</div>'+
-  '<div class="fx-stage" id="fx-stage" aria-label="Mesa dos dados">'+
-    '<div class="fx-total-overlay" id="fx-total-overlay" aria-hidden="true"></div>'+
-    restingDiceHtml()+
-    '<div class="fx-stage-hint" id="fx-stage-hint">O dado já vem pronto ('+esc(opp?opp.formula:formula)+') — toque em Rolar</div></div>'+
-  '<div class="fx-receipt" id="fx-receipt" aria-live="polite">'+receiptHtml(S.lastReceipt)+'</div>'+
-  '<div class="fx-dicebar" role="group" aria-label="Escolher dados">'+
-    DICE_SIDES.map(function(s){
-      var n=TRAY.counts[s]||0;
-      return '<span class="fx-die-wrap">'+
-        '<button type="button" class="fx-die-tile'+(n?' on':'')+'" data-act="die-add" data-sides="'+s+'" aria-label="Adicionar d'+s+(n?' (já tem '+n+')':'')+'">'+
-          dieShapeSvg(s)+'<span>d'+s+'</span>'+(n?'<span class="fx-die-count">×'+n+'</span>':'')+'</button>'+
-        (n?'<button type="button" class="fx-die-minus" data-act="die-remove" data-sides="'+s+'" aria-label="Tirar um d'+s+'">−</button>':'')+
-        '</span>';
-    }).join('')+
+  '<div class="fx13-main">'+
+    '<div class="fx-stage" id="fx-stage" aria-label="Mesa dos dados">'+
+      '<div class="fx-total-overlay" id="fx-total-overlay" aria-hidden="true"></div>'+
+      restingDiceHtml()+
+      '<div class="fx-stage-hint" id="fx-stage-hint">O dado já vem pronto ('+esc(opp?opp.formula:formula)+') — toque em Rolar</div></div>'+
+    '<div class="fx13-rail" role="group" aria-label="Escolher dados: toque para adicionar">'+
+      DICE_SIDES.map(function(s){
+        var n=TRAY.counts[s]||0;
+        return '<span class="fx-die-wrap">'+
+          '<button type="button" class="fx-die-tile'+(n?' on':'')+'" data-act="die-add" data-sides="'+s+'" aria-label="Adicionar d'+s+(n?' (já tem '+n+')':'')+'">'+
+            dieShapeSvg(s)+'<span>d'+s+'</span>'+(n?'<span class="fx-die-count">×'+n+'</span>':'')+'</button>'+
+          (n?'<button type="button" class="fx-die-minus" data-act="die-remove" data-sides="'+s+'" aria-label="Tirar um d'+s+'">−</button>':'')+
+          '</span>';
+      }).join('')+
+    '</div>'+
   '</div>'+
+  '<div class="fx-receipt" id="fx-receipt" aria-live="polite">'+receiptHtml(S.lastReceipt)+'</div>'+
   '<div class="fx-tray-actions">'+
     '<span class="fx-mod-stepper" role="group" aria-label="Bônus">'+
       '<button type="button" data-act="mod-dec" aria-label="Bônus menos 1">−</button>'+
       '<span>'+(TRAY.modifier>0?'+':'')+TRAY.modifier+'</span>'+
       '<button type="button" data-act="mod-inc" aria-label="Bônus mais 1">+</button></span>'+
+    '<button type="button" class="fx-chip fx13-mode'+(mode==='vantagem'?' on':'')+'" data-act="fx13-adv" aria-pressed="'+(mode==='vantagem')+'" title="Vantagem: rola 2d20 e fica o maior (os dois ficam no registro)">Vantagem</button>'+
+    '<button type="button" class="fx-chip fx13-mode'+(mode==='desvantagem'?' on':'')+'" data-act="fx13-dis" aria-pressed="'+(mode==='desvantagem')+'" title="Desvantagem: rola 2d20 e fica o menor (os dois ficam no registro)">Desvantagem</button>'+
     '<button type="button" class="fx-chip" data-act="explode" aria-pressed="'+TRAY.explode+'" title="Dado explosivo: tirou o máximo, rola de novo e soma">Explosivo !</button>'+
     '<button type="button" class="fx-chip" data-act="dice-clear">Limpar</button>'+
-    '<span style="flex:1"></span>'+
-    '<button type="button" class="fx-icon-btn" data-act="tray-history" aria-pressed="'+(!!TRAY.showHistory)+'" aria-label="Histórico de rolagens" title="Histórico">↺</button>'+
-    '<button type="button" class="fx-icon-btn" data-act="tray-settings" aria-pressed="'+(!!TRAY.showSettings)+'" aria-label="Cor e ajustes dos dados" title="Ajustes">⚙</button>'+
   '</div>'+
   (opps.length&&!opp?'<div class="fx-row" style="padding:0 14px 10px;flex-wrap:wrap">'+opps.map(function(o){
       return '<button class="fx-btn small primary" data-act="opp-use" data-id="'+o.id+'">Teste do mestre: '+esc(o.label)+' · '+esc(o.formula)+'</button>'}).join('')+'</div>':'')+
@@ -181,12 +229,70 @@ function renderTray(){
       '<label class="fx-field">Buscar no histórico<input id="fx-roll-search" placeholder="nome, motivo, fórmula…"></label>'+
       '<div id="fx-roll-history" style="margin-top:8px">'+rollHistoryHtml('')+'</div>'+
     '</div>':'')+
-  '<div class="fx-rollbar"><button class="fx-btn primary fx-roll-main" data-act="roll">Rolar '+esc(opp?opp.formula:formula)+'</button></div>';
-  bindStage();
+  '<div class="fx-rollbar">'+
+    (TRAY.lastRequest&&!opp?'<button type="button" class="fx-btn fx13-reroll" data-act="fx13-reroll" aria-label="Rerrolar '+esc(TRAY.lastRequest.formula)+' de novo" title="Rerrolar a última fórmula (nova rolagem oficial, a anterior continua no histórico)">↻</button>':'')+
+    '<button class="fx-btn primary fx-roll-main" data-act="roll">Rolar '+esc(opp?opp.formula:formula)+'</button></div>';
+  /* devolve o palco preservado no lugar do palco novo vazio */
+  if(oldStage){
+    var fresh=el.querySelector('#fx-stage');
+    if(fresh&&fresh!==oldStage)fresh.replaceWith(oldStage);
+    var hint=oldStage.querySelector('#fx-stage-hint');
+    if(hint&&!TRAY.animating)hint.textContent='O dado já vem pronto ('+(opp?opp.formula:formula)+') — toque em Rolar';
+    var rest=oldStage.querySelector('.fx-rest-dice');
+    if(rest&&!oldStage.querySelector('canvas'))rest.outerHTML=restingDiceHtml();
+    /* total grande some se a seleção mudou depois da rolagem */
+    if(!TRAY.animating&&TRAY.overlayFormula&&TRAY.overlayFormula!==formula){
+      var ov=oldStage.querySelector('#fx-total-overlay');
+      if(ov){ov.textContent='';ov.classList.remove('show')}TRAY.overlayFormula=null;
+    }
+  }
+  bindStage();bindTrayActions(el);
   var search=$('#fx-roll-search');
   if(search)search.addEventListener('input',function(){$('#fx-roll-history').innerHTML=rollHistoryHtml(search.value)});
   var audSel=$('#fx-audience');
-  if(audSel)audSel.addEventListener('change',function(){TRAY.audience=audSel.value});
+  if(audSel)audSel.addEventListener('change',function(){TRAY.audience=audSel.value;renderTray()});
+}
+/* Ações próprias da bandeja (Frente 13), ligadas uma vez no elemento
+   que sobrevive aos renders. Espectador não rola nem muda o olho. */
+function bindTrayActions(el){
+  if(el.dataset.fx13Bound)return;el.dataset.fx13Bound='1';
+  el.addEventListener('click',function(e){
+    var btn=e.target.closest&&e.target.closest('[data-act^="fx13-"]');
+    if(!btn)return;
+    if(typeof isSpectator==='function'&&isSpectator()){
+      toast('Você está como espectador: dá para assistir e ler, sem rolar nem mexer na mesa.');return;
+    }
+    var act=btn.dataset.act;
+    if(TRAY.opportunityId&&(act==='fx13-eye'||act==='fx13-adv'||act==='fx13-dis')){
+      toast('Teste do mestre: fórmula e sigilo já vêm definidos. Role ou feche a bandeja.');return;
+    }
+    if(act==='fx13-eye'){
+      TRAY.audience=(AUDIENCE_META[TRAY.audience]||AUDIENCE_META.publica).next;
+      renderTray();
+    }else if(act==='fx13-adv'||act==='fx13-dis'){
+      var want=act==='fx13-adv'?'vantagem':'desvantagem';
+      if(trayModeActive()===want){TRAY.mode=null}
+      else{TRAY.mode=want;TRAY.counts={20:1};TRAY.explode=false;TRAY.opportunityId=null}
+      renderTray();
+    }else if(act==='fx13-reroll'){
+      rerollLast();
+    }
+  });
+}
+function rerollLast(){
+  /* 1 toque = mesma fórmula/olho de novo, como NOVA rolagem oficial
+     (requestId novo; a anterior continua no histórico). */
+  var last=TRAY.lastRequest;if(!last||TRAY.animating||TRAY.pendingRoll)return;
+  TRAY.pendingRoll=true;
+  var req={requestId:uid('pedido'),formula:last.formula,character:last.character||'',
+    reason:last.reason||'',audience:last.audience||TRAY.audience,
+    origin:last.origin||'bandeja',opportunityId:null,rule:'Mesa livre'};
+  setTrayStatus('','');
+  requestOfficialRoll(req).then(function(rec){
+    TRAY.pendingRoll=false;
+    autoLog('Rolagem '+rec.id+': '+rec.formula+' = '+rec.total+(rec.reason?' ('+rec.reason+')':''));
+    showReceipt(rec);
+  }).catch(function(err){TRAY.pendingRoll=false;setTrayStatus(err.message,'bad');toast(err.message)});
 }
 function receiptHtml(rec){
   if(!rec)return '<span class="fx-muted">Sua primeira rolagem aparece aqui, com a face de cima como resultado.</span>';
@@ -227,19 +333,24 @@ function rollHistoryHtml(q){
   }).join('')+'</div>';
 }
 function doRoll(throwVec){
+  if(TRAY.pendingRoll)return;TRAY.pendingRoll=true;
   var charEl=$('#fx-roll-char'),reasonEl=$('#fx-roll-reason');
   if(charEl)TRAY.character=charEl.value;if(reasonEl)TRAY.reason=reasonEl.value;
   var opp=TRAY.opportunityId?S.opportunities.filter(function(o){return o.id===TRAY.opportunityId})[0]:null;
   var req={requestId:uid('pedido'),formula:opp?opp.formula:trayFormula(),character:TRAY.character,reason:opp?opp.label:TRAY.reason,
     audience:TRAY.audience,origin:TRAY.origin,opportunityId:TRAY.opportunityId,rule:'Mesa livre'};
+  if(!opp)TRAY.lastRequest={formula:req.formula,character:req.character,reason:req.reason,
+    audience:req.audience,origin:req.origin};
   setTrayStatus('','');
   var btn=$('[data-act="roll"]');if(btn)btn.disabled=true;
   requestOfficialRoll(req).then(function(rec){
+    TRAY.pendingRoll=false;
     TRAY.opportunityId=null;setTrayStatus('','');autoLog('Rolagem '+rec.id+': '+rec.formula+' = '+rec.total+(rec.reason?' ('+rec.reason+')':''));
     if(throwVec)TRAY.throwVec=throwVec;
     showReceipt(rec);
     var b2=$('[data-act="roll"]');if(b2)b2.disabled=false;
   }).catch(function(err){
+    TRAY.pendingRoll=false;
     setTrayStatus(err.message,'bad');toast(err.message);
     var b=$('[data-act="roll"]');if(b)b.disabled=false;
   });
@@ -279,8 +390,8 @@ function bindStage(){
 /* ---------- animação fiel ao registro (3D com física, 2D sem WebGL) ---------- */
 function queueAnimation(rec){
   if(!rec||rec.receiptOnly)return;
-  TRAY.queue.push(rec);
   if(!TRAY.open){showReceipt(rec);return}
+  TRAY.queue.push(rec);
   if(!TRAY.animating)nextAnimation();
 }
 function nextAnimation(){
@@ -297,32 +408,74 @@ function nextAnimation(){
   var reduced=S.dice.reduced||S.settings.reducedMotion||window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   var pieces=expandPieces(rec);
   var done=function(){TRAY.animating=false;TRAY.currentRec=null;showReceipt(rec);
+    /* resultado grande no topo, fica até a próxima rolagem/seleção:
+       é o mesmo número da face de cima e do registro oficial */
     var ov=$('#fx-total-overlay');
-    if(ov&&rec.total!=null){ov.textContent=rec.total;ov.classList.add('show');
-      setTimeout(function(){ov.classList.remove('show')},2600)}
+    if(ov&&rec.total!=null){
+      var facesTxt=(rec.faces||[]).map(function(f){
+        return (f.display||f.chain.join('→'))+(f.discarded?' (fora)':'')}).join(' + ');
+      ov.innerHTML='<span class="fx13-total-num">'+esc(rec.total)+'</span>'+
+        '<span class="fx13-total-sub">'+esc(rec.formula)+' · '+esc(facesTxt)+
+        (rec.modifier?' · bônus '+(rec.modifier>0?'+':'')+rec.modifier:'')+'</span>';
+      ov.classList.add('show');TRAY.overlayFormula=trayFormula();
+    }
+    renderTray();
     setTimeout(nextAnimation,350)};
-  if(reduced||S.dice.use2d||typeof THREE==='undefined'){animate2d(stage,pieces,rec,done)}
-  else{try{animate3d(stage,pieces,rec,done)}catch(e){animate2d(stage,pieces,rec,done)}}
+  if(reduced||S.dice.use2d){animate2d(stage,pieces,rec,done)}
+  else ensureThree().then(function(ok){
+    if(!TRAY.open){done();return}
+    if(ok&&typeof THREE!=='undefined'){try{animate3d(stage,pieces,rec,done);return}catch(e){}}
+    animate2d(stage,pieces,rec,done);
+  });
 }
 function expandPieces(rec){
   var pieces=[];
   (rec.faces||[]).forEach(function(f){
     f.chain.forEach(function(value,ci){
+      /* descartado (vantagem/desvantagem/kh/kl) pousa esmaecido: dá para
+         ver os dois dados e saber qual contou, sem esconder nenhum */
+      var dim=!!f.discarded;
+      var crit=!dim&&f.sides===20&&value===20,fumble=!dim&&f.sides===20&&value===1;
       if(f.sides===100){
         var pr=d100Pair(value);
-        pieces.push({sides:10,value:pr.tens,tens:true,label:pr.tensLabel,pair:true});
-        pieces.push({sides:10,value:pr.units,tens:false,label:pr.unitsLabel,pair:true});
+        pieces.push({sides:10,value:pr.tens,tens:true,label:pr.tensLabel,pair:true,discarded:dim});
+        pieces.push({sides:10,value:pr.units,tens:false,label:pr.unitsLabel,pair:true,discarded:dim});
       }else if(f.sides===10){
-        pieces.push({sides:10,value:value%10,tens:false,label:String(value%10),note:value===10?'0 = 10':''});
+        pieces.push({sides:10,value:value%10,tens:false,label:String(value%10),note:value===10?'0 = 10':'',discarded:dim});
       }else if(f.sides===4){
-        pieces.push({sides:4,value:value,label:String(value)});
-      }else pieces.push({sides:f.sides,value:value,label:String(value)});
+        pieces.push({sides:4,value:value,label:String(value),discarded:dim});
+      }else pieces.push({sides:f.sides,value:value,label:String(value),discarded:dim,crit:crit,fumble:fumble});
     });
   });
   return pieces.slice(0,32);
 }
+/* Three.js só ao abrir a bandeja (Frente 12) — mas a PRIMEIRA rolagem
+   não pode cair no 2D só porque o script ainda está baixando: espera
+   um pouco pelo carregamento já disparado, sem baixar duas vezes. */
+function ensureThree(){
+  if(typeof THREE!=='undefined')return Promise.resolve(true);
+  if(window.__frontiersThreePromise)return window.__frontiersThreePromise;
+  window.__frontiersThreePromise=new Promise(function(resolve){
+    var existing=document.querySelector('script[src*="three.min.js"]');
+    if(!existing){
+      var sc=document.createElement('script');sc.src='/assets/three.min.js';sc.async=true;
+      sc.onerror=function(){resolve(false)};
+      document.head.appendChild(sc);
+    }
+    var waited=0;
+    var iv=setInterval(function(){
+      waited+=50;
+      if(typeof THREE!=='undefined'){clearInterval(iv);resolve(true)}
+      else if(waited>=1800){clearInterval(iv);resolve(false)}
+    },50);
+  });
+  return window.__frontiersThreePromise;
+}
 function diceSound(strength){
   if(!S.dice.volume)return;
+  var nowMs=Date.now();
+  if(diceSound.last&&nowMs-diceSound.last<55)return; /* celular: sem metralhadora de osciladores */
+  diceSound.last=nowMs;
   try{
     var ctx=diceSound.ctx||(diceSound.ctx=new (window.AudioContext||window.webkitAudioContext)());
     if(ctx.state==='suspended')ctx.resume();
@@ -336,7 +489,7 @@ function diceSound(strength){
 function animate2d(stage,pieces,rec,done){
   $$('canvas',stage).forEach(function(c){c.remove()});
   var canvas=document.createElement('canvas');stage.appendChild(canvas);
-  var dpr=Math.min(window.devicePixelRatio||1,2);
+  var dpr=Math.min(window.devicePixelRatio||1,window.innerWidth<760?1.5:2);
   var W=stage.clientWidth||360,H=stage.clientHeight||280;
   canvas.width=W*dpr;canvas.height=H*dpr;
   var ctx=canvas.getContext('2d');ctx.scale(dpr,dpr);
@@ -391,7 +544,7 @@ function animate2d(stage,pieces,rec,done){
       ctx.save();ctx.translate(b.x,b.y);
       ctx.fillStyle='rgba(0,0,0,0.35)';ctx.beginPath();ctx.ellipse(0,b.r*0.92,b.r*0.9,b.r*0.28,0,0,6.29);ctx.fill();
       ctx.rotate(b.rot);
-      ctx.globalAlpha=S.dice.opacity;
+      ctx.globalAlpha=S.dice.opacity*(b.p.discarded?0.42:1);
       shapePath(b.p.sides,b.r);
       var grad=ctx.createLinearGradient(-b.r,-b.r,b.r,b.r);
       grad.addColorStop(0,shade(S.dice.color,34));grad.addColorStop(0.55,S.dice.color);grad.addColorStop(1,shade(S.dice.color,-38));
@@ -417,19 +570,26 @@ function shade(hex,amt){
   return '#'+((r<<16)|(g<<8)|b).toString(16).padStart(6,'0');
 }
 var DICE_TEXTURE_CACHE={};
+function diceTextureCell(){return window.innerWidth<760?160:256}
 function diceTexture(def,tens){
-  var cacheKey=[def.sides,tens?'tens':'units',S.dice.color,S.dice.material,S.dice.ink,S.dice.font,S.dice.outline].join('|');
+  var cell=diceTextureCell(),half=cell/2,k=cell/256;
+  var cacheKey=[def.sides,tens?'tens':'units',S.dice.color,S.dice.material,S.dice.ink,S.dice.font,S.dice.outline,cell].join('|');
   if(DICE_TEXTURE_CACHE[cacheKey])return DICE_TEXTURE_CACHE[cacheKey];
-  var c=document.createElement('canvas');c.width=1280;c.height=1024;
+  var c=document.createElement('canvas');c.width=cell*5;c.height=cell*4;
   var ctx=c.getContext('2d');
   def.faces.forEach(function(face,i){
-    var px=(i%5)*256,py=Math.floor(i/5)*256;
-    var grad=ctx.createRadialGradient(px+100,py+84,20,px+128,py+128,190);
-    grad.addColorStop(0,shade(S.dice.color,30));grad.addColorStop(0.55,S.dice.color);grad.addColorStop(1,shade(S.dice.color,-42));
-    ctx.fillStyle=grad;ctx.fillRect(px,py,256,256);
-    if(S.dice.material==='glitter'){for(var k=0;k<110;k++){ctx.fillStyle='rgba(255,255,255,'+(0.25+Math.random()*0.7)+')';ctx.fillRect(px+Math.random()*256,py+Math.random()*256,2.4,2.4)}}
-    if(S.dice.material==='pedra'){for(var k2=0;k2<70;k2++){ctx.fillStyle=Math.random()>0.5?'rgba(255,255,255,0.13)':'rgba(0,0,0,0.2)';ctx.beginPath();ctx.arc(px+Math.random()*256,py+Math.random()*256,2+Math.random()*14,0,6.29);ctx.fill()}}
-    if(S.dice.material==='metal'){var mg=ctx.createLinearGradient(px,py,px+256,py+256);mg.addColorStop(0,'rgba(255,255,255,0.34)');mg.addColorStop(0.5,'rgba(255,255,255,0)');mg.addColorStop(1,'rgba(0,0,0,0.28)');ctx.fillStyle=mg;ctx.fillRect(px,py,256,256)}
+    var px=(i%5)*cell,py=Math.floor(i/5)*cell;
+    /* corpo escuro com luz no alto e borda funda: volume sem pesar */
+    var grad=ctx.createRadialGradient(px+half*0.78,py+half*0.62,cell*0.08,px+half,py+half,cell*0.78);
+    grad.addColorStop(0,shade(S.dice.color,38));grad.addColorStop(0.5,S.dice.color);grad.addColorStop(1,shade(S.dice.color,-58));
+    ctx.fillStyle=grad;ctx.fillRect(px,py,cell,cell);
+    var sheen=ctx.createLinearGradient(px,py,px+cell,py+cell);
+    sheen.addColorStop(0,'rgba(255,255,255,0.16)');sheen.addColorStop(0.42,'rgba(255,255,255,0)');
+    sheen.addColorStop(1,'rgba(0,0,0,0.30)');
+    ctx.fillStyle=sheen;ctx.fillRect(px,py,cell,cell);
+    if(S.dice.material==='glitter'){for(var k=0;k<110;k++){ctx.fillStyle='rgba(255,255,255,'+(0.25+Math.random()*0.7)+')';ctx.fillRect(px+Math.random()*cell,py+Math.random()*cell,2.4*k,2.4*k)}}
+    if(S.dice.material==='pedra'){for(var k2=0;k2<70;k2++){ctx.fillStyle=Math.random()>0.5?'rgba(255,255,255,0.13)':'rgba(0,0,0,0.2)';ctx.beginPath();ctx.arc(px+Math.random()*cell,py+Math.random()*cell,(2+Math.random()*14)*k,0,6.29);ctx.fill()}}
+    if(S.dice.material==='metal'){var mg=ctx.createLinearGradient(px,py,px+cell,py+cell);mg.addColorStop(0,'rgba(255,255,255,0.34)');mg.addColorStop(0.5,'rgba(255,255,255,0)');mg.addColorStop(1,'rgba(0,0,0,0.28)');ctx.fillStyle=mg;ctx.fillRect(px,py,cell,cell)}
     ctx.fillStyle=S.dice.ink;ctx.textAlign='center';ctx.textBaseline='middle';
     if(def.sides===4){
       /* Mesmo número nas três faces junto ao vértice de leitura, desenhado
@@ -441,24 +601,29 @@ function diceTexture(def,tens){
         var len=Math.hypot(du,dw)||1;
         var dx=du/len,dy=-dw/len; /* canvas: y cresce para baixo, UV v para cima */
         ctx.save();
-        ctx.translate(px+128+dx*64,py+128+dy*64);
+        ctx.translate(px+half+dx*64*k,py+half+dy*64*k);
         ctx.rotate(Math.atan2(dy,dx)+Math.PI/2);
-        ctx.font='900 58px '+S.dice.font+',Georgia,serif';
-        if(S.dice.outline){ctx.strokeStyle='rgba(0,0,0,0.6)';ctx.lineWidth=5;ctx.strokeText(String(vi+1),0,0)}
+        ctx.font='900 '+Math.round(62*k)+'px '+S.dice.font+',Georgia,serif';
+        if(S.dice.outline){ctx.strokeStyle='rgba(0,0,0,0.6)';ctx.lineWidth=5*k;ctx.strokeText(String(vi+1),0,0)}
         ctx.fillText(String(vi+1),0,0);
         ctx.restore();
       });
     }else{
       var label=faceLabel(def.sides===10?10:def.sides,face.value,tens);
-      ctx.font='900 '+(label.length>1?92:118)+'px '+S.dice.font+',Georgia,serif';
-      if(S.dice.outline){ctx.strokeStyle='rgba(0,0,0,0.6)';ctx.lineWidth=6;ctx.strokeText(label,px+128,py+130)}
-      ctx.fillText(label,px+128,py+130);
-      if(label==='6'||label==='9')ctx.fillRect(px+98,py+186,60,8);
+      ctx.font='900 '+Math.round((label.length>1?104:138)*k)+'px '+S.dice.font+',Georgia,serif';
+      /* contorno sempre: número legível em dado escuro ou claro */
+      ctx.strokeStyle='rgba(0,0,0,0.72)';ctx.lineWidth=7*k;ctx.strokeText(label,px+half,py+half+2*k);
+      ctx.fillText(label,px+half,py+half+2*k);
+      if(label==='6'||label==='9')ctx.fillRect(px+half-30*k,py+half+58*k,60*k,8*k);
     }
   });
-  var tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=8;DICE_TEXTURE_CACHE[cacheKey]=tex;return tex;
+  var tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=4;DICE_TEXTURE_CACHE[cacheKey]=tex;return tex;
 }
-var DICE_GEOMETRY_CACHE={};
+var DICE_GEOMETRY_CACHE={},DICE_EDGES_CACHE={};
+function solidEdges(def){
+  if(!DICE_EDGES_CACHE[def.sides])DICE_EDGES_CACHE[def.sides]=new THREE.EdgesGeometry(solidGeometry(def));
+  return DICE_EDGES_CACHE[def.sides];
+}
 function solidGeometry(def){
   if(DICE_GEOMETRY_CACHE[def.sides])return DICE_GEOMETRY_CACHE[def.sides];
   var pos=[],nor=[],uv=[];
@@ -555,6 +720,8 @@ function verifyDiceFaces(){
         if(!face||face.value!==value){failures.push('d'+sides+'='+value+' face não encontrada');return}
         var n=applyBasis(basis,face.normal);
         var w=applyBasis(basis,face.w);
+        var nq=quatRotate(quatFromBasis(basis),face.normal);
+        if(!vecNear(nq,0,1,0))failures.push('d'+sides+'='+value+' quatérnio de pouso fora do topo: '+nq);
         if(!vecNear(n,0,1,0))failures.push('d'+sides+'='+value+' normal de cima errada: '+n);
         if(!vecNear(w,0,0,-1))failures.push('d'+sides+'='+value+' número não fica legível');
         var label=faceLabel(sides,value,false);
@@ -585,31 +752,179 @@ function verifyDiceFaces(){
   }
   return{checks:checks,failures:failures};
 }
+/* ============================================================
+   FÍSICA PURA DOS DADOS (Frente 13) — sem Three.js, sem DOM,
+   sem alocação por passo: vetores são arrays [x,y,z] e o
+   quatérnio é [x,y,z,w]. O animate3d só copia para a malha.
+   A física é só apresentação: o resultado já veio do registro
+   oficial e o pouso converge para a orientação desse registro
+   (face de cima = resultado, sempre). Testável em Node:
+   tools/test-frente13-dados.mjs extrai este trecho.
+   ============================================================ */
+/*F13-PHYSICS-BEGIN*/
+function quatFromBasis(basis){
+  /* R = W·Lᵀ (colunas de W/L são world/local); R·local[i]=world[i] */
+  var L=basis.local,W=basis.world,R=[[0,0,0],[0,0,0],[0,0,0]];
+  for(var r=0;r<3;r++)for(var c=0;c<3;c++)
+    R[r][c]=W[0][r]*L[0][c]+W[1][r]*L[1][c]+W[2][r]*L[2][c];
+  var tr=R[0][0]+R[1][1]+R[2][2],x,y,z,w;
+  if(tr>0){var s=Math.sqrt(tr+1)*2;w=0.25*s;x=(R[2][1]-R[1][2])/s;y=(R[0][2]-R[2][0])/s;z=(R[1][0]-R[0][1])/s}
+  else if(R[0][0]>R[1][1]&&R[0][0]>R[2][2]){var s1=Math.sqrt(1+R[0][0]-R[1][1]-R[2][2])*2;w=(R[2][1]-R[1][2])/s1;x=0.25*s1;y=(R[0][1]+R[1][0])/s1;z=(R[0][2]+R[2][0])/s1}
+  else if(R[1][1]>R[2][2]){var s2=Math.sqrt(1+R[1][1]-R[0][0]-R[2][2])*2;w=(R[0][2]-R[2][0])/s2;x=(R[0][1]+R[1][0])/s2;y=0.25*s2;z=(R[1][2]+R[2][1])/s2}
+  else{var s3=Math.sqrt(1+R[2][2]-R[0][0]-R[1][1])*2;w=(R[1][0]-R[0][1])/s3;x=(R[0][2]+R[2][0])/s3;y=(R[1][2]+R[2][1])/s3;z=0.25*s3}
+  var n=Math.hypot(x,y,z,w)||1;return[x/n,y/n,z/n,w/n];
+}
+function quatRotate(q,v){
+  var x=q[0],y=q[1],z=q[2],w=q[3];
+  var tx=2*(y*v[2]-z*v[1]),ty=2*(z*v[0]-x*v[2]),tz=2*(x*v[1]-y*v[0]);
+  return[v[0]+w*tx+(y*tz-z*ty),v[1]+w*ty+(z*tx-x*tz),v[2]+w*tz+(x*ty-y*tx)];
+}
+function quatAngleTo(a,b){
+  var d=Math.min(1,Math.abs(a[0]*b[0]+a[1]*b[1]+a[2]*b[2]+a[3]*b[3]));
+  return 2*Math.acos(d);
+}
+function quatSlerpInPlace(q,target,k){
+  var dot=q[0]*target[0]+q[1]*target[1]+q[2]*target[2]+q[3]*target[3];
+  var sign=dot<0?-1:1;
+  for(var i=0;i<4;i++)q[i]+=(sign*target[i]-q[i])*k;
+  var n=Math.hypot(q[0],q[1],q[2],q[3])||1;
+  for(var j=0;j<4;j++)q[j]/=n;
+}
+/* corpo: {p,v,q,w(vel. angular),restY,tx,tz,targetQ,radius,settled,settleT,delay}
+   opts: {bounds:{x,z},rng,allowUnsettle} · devolve impactos p/ som */
+function stepDicePhysics(bodies,dt,opts){
+  var bounds=opts.bounds,rng=opts.rng||Math.random,impacts=[];
+  var GRAV=26;
+  for(var bi=0;bi<bodies.length;bi++){
+    var b=bodies[bi];
+    if(b.delay>0){b.delay-=dt;continue}
+    if(b.settled)continue;
+    b.v[1]-=GRAV*dt;
+    b.p[0]+=b.v[0]*dt;b.p[1]+=b.v[1]*dt;b.p[2]+=b.v[2]*dt;
+    /* girar: dq = ½·ω⊗q */
+    var wx=b.w[0],wy=b.w[1],wz=b.w[2];
+    var qx=b.q[0],qy=b.q[1],qz=b.q[2],qw=b.q[3];
+    b.q[0]+=0.5*dt*(wx*qw+wy*qz-wz*qy);
+    b.q[1]+=0.5*dt*(wy*qw+wz*qx-wx*qz);
+    b.q[2]+=0.5*dt*(wz*qw+wx*qy-wy*qx);
+    b.q[3]+=0.5*dt*(-wx*qx-wy*qy-wz*qz);
+    var qn=Math.hypot(b.q[0],b.q[1],b.q[2],b.q[3])||1;
+    b.q[0]/=qn;b.q[1]/=qn;b.q[2]/=qn;b.q[3]/=qn;
+    if(b.p[1]<b.restY){
+      b.p[1]=b.restY;
+      if(b.v[1]<-1.25){
+        /* quique: perde energia, atrito tangencial, giro muda no impacto */
+        impacts.push(Math.min(1,Math.abs(b.v[1])/8));
+        b.v[1]*=-0.38;b.v[0]*=0.72;b.v[2]*=0.72;
+        b.w[0]=b.w[0]*0.55+(rng()-0.5)*7+b.v[2]*1.4;
+        b.w[1]*=0.5;
+        b.w[2]=b.w[2]*0.55+(rng()-0.5)*7-b.v[0]*1.4;
+        b.settleT=0;
+      }else{
+        /* rolando no feltro: atrito freia e o giro vira rolamento */
+        b.v[1]=0;
+        var fr=Math.pow(0.06,dt);b.v[0]*=fr;b.v[2]*=fr;
+        var rollX=b.v[2]/Math.max(b.radius,0.2),rollZ=-b.v[0]/Math.max(b.radius,0.2);
+        var mix=1-Math.pow(0.001,dt);
+        b.w[0]+=(rollX-b.w[0])*mix;b.w[2]+=(rollZ-b.w[2])*mix;
+        b.w[1]*=Math.pow(0.02,dt);
+        var speed=Math.hypot(b.v[0],b.v[2]),spin=Math.hypot(b.w[0],b.w[1],b.w[2]);
+        if(speed<2.1&&spin<8.5){
+          /* pouso: converge para a face do registro, sem salto */
+          b.settleT+=dt;
+          var firm=1-Math.pow(b.settleT>0.4?0.00001:0.0008,dt);
+          quatSlerpInPlace(b.q,b.targetQ,firm);
+          var pull=1-Math.pow(0.008,dt);
+          b.p[0]+=(b.tx-b.p[0])*pull;b.p[2]+=(b.tz-b.p[2])*pull;
+          b.w[0]*=0.8;b.w[1]*=0.8;b.w[2]*=0.8;
+          if(quatAngleTo(b.q,b.targetQ)<0.03&&Math.hypot(b.tx-b.p[0],b.tz-b.p[2])<0.09&&speed<0.35){
+            b.settled=true;
+            b.q[0]=b.targetQ[0];b.q[1]=b.targetQ[1];b.q[2]=b.targetQ[2];b.q[3]=b.targetQ[3];
+            b.p[0]=b.tx;b.p[1]=b.restY;b.p[2]=b.tz;
+            b.v[0]=b.v[1]=b.v[2]=0;b.w[0]=b.w[1]=b.w[2]=0;
+          }
+        }else b.settleT=0;
+      }
+    }
+    /* paredes da bandeja */
+    if(b.p[0]<-bounds.x){b.p[0]=-bounds.x;if(b.v[0]<0){impacts.push(Math.min(1,Math.abs(b.v[0])/7));b.v[0]*=-0.55;b.w[1]+=(rng()-0.5)*5;b.w[2]*=0.6}}
+    if(b.p[0]>bounds.x){b.p[0]=bounds.x;if(b.v[0]>0){impacts.push(Math.min(1,Math.abs(b.v[0])/7));b.v[0]*=-0.55;b.w[1]+=(rng()-0.5)*5;b.w[2]*=0.6}}
+    if(b.p[2]<-bounds.z){b.p[2]=-bounds.z;if(b.v[2]<0){impacts.push(Math.min(1,Math.abs(b.v[2])/7));b.v[2]*=-0.55;b.w[1]+=(rng()-0.5)*5;b.w[0]*=0.6}}
+    if(b.p[2]>bounds.z){b.p[2]=bounds.z;if(b.v[2]>0){impacts.push(Math.min(1,Math.abs(b.v[2])/7));b.v[2]*=-0.55;b.w[1]+=(rng()-0.5)*5;b.w[0]*=0.6}}
+  }
+  /* colisão dado–dado: impulso com restituição + separação posicional */
+  for(var i=0;i<bodies.length;i++)for(var j=i+1;j<bodies.length;j++){
+    var a=bodies[i],c=bodies[j];
+    if(a.delay>0||c.delay>0)continue;
+    var dx=c.p[0]-a.p[0],dy=(c.p[1]-a.p[1])*0.35,dz=c.p[2]-a.p[2];
+    var min=(a.radius+c.radius)*0.92;
+    var d2=dx*dx+dy*dy+dz*dz;
+    if(d2>=min*min||d2<1e-8)continue;
+    var dist=Math.sqrt(d2),nx=dx/dist,ny=dy/dist,nz=dz/dist;
+    var overlap=(min-dist)/2;
+    if(!a.settled){a.p[0]-=nx*overlap;a.p[2]-=nz*overlap}
+    if(!c.settled){c.p[0]+=nx*overlap;c.p[2]+=nz*overlap}
+    var rvn=(c.v[0]-a.v[0])*nx+(c.v[1]-a.v[1])*ny+(c.v[2]-a.v[2])*nz;
+    if(rvn<0){
+      var imp=-rvn*0.72; /* restituição ~0,44 no par */
+      if(!a.settled){a.v[0]-=nx*imp;a.v[1]-=ny*imp*0.5;a.v[2]-=nz*imp;
+        a.w[0]+=(rng()-0.5)*imp*2.2;a.w[2]+=(rng()-0.5)*imp*2.2;a.settleT=0}
+      if(!c.settled){c.v[0]+=nx*imp;c.v[1]+=ny*imp*0.5;c.v[2]+=nz*imp;
+        c.w[0]+=(rng()-0.5)*imp*2.2;c.w[2]+=(rng()-0.5)*imp*2.2;c.settleT=0}
+      /* batida forte acorda dado já pousado (ele repouza na mesma face) */
+      if(opts.allowUnsettle&&imp>1.6){
+        if(a.settled){a.settled=false;a.v[0]-=nx*imp*0.5;a.v[2]-=nz*imp*0.5;a.v[1]=1.1}
+        if(c.settled){c.settled=false;c.v[0]+=nx*imp*0.5;c.v[2]+=nz*imp*0.5;c.v[1]=1.1}
+      }
+      impacts.push(Math.min(1,imp/5));
+    }
+  }
+  return impacts;
+}
+/*F13-PHYSICS-END*/
 function animate3d(stage,pieces,rec,done){
-  if(stage._fxRenderer){try{stage._fxRenderer.dispose()}catch(e){}stage._fxRenderer=null}
-  $$('canvas',stage).forEach(function(c){c.remove()});
-  var renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.8));
-  renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;
-  renderer.outputColorSpace=THREE.SRGBColorSpace;
-  stage.appendChild(renderer.domElement);
+  /* Renderer reaproveitado enquanto a bandeja está aberta: criar
+     contexto WebGL a cada rolagem é o custo mais caro no celular.
+     Fecha a bandeja, o closeTray solta a GPU. */
+  var mobile=window.innerWidth<760;
+  var renderer=stage._fxRenderer;
+  if(renderer&&renderer.domElement&&renderer.domElement.parentNode!==stage){
+    stage.appendChild(renderer.domElement);
+  }
+  $$('canvas',stage).forEach(function(c){if(!renderer||c!==renderer.domElement)c.remove()});
+  if(!renderer){
+    renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,powerPreference:'low-power'});
+    renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;
+    renderer.outputColorSpace=THREE.SRGBColorSpace;
+    stage.appendChild(renderer.domElement);
+  }
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,mobile?1.5:1.75));
   var W=stage.clientWidth||360,H=stage.clientHeight||280;
   renderer.setSize(W,H);
   var scene=new THREE.Scene();
   var camera=new THREE.PerspectiveCamera(42,W/H,0.1,80);
   camera.position.set(0,10.8,7.3);camera.lookAt(0,0,-0.25);
-  scene.add(new THREE.HemisphereLight(0xfff2d8,0x14301f,0.75));
+  scene.add(new THREE.HemisphereLight(0xfff2d8,0x14301f,0.8));
   var sun=new THREE.DirectionalLight(0xffffff,2.1);
   sun.position.set(4.5,10,5);sun.castShadow=true;
-  sun.shadow.mapSize.set(1024,1024);sun.shadow.camera.left=-9;sun.shadow.camera.right=9;
+  var shadowSize=mobile?512:1024;
+  sun.shadow.mapSize.set(shadowSize,shadowSize);
+  sun.shadow.camera.left=-9;sun.shadow.camera.right=9;
   sun.shadow.camera.top=9;sun.shadow.camera.bottom=-9;sun.shadow.radius=4;
   scene.add(sun);
-  var floor=new THREE.Mesh(new THREE.PlaneGeometry(16,12),new THREE.ShadowMaterial({opacity:0.4}));
+  var rim=new THREE.DirectionalLight(0xbfd8ff,0.55);
+  rim.position.set(-6,4,-7);scene.add(rim);
+  var disposables=[];
+  var floorGeo=new THREE.PlaneGeometry(16,12),floorMat=new THREE.ShadowMaterial({opacity:0.42});
+  disposables.push(floorGeo,floorMat);
+  var floor=new THREE.Mesh(floorGeo,floorMat);
   floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;scene.add(floor);
   /* bordas reais da bandeja */
-  var wallMat=new THREE.MeshStandardMaterial({color:0x4a3421,roughness:0.8});
+  var wallMat=new THREE.MeshStandardMaterial({color:0x4a3421,roughness:0.85});
+  disposables.push(wallMat);
   [[0,-5.4,16,0.7],[0,5.4,16,0.7],[-7.4,0,0.7,11.5],[7.4,0,0.7,11.5]].forEach(function(w){
-    var wall=new THREE.Mesh(new THREE.BoxGeometry(w[2],0.55,w[3]),wallMat);
+    var g=new THREE.BoxGeometry(w[2],0.55,w[3]);disposables.push(g);
+    var wall=new THREE.Mesh(g,wallMat);
     wall.position.set(w[0],0.27,w[1]);wall.castShadow=true;wall.receiveShadow=true;scene.add(wall);
   });
   var bounds={x:6.1,z:4.1};
@@ -617,108 +932,116 @@ function animate3d(stage,pieces,rec,done){
   var spacing=Math.min(2.7,cols>1?10.6/(cols-1):2.7,rows>1?6.9/(rows-1):2.7);
   var dieScale=clamp(spacing/2.55,0.5,1);
   var throwVec=TRAY.throwVec||{x:120,y:-80};TRAY.throwVec=null;
+  /* material compartilhado por tipo de peça nesta rolagem */
+  var matCache={},edgeMat=new THREE.LineBasicMaterial({color:0x000000,transparent:true,opacity:0.38});
+  disposables.push(edgeMat);
+  function materialFor(p,def){
+    var key=[p.sides,p.tens?'t':'u',p.discarded?'d':'k',p.crit?'c':p.fumble?'f':'-'].join('|');
+    if(matCache[key])return matCache[key];
+    var glassy=S.dice.material==='vidro'||S.dice.material==='gelatina';
+    var params={map:diceTexture(def,p.tens),
+      roughness:S.dice.material==='fosco'?0.78:0.3,
+      metalness:S.dice.material==='metal'?0.85:0.08,
+      flatShading:true,
+      color:p.discarded?0x8f8f8f:0xffffff,
+      transparent:!!p.discarded||S.dice.opacity<1||glassy,
+      opacity:p.discarded?0.45:(S.dice.material==='vidro'?Math.min(S.dice.opacity,0.55):S.dice.opacity),
+      emissive:p.crit?0x8a5a00:(p.fumble?0x4a0d0d:0x000000),
+      emissiveIntensity:p.crit?0.55:0.4};
+    var mat=glassy?new THREE.MeshPhysicalMaterial(Object.assign(params,{clearcoat:0.7}))
+      :new THREE.MeshStandardMaterial(params);
+    matCache[key]=mat;disposables.push(mat);return mat;
+  }
   var bodies=pieces.map(function(p,i){
     var def=solid(p.sides);
-    var mat=new THREE.MeshPhysicalMaterial({map:diceTexture(def,p.tens),roughness:S.dice.material==='fosco'?0.78:0.24,
-      metalness:S.dice.material==='metal'?0.9:0.05,clearcoat:S.dice.material==='fosco'?0:0.8,flatShading:true,
-      transparent:S.dice.opacity<1||S.dice.material==='vidro'||S.dice.material==='gelatina',
-      opacity:S.dice.material==='vidro'?Math.min(S.dice.opacity,0.55):S.dice.opacity});
-    var mesh=new THREE.Mesh(solidGeometry(def),mat);
+    var mesh=new THREE.Mesh(solidGeometry(def),materialFor(p,def));
     mesh.castShadow=true;mesh.receiveShadow=true;mesh.scale.setScalar(dieScale);
-    var edges=new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry),new THREE.LineBasicMaterial({color:0x000000,transparent:true,opacity:0.35}));
-    mesh.add(edges);scene.add(mesh);
+    mesh.add(new THREE.LineSegments(solidEdges(def),edgeMat));
+    scene.add(mesh);
     var tx=(i%cols-(cols-1)/2)*spacing,tz=(Math.floor(i/cols)-(rows-1)/2)*spacing;
+    var targetQ=quatFromBasis(targetBasis(def,p));
+    /* arremesso da borda de baixo para dentro da bandeja, um dado
+       logo atrás do outro — trajetória muda, resultado não */
+    var startX=clamp(tx*0.55+(Math.random()-0.5)*1.6,-bounds.x,bounds.x);
     return{p:p,def:def,mesh:mesh,tx:tx,tz:tz,
-      pos:new THREE.Vector3(tx+(Math.random()-0.5)*2,3.4+Math.random()*1.6,tz+2.6),
-      vel:new THREE.Vector3(clamp(throwVec.x,-260,260)/90+(Math.random()-0.5)*2.4,1.2,clamp(throwVec.y,-260,260)/110-2.2),
-      axis:new THREE.Vector3(Math.random()-0.5,Math.random()-0.5,Math.random()-0.5).normalize(),
-      angVel:9+Math.random()*9,quat:new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random()*6,Math.random()*6,Math.random()*6)),
-      restY:restingFace(def,p).support*dieScale,settled:false,settleT:0,target:targetQuaternion(def,p)};
+      pos:new THREE.Vector3(startX,2.6+Math.random()*1.4,bounds.z-0.4),
+      quat:new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random()*6,Math.random()*6,Math.random()*6)),
+      target:new THREE.Quaternion(targetQ[0],targetQ[1],targetQ[2],targetQ[3]),
+      restY:restingFace(def,p).support*dieScale,settled:false,
+      phys:{p:[startX,2.6+Math.random()*1.4,bounds.z-0.4],
+        v:[clamp(throwVec.x,-260,260)/110+(tx-startX)*0.55+(Math.random()-0.5)*1.6,
+           2.4+Math.random()*1.2,
+           clamp(throwVec.y,-260,260)/130-4.6-Math.random()*1.4],
+        q:[0,0,0,1],
+        w:[(Math.random()-0.5)*16,(Math.random()-0.5)*10,(Math.random()-0.5)*16],
+        restY:restingFace(def,p).support*dieScale,tx:tx,tz:tz,
+        targetQ:targetQ,radius:dieScale,settled:false,settleT:0,delay:i*0.045}};
   });
+  bodies.forEach(function(b){
+    b.phys.q=[b.quat.x,b.quat.y,b.quat.z,b.quat.w];
+    b.phys.p=[b.pos.x,b.pos.y,b.pos.z];
+  });
+  var physBodies=bodies.map(function(b){return b.phys});
   var speed=S.dice.speed||1,acc=0,last=performance.now(),elapsed=0,finished=false;
-  var STEP=1/120; /* passo fixo de simulação */
-  function physics(dt){
+  var STEP=1/90; /* passo fixo: 90 Hz basta e poupa bateria */
+  function syncMeshes(){
     bodies.forEach(function(b){
-      if(b.settled)return;
-      b.vel.y-=22*dt;
-      b.pos.addScaledVector(b.vel,dt);
-      var dq=new THREE.Quaternion().setFromAxisAngle(b.axis,b.angVel*dt);
-      b.quat.premultiply(dq).normalize();
-      if(b.pos.y<b.restY){
-        b.pos.y=b.restY;
-        if(Math.abs(b.vel.y)>1.1){b.vel.y*=-0.42;b.vel.x*=0.72;b.vel.z*=0.72;b.angVel*=0.62;diceSound(clamp(Math.abs(b.vel.y)/6,0.2,1))}
-        else{
-          b.vel.y=0;b.vel.x*=Math.pow(0.12,dt);b.vel.z*=Math.pow(0.12,dt);b.angVel*=Math.pow(0.05,dt);
-          /* Repouso estável: orienta para a face do registro sem trocar o
-             sorteio. Só marca assentado quando o ângulo até o alvo já é
-             quase zero — nada de copiar a orientação com salto visível. */
-          b.settleT+=dt;
-          var firm=1-Math.pow(b.settleT>0.55?0.00005:0.002,dt);
-          b.quat.slerp(b.target,firm);
-          b.pos.x+=(b.tx-b.pos.x)*(1-Math.pow(0.01,dt));
-          b.pos.z+=(b.tz-b.pos.z)*(1-Math.pow(0.01,dt));
-          var dot=Math.min(1,Math.abs(b.quat.dot(b.target)));
-          var angle=2*Math.acos(dot);
-          var distT=Math.hypot(b.tx-b.pos.x,b.tz-b.pos.z);
-          if(angle<0.03&&distT<0.09&&b.vel.length()<0.3){
-            b.settled=true;b.quat.copy(b.target);b.pos.set(b.tx,b.restY,b.tz);
-          }
-        }
-      }
-      if(b.pos.x<-bounds.x){b.pos.x=-bounds.x;b.vel.x=Math.abs(b.vel.x)*0.5;diceSound(0.4)}
-      if(b.pos.x>bounds.x){b.pos.x=bounds.x;b.vel.x=-Math.abs(b.vel.x)*0.5;diceSound(0.4)}
-      if(b.pos.z<-bounds.z){b.pos.z=-bounds.z;b.vel.z=Math.abs(b.vel.z)*0.5;diceSound(0.4)}
-      if(b.pos.z>bounds.z){b.pos.z=bounds.z;b.vel.z=-Math.abs(b.vel.z)*0.5;diceSound(0.4)}
+      b.pos.set(b.phys.p[0],b.phys.p[1],b.phys.p[2]);
+      b.quat.set(b.phys.q[0],b.phys.q[1],b.phys.q[2],b.phys.q[3]);
+      b.settled=b.phys.settled;
+      b.mesh.position.copy(b.pos);b.mesh.quaternion.copy(b.quat);
+      b.mesh.visible=b.phys.delay<=0;
     });
-    /* colisão dado–dado (esferas envolventes, separação posicional) */
-    for(var i=0;i<bodies.length;i++)for(var j=i+1;j<bodies.length;j++){
-      var a=bodies[i],b=bodies[j];
-      var d=new THREE.Vector3().subVectors(b.pos,a.pos);d.y*=0.35;
-      var dist=d.length(),min=2.05*dieScale;
-      if(dist>0.001&&dist<min){
-        var push=d.normalize().multiplyScalar((min-dist)/2);
-        if(!a.settled)a.pos.sub(push);if(!b.settled)b.pos.add(push);
-        var rel=new THREE.Vector3().subVectors(b.vel,a.vel);
-        var vn=rel.dot(d);
-        if(vn<0){a.vel.addScaledVector(d,vn*0.4);b.vel.addScaledVector(d,-vn*0.4);diceSound(0.35)}
-      }
-    }
+  }
+  function finishNow(){
+    if(finished)return;finished=true;
+    /* garantia final: nenhum dado termina fora da orientação do registro */
+    bodies.forEach(function(b){
+      b.settled=true;b.phys.settled=true;b.phys.delay=0;
+      b.quat.copy(b.target);b.pos.set(b.tx,b.restY,b.tz);
+      b.phys.q=[b.target.x,b.target.y,b.target.z,b.target.w];
+      b.phys.p=[b.tx,b.restY,b.tz];
+      b.mesh.visible=true;
+      b.mesh.position.copy(b.pos);b.mesh.quaternion.copy(b.quat);
+    });
+    try{renderer.render(scene,camera)}catch(e){}
+    stage._fxRenderer=renderer;
+    /* materiais/geometrias desta rolagem só são liberados na próxima:
+       os dados pousados continuam visíveis até lá */
+    if(stage._fxDisposables)stage._fxDisposables.forEach(function(d){try{d.dispose()}catch(e){}});
+    stage._fxDisposables=disposables;
+    setTimeout(done,380);
   }
   function frame(now){
     if(finished)return;
     var dt=Math.min(0.05,(now-last)/1000)*speed;last=now;elapsed+=dt;
-    if(TRAY.skip){
-      bodies.forEach(function(b){b.settled=true;b.quat.copy(b.target);b.pos.set(b.tx,b.restY,b.tz)});
-    }else if(elapsed>2.8){
+    if(TRAY.skip||!TRAY.open||document.hidden){finishNow();return}
+    if(elapsed>2.6){
       /* assentamento guiado final: converge rápido e suave para o alvo */
       bodies.forEach(function(b){
-        if(b.settled)return;
+        var ph=b.phys;if(ph.settled)return;ph.delay=0;
         var k=1-Math.pow(0.00001,dt);
-        b.quat.slerp(b.target,k);
-        b.pos.x+=(b.tx-b.pos.x)*k;b.pos.z+=(b.tz-b.pos.z)*k;
-        b.pos.y+=(b.restY-b.pos.y)*k;
-        var dot=Math.min(1,Math.abs(b.quat.dot(b.target)));
-        if(2*Math.acos(dot)<0.02&&Math.hypot(b.tx-b.pos.x,b.tz-b.pos.z)<0.06){
-          b.settled=true;b.quat.copy(b.target);b.pos.set(b.tx,b.restY,b.tz);
+        quatSlerpInPlace(ph.q,ph.targetQ,k);
+        ph.p[0]+=(ph.tx-ph.p[0])*k;ph.p[2]+=(ph.tz-ph.p[2])*k;
+        ph.p[1]+=(ph.restY-ph.p[1])*k;
+        if(quatAngleTo(ph.q,ph.targetQ)<0.02&&Math.hypot(ph.tx-ph.p[0],ph.tz-ph.p[2])<0.06){
+          ph.settled=true;ph.q=ph.targetQ.slice();ph.p=[ph.tx,ph.restY,ph.tz];
         }
       });
     }else{
-      acc+=dt;var guard=0;
-      while(acc>=STEP&&guard++<24){physics(STEP);acc-=STEP}
+      acc+=dt;var guard=0,impacts=[];
+      while(acc>=STEP&&guard++<10){
+        impacts=stepDicePhysics(physBodies,STEP,
+          {bounds:bounds,allowUnsettle:elapsed<2.0});
+        acc-=STEP;
+      }
+      if(acc>STEP)acc=0; /* aparelho lento: descarta atraso, não acelera */
+      if(impacts.length)diceSound(Math.max.apply(null,impacts));
     }
-    bodies.forEach(function(b){b.mesh.position.copy(b.pos);b.mesh.quaternion.copy(b.quat)});
+    syncMeshes();
     renderer.render(scene,camera);
-    if(bodies.every(function(b){return b.settled})||elapsed>4.2){
-      finished=true;
-      /* garantia final: nenhum dado termina fora da orientação do registro */
-      bodies.forEach(function(b){b.settled=true;b.quat.copy(b.target);b.pos.set(b.tx,b.restY,b.tz);
-        b.mesh.position.copy(b.pos);b.mesh.quaternion.copy(b.quat)});
-      renderer.render(scene,camera);
-      stage._fxRenderer=renderer;
-      setTimeout(done,420);
-      return;
-    }
+    if(bodies.every(function(b){return b.phys.settled})||elapsed>3.4){finishNow();return}
     requestAnimationFrame(frame);
   }
+  syncMeshes();
   requestAnimationFrame(frame);
-  

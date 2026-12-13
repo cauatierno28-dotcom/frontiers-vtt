@@ -37,8 +37,20 @@ document.addEventListener('click',function(e){
   var act=btn.dataset.act,id=btn.dataset.id;
   var sc=(SHEET.tab==='cenario'||SHEET.tab==='preparacao')?activeScenario():null;
   switch(act){
-    case 'open-tray':closeReactPanel();openTray();setTimeout(syncRail,60);break;
-    case 'open-sheet':closeReactPanel();if(TRAY.open)closeTray();openSheet(btn.dataset.tab||'minha-mesa');setTimeout(syncRail,60);break;
+    case 'open-tray':/* Frente 13: uma gaveta por vez; tocar de novo fecha */
+      if(TRAY.open){closeTray()}
+      else{closeSheet();closeReactPanel();openTray()}
+      setTimeout(syncRail,60);break;
+    case 'open-sheet':{var _tab=btn.dataset.tab||'minha-mesa';
+      if(SHEET.open&&SHEET.tab===_tab){closeSheet()}
+      else{closeReactPanel();if(TRAY.open)closeTray();openSheet(_tab)}
+      setTimeout(syncRail,60);break}
+    case 'nav-mais':closeReactPanel();if(TRAY.open)closeTray();openSheet('mais');setTimeout(syncRail,60);break;
+    case 'fx-help':fxNavHelpOpen();break;
+    case 'fx-help-close':fxNavHelpClose();break;
+    case 'nav-conta':{var _cb=document.getElementById('fx-conta-btn');
+      if(_cb)_cb.click();else toast('Conta indisponível sem servidor — a mesa por código continua funcionando.');
+      break}
     case 'sheet-close':closeSheet();setTimeout(syncRail,30);break;
     case 'sheet-tab':SHEET.tab=btn.dataset.tab;renderSheet();break;
     case 'tray-close':closeTray();break;
@@ -373,9 +385,9 @@ document.addEventListener('click',function(e){
     case 'ruler-fix':BOARD.tool='regua';BOARD.fixedRulerMode=true;toast('Trace a régua e solte: ela fica fixada por comando próprio.');renderSheetBody();break;
     case 'snap-toggle':BOARD.snapOff=!BOARD.snapOff;renderSheetBody();break;
     case 'rail-map':closeSheet();if(TRAY.open)closeTray();closeReactPanel();setTimeout(syncRail,80);break;
-    case 'curtain-toggle':setBoardCurtain(!curtainActive());break;
-    case 'rail-collapse':S.settings.railCollapsed=!S.settings.railCollapsed;save();renderDock();break;
-    case 'rail-proxy':{if(playerSeesCurtain()){toast('O tabuleiro está oculto — o mestre está preparando a próxima cena. Dados, Minha mesa e Caderno continuam abertos.');break}
+    case 'curtain-toggle':setBoardCurtain(!curtainActive());renderDock();
+      if(SHEET.open&&SHEET.tab==='mais')renderSheetBody();break;
+    case 'rail-proxy':{if(playerSeesCurtain()){toast('O tabuleiro está oculto — o mestre está preparando a próxima cena. Ficha, Dados e o Caderno (em Mais) continuam abertos.');break}
       closeSheet();if(TRAY.open)closeTray();
       var target=reactPanelButton(btn.dataset.proxy);
       if(target)target.click();
@@ -700,15 +712,18 @@ document.addEventListener('drop',function(e){
 });
 document.addEventListener('keydown',function(e){
   if(e.key==='Escape'){
+    if(document.getElementById('fx-nav-help')){fxNavHelpClose();return}
     if(TRAY.open&&!TRAY.animating){/* fechar bandeja não apaga jogada */}
     if(BOARD.preview){BOARD.preview=null;refreshBoard()}
   }
 });
 
-/* ---------- trilho lateral único ----------
-   Mapa, Dados e Minha mesa encaixados do lado de Combate,
-   Tokens, Fichas, Cenas, Chat, Quadro e Gênesis; depois
-   Cenário, Narrativa, Caderno e Mais. Nada flutuando embaixo. */
+/* ---------- navegação principal (Frente 13) ----------
+   Cinco destinos, sempre os mesmos, no PC e no celular:
+   Mapa · Ficha · Dados · Chat · Mais.
+   Todo o resto mora agrupado e nomeado dentro de Mais
+   (tabMaisHub), uma gaveta por vez. Nada de trilho com 15
+   botões, barra de 11 abas nem painel duplicado do núcleo. */
 var RAIL_ICONS={
   mapa:'<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Z"/><path d="M9 4v14M15 6v14"/>',
   dados:'<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><circle cx="8.2" cy="8.2" r="1.5" fill="currentColor" stroke="none"/><circle cx="15.8" cy="8.2" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="8.2" cy="15.8" r="1.5" fill="currentColor" stroke="none"/><circle cx="15.8" cy="15.8" r="1.5" fill="currentColor" stroke="none"/>',
@@ -719,13 +734,11 @@ var RAIL_ICONS={
   cenas:'<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/>',
   chat:'<path d="M4 5h16v11H9l-5 4V5Z"/><path d="M8 9h8M8 12.5h5"/>',
   quadro:'<rect x="3.5" y="4" width="17" height="13" rx="2"/><path d="M12 17v3M8.5 20h7"/><circle cx="9" cy="9" r="1.6"/><path d="m5 15 4.5-4 3 2.6L16 10l3 3"/>',
-  genesis:'<path d="M12 3v18M5 8c2 2.4 4.4 3.6 7 3.6S17 10.4 19 8M5 16c2-2.4 4.4-3.6 7-3.6s5 1.2 7 3.6"/><circle cx="12" cy="12" r="2.2"/>',
   grids:'<rect x="3.5" y="3.5" width="17" height="17" rx="2"/><path d="M9.2 3.5v17M14.8 3.5v17M3.5 9.2h17M3.5 14.8h17"/>',
   plugins:'<path d="M9 3v4M15 3v4M6 7h12v4a6 6 0 0 1-12 0Z"/><path d="M12 17v4"/>',
   caderno:'<path d="M5 3h14v18H5Z"/><path d="M9 3v18"/><path d="M12.5 8h4M12.5 12h4"/>',
   mais:'<circle cx="5" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.7" fill="currentColor" stroke="none"/>',
   imersao:'<path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/><circle cx="12" cy="12" r="3.2"/>',
-  recolher:'<path d="m14 6-6 6 6 6"/>',
   olho:'<path d="M3 12s3.2-5.5 9-5.5S21 12 21 12s-3.2 5.5-9 5.5S3 12 3 12Z"/><circle cx="12" cy="12" r="3"/>',
   olhoCortado:'<path d="M3 12s3.2-5.5 9-5.5S21 12 21 12s-3.2 5.5-9 5.5S3 12 3 12Z"/><circle cx="12" cy="12" r="3"/><path d="m4 4 16 16"/>'
 };
@@ -734,45 +747,36 @@ function railIcon(name){
 }
 function railBtn(act,icon,label,opts){
   opts=opts||{};
-  return '<button type="button" class="fx-rail-btn'+(opts.cls?' '+opts.cls:'')+'" data-act="'+act+'"'+
+  return '<button type="button" class="fx-rail-btn'+(opts.cls?' '+opts.cls:'')+'" data-act="'+act+'"' +
+    (opts.nav?' data-nav="'+opts.nav+'"':'')+
     (opts.tab?' data-tab="'+opts.tab+'"':'')+(opts.proxy?' data-proxy="'+opts.proxy+'"':'')+
     ' aria-label="'+esc(opts.aria||label)+'" title="'+esc(opts.aria||label)+'">'+
     railIcon(icon)+'<span class="fx-rail-label">'+label+'</span>'+
     (opts.badge?'<span class="fx-rail-badge">'+esc(opts.badge)+'</span>':'')+'</button>';
 }
+/* destinos secundários: quem está neles acende o "Mais" */
+var FX_NAV_MAIS_TABS=['mais','tokens','mapa','imersao','preparacao','caderno',
+  'plugins','sessao','testes','macros','aparencia','pdf','magias'];
+var FX_NAV_MAIS_PANELS=['Combate','Fichas','Cenas','Mais'];
 function renderDock(){
   var dock=$('#fx-dock');if(!dock)return;
-  var scroll=dock.scrollTop;
   var pending=myOpportunities().length;
   var last=S.lastReceipt;
   var diceBadge=pending?String(pending):(last&&!last.receiptOnly&&typeof last.total==='number'?String(last.total):'');
-  var collapsed=!!(S.settings&&S.settings.railCollapsed);
-  dock.classList.toggle('fx-rail-collapsed',collapsed);
-  dock.setAttribute('aria-label','Ferramentas da mesa');
+  dock.classList.remove('fx-rail-collapsed');
+  dock.setAttribute('aria-label','Navegação da mesa');
   dock.innerHTML=
-    railBtn('rail-map','mapa','Mapa',{aria:'Mapa — fechar painéis e voltar ao mapa'})+
-    railBtn('open-tray','dados','Dados',{cls:'fx-rail-dice',badge:diceBadge,
-      aria:'Dados'+(last?' · último '+(last.receiptOnly||typeof last.total!=='number'?'registro para o mestre':last.id+' total '+last.total):'')})+
-    railBtn('open-sheet','minha','Minha mesa',{tab:'minha-mesa',aria:'Minha mesa — minha ficha com barrinhas e atributos'})+
-    railBtn('open-sheet','imersao','Imersão',{tab:'imersao',aria:'Imersão — paredes, luz, clima e documentos'})+
-    railBtn('open-sheet','tokens','Tokens',{tab:'tokens',aria:'Tokens — importar a foto do personagem'})+
-    railBtn('open-sheet','grids','Grids',{tab:'mapa',aria:'Mapa e grids — foto do mapa e grids que aparecem e somem'})+
-    (isHost()?railBtn('curtain-toggle',curtainActive()?'olhoCortado':'olho',curtainActive()?'Mostrar':'Ocultar',
-      {cls:curtainActive()?'fx-rail-curtain-on':'',
-       aria:curtainActive()?'Mostrar tabuleiro aos jogadores':'Ocultar tabuleiro inteiro dos jogadores'}):'')+
-    '<div class="fx-rail-sep" role="separator"></div>'+
-    railBtn('rail-proxy','combate','Combate',{proxy:'Combate'})+
-    railBtn('rail-proxy','fichas','Fichas',{proxy:'Fichas'})+
-    railBtn('rail-proxy','cenas','Cenas',{proxy:'Cenas'})+
-    railBtn('rail-proxy','chat','Chat',{proxy:'Chat'})+
-    '<div class="fx-rail-sep" role="separator"></div>'+
-    railBtn('open-sheet','caderno','Caderno',{tab:'caderno',aria:'Caderno — notas e pistas'})+
-    railBtn('open-sheet','plugins','Plugins',{tab:'plugins',aria:'Plugins — ligar e desligar com um toque'})+
-    railBtn('rail-proxy','mais','Mais',{proxy:'Mais',aria:'Mais — quadro, mesa pública, playlists, aparência e o resto'})+
-    '<button type="button" class="fx-rail-collapse" data-act="rail-collapse" aria-expanded="'+(!collapsed)+
-      '" aria-label="'+(collapsed?'Expandir trilho de ferramentas':'Recolher trilho de ferramentas')+'" title="'+
-      (collapsed?'Expandir ferramentas':'Recolher ferramentas')+'">'+railIcon('recolher')+'</button>';
-  dock.scrollTop=scroll;
+    railBtn('rail-map','mapa','Mapa',{nav:'mapa',aria:'Mapa — fechar painéis e voltar ao mapa'})+
+    railBtn('open-sheet','fichas','Ficha',{nav:'ficha',tab:'minha-mesa',
+      aria:'Ficha — sua ficha livre, com barrinhas, símbolos e o +'})+
+    railBtn('open-tray','dados','Dados',{nav:'dados',cls:'fx-rail-dice',badge:diceBadge,
+      aria:'Dados — tocar no dado e em Rolar'+(last?' · último '+(last.receiptOnly||typeof last.total!=='number'?'registro para o mestre':last.id+' total '+last.total):'')})+
+    railBtn('rail-proxy','chat','Chat',{nav:'chat',proxy:'Chat',
+      aria:'Chat — mensagens da mesa e recado só para o mestre'})+
+    railBtn('nav-mais','mais','Mais',{nav:'mais',
+      badge:(isHost()&&curtainActive())?'oculto':'',
+      aria:'Mais — combate, cenas, tokens, caderno, configurações e o resto'+
+        ((isHost()&&curtainActive())?' · tabuleiro oculto dos jogadores':'')});
   syncRail();
 }
 function reactPanelNav(){return document.querySelector('nav[aria-label="Painéis da mesa"]')}
@@ -791,6 +795,15 @@ function closeReactPanel(){
     if(b.getAttribute('aria-pressed')==='true')b.click();
   });
 }
+function fxOpenCorePanel(){
+  var nav=reactPanelNav();if(!nav)return '';
+  var open='';
+  $$('button',nav).forEach(function(b){
+    if(b.getAttribute('aria-pressed')==='true')
+      open=(b.getAttribute('aria-label')||'').replace(/^Fechar /,'');
+  });
+  return open;
+}
 function fxSetDisplay(el,v){if(el&&el.style.display!==v)el.style.display=v}
 function fxSetPressed(el,on){
   var v=String(!!on);
@@ -800,31 +813,116 @@ function fxSetPressed(el,on){
 function syncRail(){
   if(document.hidden)return;
   var dock=$('#fx-dock');if(!dock)return;
-  var nav=reactPanelNav();
   var landing=!!document.querySelector('input[aria-label="Código da mesa"]');
   fxSetDisplay(dock,landing?'none':'');
-  var anyOpen=false;
+  var panel=fxOpenCorePanel();
+  var sheetTab=(typeof SHEET!=='undefined'&&SHEET.open)?SHEET.tab:'';
+  var trayOpen=!!(typeof TRAY!=='undefined'&&TRAY.open);
+  var state={
+    mapa:!panel&&!sheetTab&&!trayOpen,
+    ficha:sheetTab==='minha-mesa',
+    dados:trayOpen,
+    chat:panel==='Chat',
+    mais:FX_NAV_MAIS_TABS.indexOf(sheetTab)>=0||FX_NAV_MAIS_PANELS.indexOf(panel)>=0
+  };
   $$('.fx-rail-btn',dock).forEach(function(btn){
-    var active=false;
-    if(btn.dataset.proxy){
-      var target=reactPanelButton(btn.dataset.proxy);
-      fxSetDisplay(btn,target?'':'none');
-      active=!!(target&&target.getAttribute('aria-pressed')==='true');
-    }else if(btn.dataset.act==='open-tray'){
-      active=!!(typeof TRAY!=='undefined'&&TRAY.open);
-    }else if(btn.dataset.act==='open-sheet'){
-      active=!!(SHEET.open&&SHEET.tab===btn.dataset.tab);
-    }
-    if(active)anyOpen=true;
-    fxSetPressed(btn,active);
+    fxSetPressed(btn,!!state[btn.dataset.nav]);
   });
-  var mapBtn=dock.querySelector('[data-act="rail-map"]');
-  if(mapBtn)fxSetPressed(mapBtn,!anyOpen&&!!nav);
   if(S.ambience&&S.ambience.weather&&S.ambience.weather!=='nenhum'&&!landing)startWeatherLoop();
   syncCurtainFromBridge();
-  /* separadores somem quando o grupo do meio não existe (fora da mesa) */
-  var seps=$$('.fx-rail-sep',dock);
-  if(seps[0])fxSetDisplay(seps[0],nav?'':'none');
+}
+/* ---------- Mais: tudo o resto, agrupado e nomeado ---------- */
+function fxHubBtn(act,attrs,title,desc,cls){
+  return '<button type="button" class="fx-hub-btn'+(cls?' '+cls:'')+'" data-act="'+act+'" '+attrs+'>'+
+    '<strong>'+title+'</strong><span>'+desc+'</span></button>';
+}
+function tabMaisHub(){
+  if(playerSeesCurtain()){
+    return '<div class="fx-card"><h3>O mestre está preparando a próxima cena</h3>'+
+      '<p class="fx-muted">O tabuleiro está oculto, sem spoiler. Enquanto isso, isto continua aberto:</p>'+
+      '<div class="fx-hub-grid">'+
+      fxHubBtn('open-sheet','data-tab="minha-mesa"','Ficha','Sua ficha livre, só na sua tela')+
+      fxHubBtn('open-tray','','Dados','Rolar e ver o registro da mesa')+
+      fxHubBtn('open-sheet','data-tab="caderno"','Caderno','Suas notas e pistas')+
+      fxHubBtn('fx-help','','Ajuda rápida ?','Onde fica cada coisa, em 6 linhas')+
+      '</div></div>';
+  }
+  var host=isHost();
+  var html='';
+  if(host){
+    html+='<div class="fx-card"><h3>Mestre</h3><div class="fx-hub-grid">'+
+      fxHubBtn('curtain-toggle','',
+        curtainActive()?'Mostrar tabuleiro':'Ocultar tabuleiro',
+        curtainActive()?'Os jogadores voltam a ver a cena de uma vez'
+          :'Esconde o tabuleiro inteiro para preparar a próxima sala sem spoiler',
+        'fx-hub-primary')+
+      fxHubBtn('open-sheet','data-tab="preparacao"','Preparação do mestre',
+        'Editor, atlas, encontros e caderno secreto — nada vaza até publicar')+
+      fxHubBtn('rail-proxy','data-proxy="Cenas"','Cenas',
+        'Rascunho × ao vivo: trocar a cena que os jogadores veem')+
+      fxHubBtn('open-sheet','data-tab="mapa"','Mapa e grids',
+        'Foto do mapa, linhas do grid que aparecem e somem, peças da cena')+
+      '</div></div>';
+  }
+  html+='<div class="fx-card"><h3>Mesa</h3><div class="fx-hub-grid">'+
+    fxHubBtn('rail-proxy','data-proxy="Combate"','Combate','Iniciativa oficial, turnos e rodada')+
+    fxHubBtn('rail-proxy','data-proxy="Fichas"','Fichas das peças',
+      'Nome, PV e atributos compartilhados de cada peça do mapa')+
+    (host?'':fxHubBtn('rail-proxy','data-proxy="Cenas"','Cena ao vivo',
+      'Qual cena o mestre está mostrando agora'))+
+    fxHubBtn('rail-proxy','data-proxy="Mais"','Quadro, missões e campanha',
+      'Avisos do mestre, missões, presença, convite, mesa pública e backup')+
+    fxHubBtn('open-sheet','data-tab="sessao"','Sessão e presença',
+      'Quem está na mesa, papéis, sussurro e exportar sua camada')+
+    '</div></div>'+
+    '<div class="fx-card"><h3>Meu personagem</h3><div class="fx-hub-grid">'+
+    fxHubBtn('open-sheet','data-tab="tokens"','Tokens','Foto ou personagem de corpo inteiro vira peça do mapa')+
+    fxHubBtn('open-sheet','data-tab="caderno"','Caderno','Notas e pistas, privadas ou compartilhadas')+
+    fxHubBtn('open-sheet','data-tab="macros"','Macros de dados',
+      'Rolagens salvas com nome — pelo mesmo registro oficial')+
+    (host?'':fxHubBtn('open-sheet','data-tab="preparacao"','Ferramentas da cena',
+      'Só o que o mestre revelou para você'))+
+    '</div></div>'+
+    '<div class="fx-card"><h3>Configurações</h3><div class="fx-hub-grid">'+
+    fxHubBtn('open-sheet','data-tab="imersao"','Imersão',
+      'Luz, clima, paredes, portas e documentos da cena')+
+    fxHubBtn('open-sheet','data-tab="plugins"','Plugins',
+      'Ferramentas que ligam e desligam: calendário, PDF, música e mais')+
+    fxHubBtn('open-sheet','data-tab="aparencia"','Aparência',
+      'Tema, cor, tamanho da fonte e densidade da tela')+
+    fxHubBtn('nav-conta','','Conta e minhas mesas',
+      'Entrar, suas mesas salvas e continuar de outro aparelho')+
+    fxHubBtn('fx-help','','Ajuda rápida ?','Onde fica cada coisa, em 6 linhas')+
+    '</div></div>'+
+    '<div class="fx-card"><h3>Avançado</h3><div class="fx-hub-grid">'+
+    fxHubBtn('open-sheet','data-tab="testes"','Testes de aceitação',
+      'Conferências do próprio site — não precisa para jogar')+
+    '</div></div>';
+  return html;
+}
+/* ---------- ajuda curta (?) ---------- */
+function fxNavHelpOpen(){
+  fxNavHelpClose();
+  var wrap=document.createElement('div');
+  wrap.id='fx-nav-help';wrap.className='fx-nav-help-fundo';
+  wrap.innerHTML='<div class="fx-nav-help-card" role="dialog" aria-modal="true" aria-label="Ajuda rápida">'+
+    '<div class="fx-row" style="justify-content:space-between;align-items:center">'+
+    '<h2 style="margin:0">Onde fica cada coisa</h2>'+
+    '<button type="button" class="fx-x" data-act="fx-help-close" aria-label="Fechar ajuda">×</button></div>'+
+    '<ul class="fx-nav-help-list">'+
+    '<li><strong>Mapa</strong> — o tabuleiro; tocar fecha qualquer painel.</li>'+
+    '<li><strong>Ficha</strong> — a sua, livre e só sua; o <b>+</b> adiciona blocos.</li>'+
+    '<li><strong>Dados</strong> — toque no dado, depois em <b>Rolar</b>; fica registrado.</li>'+
+    '<li><strong>Chat</strong> — mensagens da mesa; “Só para o mestre” é reservado.</li>'+
+    '<li><strong>Mais</strong> — combate, cenas, tokens, caderno e configurações.</li>'+
+    '<li>Uma gaveta por vez: abrir outra fecha a anterior. <b>Esc</b> fecha.</li>'+
+    '</ul></div>';
+  wrap.addEventListener('click',function(e){if(e.target===wrap)fxNavHelpClose()});
+  document.body.appendChild(wrap);
+  var x=wrap.querySelector('.fx-x');if(x)x.focus({preventScroll:true});
+}
+function fxNavHelpClose(){
+  var el=document.getElementById('fx-nav-help');if(el)el.remove();
 }
 function repairStackedLayouts(){
   /* versões antigas nasciam com painéis um sobre o outro; se o layout salvo
@@ -852,7 +950,7 @@ function repairStackedLayouts(){
   }catch(e){}
 }
 function init(){
-  var dock=document.createElement('nav');dock.id='fx-dock';dock.setAttribute('aria-label','Ferramentas da mesa');
+  var dock=document.createElement('nav');dock.id='fx-dock';dock.setAttribute('aria-label','Navegação da mesa');
   document.body.appendChild(dock);
   var widgets=document.createElement('div');widgets.id='fx-widgets';document.body.appendChild(widgets);
   var sheet=document.createElement('section');sheet.id='fx-sheet';sheet.className='fx-sheet';sheet.hidden=true;

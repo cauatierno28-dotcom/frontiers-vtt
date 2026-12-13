@@ -23,6 +23,7 @@ var PANEL_TYPES=[
   ['imagem','Imagem'],['turno','Turno'],['atalhos','Atalhos'],['condicoes','Condições'],
   ['linhas','Conjunto de linhas'],['iniciativa','Iniciativa'],['nomes','Gerador de nomes'],
   ['tabelas','Tabelas aleatórias'],['temporizador','Temporizador'],['ataque','Arma / magia (ataque e dano)'],
+  ['magias','Magias e habilidades'],
   ['calendario','Calendário do mundo'],['outliner','Outliner']];
 function newTracker(over){
   return Object.assign({id:uid('trk'),title:'Novo recurso',icon:'◆',color:'#c47b3a',color2:'',labelTop:'',labelBottom:'',bigStep:5,die:12,bonus:0,explode:false,showMax:true,value:10,max:10,min:0,step:1,
@@ -66,6 +67,14 @@ function hostAcceptTracker(msg,who){
 }
 function syncTracker(t){
   if(t.visibility==='privado')return;
+  /* Frente 13: na nuvem, o servidor é a autoridade do contador
+     compartilhado (dono ou grupo edita, valor preso no min/max). */
+  if(typeof CLOUD!=='undefined'&&CLOUD.on){
+    cloudApi('POST','/api/rooms/'+CLOUD.code+'/core-action',
+      {action:{type:'tracker',tracker:JSON.parse(JSON.stringify(t))}})
+      .catch(function(e){toast('Não consegui sincronizar '+t.title+': '+e.message)});
+    return;
+  }
   if(isHost())publishShared();
   else if(NET.hostConn&&NET.status==='conectado')sendTo(NET.hostConn,{kind:'fx-tracker',tracker:t});
   else toast('Tracker compartilhado salvo aqui; ele sincroniza quando a autoridade conectar.');
@@ -219,6 +228,10 @@ function widgetHtml(panel){
       '<button class="fx-btn small" data-act="init-build" data-panel="'+panel.id+'">Montar ordem (d20)</button>'+
       '<button class="fx-btn small" data-act="init-add" data-panel="'+panel.id+'">+ combatente</button></div>';
   }
+  else if(panel.type==='magias'){
+    body=(typeof magiasPanelHtml==='function')?magiasPanelHtml(panel)
+      :'<p class="fx-muted">Biblioteca de magias indisponível nesta cópia.</p>';
+  }
   else if(panel.type==='calendario'){body=calendarHtml(panel)}
   else if(panel.type==='outliner'){body=outlinerHtml(panel)}
   else if(panel.type==='ataque'){
@@ -347,8 +360,15 @@ function trackerHtml(t,panel){
       '</div>'+
       (t.labelBottom?'<div class="fx-counter-label">'+esc(t.labelBottom)+'</div>':'');
   }else{
+    /* Frente 13: linhas eram só leitura — agora cada linha tem
+       −/+ de verdade (data-act tratado no módulo de ferramentas). */
     body='<div class="fx-list">'+(t.lines||['Linha 1','Linha 2']).map(function(l,i){
-      return '<div class="fx-row" style="justify-content:space-between"><span>'+esc(l)+'</span><span class="fx-pill">'+(t.lineValues&&t.lineValues[i]!=null?t.lineValues[i]:0)+'</span></div>'}).join('')+'</div>';
+      var v=(t.lineValues&&t.lineValues[i]!=null?t.lineValues[i]:0);
+      return '<div class="fx-row" style="justify-content:space-between"><span>'+esc(l)+'</span><span class="fx-row">'+
+        (canEdit?'<button type="button" class="fx-btn small" data-act="trk-line" data-id="'+t.id+'" data-i="'+i+'" data-amount="-1" aria-label="Diminuir '+esc(l)+'">−</button>':'')+
+        '<span class="fx-pill">'+v+'</span>'+
+        (canEdit?'<button type="button" class="fx-btn small" data-act="trk-line" data-id="'+t.id+'" data-i="'+i+'" data-amount="1" aria-label="Aumentar '+esc(l)+'">+</button>':'')+
+        '</span></div>'}).join('')+'</div>';
   }
   var undo=(canEdit&&t.undoStack&&t.undoStack.length)
     ?'<button type="button" class="fx-undo" data-act="trk-undo" data-id="'+t.id+'" aria-label="Desfazer última alteração de '+esc(t.title)+'">↩ desfazer</button>':'';

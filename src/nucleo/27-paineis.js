@@ -81,10 +81,10 @@ function corePanelFichas(){
   var selected=tokens.filter(function(t){return t.id===CORE.selectedTokenId})[0]||null;
   var head='<h2>Fichas</h2>'+
     '<p class="fx-muted">Aqui fica a <strong>ficha da peça</strong> (compartilhada com a mesa: nome, PV, classe e atributos). '+
-    'A sua <strong>ficha pessoal</strong> livre, com barrinhas, símbolos e o +, fica em Minha mesa e é só sua até você compartilhar um bloco — uma não apaga a outra.</p>'+
+    'A sua <strong>ficha pessoal</strong> livre, com barrinhas, símbolos e o +, fica no botão Ficha e é só sua até você compartilhar um bloco — uma não apaga a outra.</p>'+
     (selected?'<div class="fx-card"><strong>Peça selecionada: '+esc(selected.name)+'</strong>'+
       '<p class="fx-muted">Compartilhado com a mesa: posição, PV'+(selected.maxHp>0?' ('+selected.hp+'/'+selected.maxHp+')':'')+
-      ', condições e a ficha da peça abaixo. Privado: sua ficha pessoal de Minha mesa'+
+      ', condições e a ficha da peça abaixo. Privado: sua ficha pessoal (botão Ficha)'+
       (selected.notes&&(gm||selected.ownerId===ME.playerId)?' e as notas desta peça':'')+'.</p>'+
       '<button class="fx-btn small" data-core-sheet="minha-mesa">Abrir minha ficha pessoal</button></div>'
       :'<p class="fx-muted">Toque numa peça do tabuleiro para ligar a ficha pessoal a ela aqui.</p>');
@@ -103,7 +103,7 @@ function corePanelFichas(){
       (!gm&&t.claimable&&!t.ownerId?'<button class="fx-btn small primary" data-core-sheet="claim" data-id="'+esc(t.id)+'">É meu personagem</button>':'')+
       '</article>';
   }).join(''):'<p class="fx-muted">Nenhuma peça nesta cena.</p>')+
-  '<p class="fx-muted">Barrinhas, símbolos e atributos com dado ficam em Minha mesa, no trilho.</p>';
+  '<p class="fx-muted">Barrinhas, símbolos e atributos com dado ficam na sua Ficha.</p>';
 }
 function corePanelCenas(){
   var st=CORE.campaign.state,gm=coreIsGm();
@@ -137,7 +137,7 @@ function corePanelCenas(){
     '<div class="core-row"><label class="fx-field">Colunas<input type="number" id="core-scene-cols" value="'+(coreSceneNow()?coreSceneNow().cols:16)+'" min="2" max="80"></label>'+
     '<label class="fx-field">Linhas<input type="number" id="core-scene-rows" value="'+(coreSceneNow()?coreSceneNow().rows:10)+'" min="2" max="80"></label></div>'+
     '<button class="fx-btn small" data-core-scene="resize">Aplicar grade</button>'+
-    '<p class="fx-muted">Para preparar a próxima sala sem spoiler, oculte o tabuleiro inteiro no trilho, troque a cena e mostre de uma vez.</p>':
+    '<p class="fx-muted">Para preparar a próxima sala sem spoiler, oculte o tabuleiro inteiro em Mais → Ocultar tabuleiro, troque a cena e mostre de uma vez.</p>':
     '<p class="fx-muted">Você vê a cena ao vivo. O mestre troca quando a história anda.</p>');
 }
 function corePanelChat(){
@@ -155,7 +155,7 @@ function corePanelChat(){
 function corePanelMais(){
   var camp=CORE.campaign,st=camp.state,gm=coreIsGm();
   var presence=typeof presenceList==='function'?presenceList():[];
-  return '<h2>Mais</h2>'+
+  return '<h2>Quadro, missões e campanha</h2>'+
     '<h3>Quadro do mestre</h3>'+
     (st.boardCards.length?st.boardCards.filter(function(c){return gm||c.revealed!==false}).map(function(c){
       return '<article class="fx-card"><strong>'+esc(c.title)+'</strong><p>'+esc(c.text||'')+'</p>'+
@@ -177,10 +177,9 @@ function corePanelMais(){
       String(st.worldClock.hour).padStart(2,'0')+':'+String(st.worldClock.minute).padStart(2,'0')+
       (gm?' <button class="fx-btn small" data-core-clock="advance">+1 hora</button>':'')+'</p>'+
     '<h3>Campanha</h3><div class="core-row">'+
-    '<button class="fx-btn small" data-core-more="save">Salvar agora</button>'+
     (gm?'<button class="fx-btn small" data-core-more="export-private">Backup privado do mestre</button>'+
-        '<button class="fx-btn small" data-core-more="export-players">Exportar para jogadores</button>':'')+
-    '<button class="fx-btn small" data-core-more="leave">Voltar à tela inicial</button></div>'+
+        '<button class="fx-btn small" data-core-more="export-players">Exportar para jogadores</button>'
+      :'<span class="fx-muted">Salvar e sair ficam no topo da mesa.</span>')+'</div>'+
     '<p class="fx-muted" id="core-save-state"></p>';
 }
 document.addEventListener('click',function(e){

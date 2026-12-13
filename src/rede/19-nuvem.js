@@ -112,6 +112,31 @@ function cloudMergeRemoteCoreForGm(remoteCore,origin){
     if(typeof coreRender==='function')coreRender();
   }
 }
+/* Frente 13: biblioteca de magias e trackers compartilhados são
+   fundidos, não substituídos — o que é meu fica, o que o servidor
+   confirmou da mesa entra (grupo/mestre), sem apagar o resto. */
+function cloudMergeSpells(incoming){
+  if(!Array.isArray(incoming))return;
+  var mine=(S.spells||[]).filter(function(sp){return sp&&sp.ownerId===ME.playerId});
+  var others=incoming.filter(function(sp){return sp&&sp.ownerId!==ME.playerId});
+  S.spells=mine.concat(others);
+}
+function cloudMergeTrackers(plus){
+  if(!plus)return;
+  if(plus.shared&&typeof plus.shared==='object')S.shared=plus.shared;
+  (plus.trackers||[]).forEach(function(rt){
+    if(!rt||!rt.id)return;
+    var local=S.trackers.filter(function(t){return t.id===rt.id})[0];
+    if(local){
+      /* valor confirmado da mesa vence; edição local ainda não
+         enviada do dono pode ser refeita — o log mostra quem foi. */
+      if(JSON.stringify(local.value)!==JSON.stringify(rt.value)){local.value=rt.value}
+      if(Array.isArray(rt.log))local.log=rt.log;
+    }else if(rt.ownerId!==ME.playerId){
+      S.trackers.push(rt);
+    }
+  });
+}
 function cloudApplyView(view){
   if(!view)return;
   if(view.role)CLOUD.role=view.role; /* papel confirmado pelo servidor */
@@ -134,6 +159,19 @@ function cloudApplyView(view){
     if(plus.map)S.map=plus.map;
     if(plus.board)S.board=plus.board;
     if(plus.ambience){S.ambience=plus.ambience;applyAmbience(false)}
+    if(plus.calendar)S.calendar=plus.calendar;
+    cloudMergeSpells(plus.spells);
+    cloudMergeTrackers(plus);
+    if(plus.music){
+      var vol=S.music&&S.music.volume;
+      S.music=plus.music;
+      if(vol!=null)S.music.volume=vol; /* volume é de cada pessoa */
+      if(typeof applyMusic==='function'&&pluginOn('musica'))applyMusic(true);
+    }
+  }
+  if(view.state&&view.state.plus&&CLOUD.role==='mestre'){
+    cloudMergeSpells(view.state.plus.spells);
+    cloudMergeTrackers(view.state.plus);
   }
   cloudSetSync('confirmado');
   save();renderNetBits();refreshAll();
@@ -190,6 +228,33 @@ function cloudEvents(){
       if(!S.rolls.some(function(r){return r.id===rec.id}))receiveRollRecord(rec,false);
     }catch(e){}
   });
+  es.addEventListener('relay',function(ev){
+    /* Frente 13: reação, sussurro, desconforto, sugestão, trecho de
+       nota e pedido de nova rolagem chegando pela nuvem, já com o
+       destinatário validado pelo servidor. */
+    try{
+      var d=JSON.parse(ev.data),p=d.payload||{};
+      var who={playerId:d.fromId,name:d.fromName};
+      if(d.kind==='emote'&&typeof showEmote==='function')showEmote(p.symbol,d.fromName);
+      else if(d.kind==='whisper'&&typeof receiveWhisper==='function'){
+        if(isHost()){
+          /* mestre lê o sussurro (declarado), sem reenviar: o
+             servidor já entregou direto a quem foi indicado. */
+          if(!S.whispers.some(function(w){return w.id===p.id})){
+            S.whispers.push({id:p.id,fromId:d.fromId,fromName:d.fromName,toId:p.toId,text:p.text,at:Date.now()});
+            save();refreshAll();
+          }
+          if(p.toId===ME.playerId)toast('Sussurro de '+d.fromName+': '+p.text);
+        }else if(!S.whispers.some(function(w){return w.id===p.id})){
+          receiveWhisper({id:p.id,fromId:d.fromId,fromName:d.fromName,toId:p.toId,text:p.text,at:Date.now()},who);
+        }
+      }
+      else if(d.kind==='discomfort'&&typeof receiveDiscomfort==='function')receiveDiscomfort(who);
+      else if(d.kind==='reroll-ask'&&typeof receiveRerollAsk==='function')receiveRerollAsk(p,who);
+      else if(d.kind==='suggest'&&typeof receiveSuggestion==='function')receiveSuggestion(p);
+      else if(d.kind==='note-share'&&p.share&&typeof receiveNoteShare==='function')receiveNoteShare(p.share);
+    }catch(e){}
+  });
   es.addEventListener('curtain',function(ev){
     try{
       var d=JSON.parse(ev.data);
@@ -214,7 +279,12 @@ function cloudEvents(){
         if(d.state&&d.state.plus&&d.origin==='immersion'&&d.state.plus.immersion){
           receiveImmersion(d.state.plus.immersion);
         }
-        if(d.state&&d.state.plus)cloudMergeRolls(d.state.plus.rolls||[]);
+        if(d.state&&d.state.plus){
+          cloudMergeRolls(d.state.plus.rolls||[]);
+          /* contador do grupo mexido por jogador aparece aqui */
+          cloudMergeTrackers(d.state.plus);
+          cloudMergeSpells(d.state.plus.spells);
+        }
         refreshAll();
         return;
       }
@@ -224,18 +294,42 @@ function cloudEvents(){
         window.__frontiersCore.applyRemote(d.state.core,null,CLOUD.code);
       }
       if(d.state&&d.state.plus&&!curtainActive()){
-        var keepMine={trackers:S.trackers,panels:S.panels,layouts:S.layouts,notes:S.notes,dice:S.dice};
+        /* Frente 13: o que é de cada aparelho não volta ao estado do
+           mestre a cada sincronização — plugins ligados, PDFs,
+           ajustes, painéis e a minha biblioteca de magias ficam. */
+        var keepMine={trackers:S.trackers,panels:S.panels,layouts:S.layouts,notes:S.notes,dice:S.dice,
+          plugins:S.plugins,pdfs:S.pdfs,settings:S.settings,spells:S.spells};
+        var myVolume=S.music&&S.music.volume;
         var serverRolls=d.state.plus.rolls||[];
-        S=Object.assign(defaultState(),d.state.plus,keepMine);
+        var incomingPlus=d.state.plus;
+        S=Object.assign(defaultState(),incomingPlus,keepMine);
         /* histórico é o que o servidor confirmou p/ mim, não a
            cópia local antiga (que podia ter total sigiloso) */
         cloudMergeRolls(serverRolls);
-        if(S.immersion){S.ambience={weather:S.immersion.weather,light:S.immersion.timeOfDay==='noite'?'noite':S.immersion.timeOfDay==='tarde'?'entardecer':'dia'};applyAmbience(false)}
+        cloudMergeSpells(incomingPlus.spells);
+        cloudMergeTrackers(incomingPlus);
+        /* clima/luz publicados na ferramenta Ambiente mandam; a
+           imersão só preenche quando não veio ambiente nenhum. */
+        if(!incomingPlus.ambience&&S.immersion){
+          S.ambience={weather:S.immersion.weather,light:S.immersion.timeOfDay==='noite'?'noite':S.immersion.timeOfDay==='tarde'?'entardecer':'dia'};
+        }
+        if(S.ambience)applyAmbience(false);
+        if(S.music){
+          if(myVolume!=null)S.music.volume=myVolume;
+          if(typeof applyMusic==='function'&&pluginOn('musica'))applyMusic(true);
+        }
         save();refreshAll();renderDock();
       }
     }catch(e){}
   });
   es.onerror=function(){/* EventSource reconecta sozinho */};
+}
+/* Frente 13: envia ferramenta social pela nuvem (o servidor valida
+   papel e destinatário). Devolve Promise; quem chama avisa a pessoa. */
+function cloudRelay(kind,payload){
+  if(!CLOUD.on)return Promise.reject(new Error('sem nuvem'));
+  return cloudApi('POST','/api/rooms/'+CLOUD.code+'/core-action',
+    {action:{type:'relay',kind:kind,payload:payload||{}}});
 }
 var COMPLETO_CACHE={raw:null,data:null};
 function cloudPushState(){

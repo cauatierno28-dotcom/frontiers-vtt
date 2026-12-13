@@ -486,7 +486,7 @@ function generateScenario(sc,theme){
     stampCell(sc,R(W*0.37),R(H*0.72),'fogueira',null,1.15);
     stampCell(sc,R(W*0.37)-1,R(H*0.72),'tronco');stampCell(sc,R(W*0.37)+1,R(H*0.72)+1,'tenda');
     scatterStamps(sc,['arvore','arvore','pinheiro','arbusto','pedra','cogumelo'],Math.floor(W*H*0.16),['grama']);
-    stampCell(sc,1,1,'ruina');stampCell(W-2,H-2,'cristal');
+    stampCell(sc,1,1,'ruina');stampCell(sc,W-2,H-2,'cristal');
     sc.ambience={light:'dia',weather:'vagalumes'};
   }else if(theme==='vila'){
     fillRectCells(sc,0,0,W-1,H-1,'grama');
@@ -543,9 +543,13 @@ function ensureWeatherCanvas(){
 function applyAmbience(broadcast){
   if(!S.ambience)S.ambience={weather:'nenhum',light:'dia'};
   ensureWeatherCanvas();
+  /* Frente 13: plugin Clima e luz desligado = tela limpa aqui,
+     mesmo que o mestre publique chuva p/ a mesa. */
+  var shown=(typeof pluginOn==='function'&&!pluginOn('clima-luz'))
+    ?{weather:'nenhum',light:'dia'}:S.ambience;
   var tint=$('#fx-light-tint');
-  if(tint)tint.className=S.ambience.light==='noite'?'fx-tint-noite':S.ambience.light==='entardecer'?'fx-tint-entardecer':'';
-  seedWeatherParticles(window.innerWidth,window.innerHeight,S.ambience.weather,WEATHER);
+  if(tint)tint.className=shown.light==='noite'?'fx-tint-noite':shown.light==='entardecer'?'fx-tint-entardecer':'';
+  seedWeatherParticles(window.innerWidth,window.innerHeight,shown.weather,WEATHER);
   startWeatherLoop();
   if(broadcast&&isHost()&&!curtainActive()){
     broadcastFiltered(function(){return{kind:'fx-ambience',ambience:S.ambience}});
@@ -601,7 +605,7 @@ function startWeatherLoop(){
   function frame(t){
     WEATHER.raf=requestAnimationFrame(frame);
     var cv=WEATHER.canvas;if(!cv)return;
-    var kind=S.ambience?S.ambience.weather:'nenhum';
+    var kind=(S.ambience&&!(typeof pluginOn==='function'&&!pluginOn('clima-luz')))?S.ambience.weather:'nenhum';
     var landing=document.body.classList.contains('fx-landing');
     if(kind==='nenhum'||landing){cv.style.display='none';cancelAnimationFrame(WEATHER.raf);WEATHER.raf=0;return}
     cv.style.display='block';
@@ -708,10 +712,20 @@ function showEmote(symbol,name){
   setTimeout(function(){el.remove()},2600);
 }
 function sendEmote(symbol,label){
+  if(typeof isSpectator==='function'&&isSpectator()){toast('Espectador assiste: reações são de quem está jogando.');return}
+  if(!pluginOn('reacoes')){toast('Reações estão desligadas nos Plugins.');return}
   showEmote(symbol,ME.name);
+  /* Frente 13: na nuvem a reação viaja pelo servidor (antes só
+     andava no aparelho do mestre e ninguém mais via). */
+  if(typeof CLOUD!=='undefined'&&CLOUD.on){
+    cloudRelay('emote',{symbol:symbol,label:label})
+      .catch(function(e){toast('Reação não chegou à mesa: '+e.message)});
+    return;
+  }
   var msg={kind:'fx-emote',symbol:symbol,label:label,fromName:ME.name,fromId:ME.playerId};
   if(isHost())broadcastFiltered(function(){return msg});
   else if(NET.hostConn)sendTo(NET.hostConn,msg);
+  else toast('Reação só na sua tela: sem conexão com a mesa agora.');
 }
 function ambienteCardHtml(){
   if(!S.ambience)S.ambience={weather:'nenhum',light:'dia'};
@@ -720,25 +734,34 @@ function ambienteCardHtml(){
   }
   var weathers=[['nenhum','Limpo'],['chuva','Chuva'],['neve','Neve'],['neblina','Neblina'],['brasas','Brasas'],['vagalumes','Vaga-lumes']];
   var lights=[['dia','Dia'],['entardecer','Entardecer'],['noite','Noite']];
-  var html='<div class="fx-card"><h3>Ambiente da mesa</h3>'+
-    '<p class="fx-muted">Clima e luz sobre o mapa'+(isHost()?' — como mestre, você publica para todo mundo':' — na sua tela; o mestre pode publicar para a mesa')+
-    '. SoundPad mistura ambientes gerados na hora, sem arquivo nenhum. Reações aparecem para a galera.</p>'+
+  /* Frente 13: cada seção atrás do seu plugin — desligado some,
+     em vez de mostrar as três porque uma estava ligada. */
+  var html='<div class="fx-card"><h3>Ambiente da mesa</h3>';
+  if(pluginOn('clima-luz')){
+    html+='<p class="fx-muted">Clima e luz sobre o mapa'+(isHost()?' — como mestre, você publica para todo mundo':' — na sua tela; o mestre pode publicar para a mesa')+'.</p>'+
     '<div class="fx-row" role="group" aria-label="Clima">'+weathers.map(function(w){
       return '<button class="fx-chip" data-act="weather-set" data-weather="'+w[0]+'" aria-pressed="'+(S.ambience.weather===w[0])+'">'+w[1]+'</button>'}).join('')+'</div>'+
     '<div class="fx-row" style="margin-top:6px" role="group" aria-label="Luz">'+lights.map(function(l){
-      return '<button class="fx-chip" data-act="light-set" data-light="'+l[0]+'" aria-pressed="'+(S.ambience.light===l[0])+'">'+l[1]+'</button>'}).join('')+'</div>'+
-    '<h3 style="margin-top:14px">SoundPad — misture os ambientes</h3><div class="fx-list">'+
+      return '<button class="fx-chip" data-act="light-set" data-light="'+l[0]+'" aria-pressed="'+(S.ambience.light===l[0])+'">'+l[1]+'</button>'}).join('')+'</div>';
+  }
+  if(pluginOn('soundpad')){
+    html+='<h3 style="margin-top:14px">SoundPad — misture os ambientes</h3>'+
+    '<p class="fx-muted">Ambientes gerados na hora, sem arquivo nenhum. O som é só na sua tela.</p><div class="fx-list">'+
     SOUND_LAYERS.map(function(layer){
       var on=!!SOUNDPAD.layers[layer[0]];
       var vol=SOUNDPAD.layers[layer[0]]?SOUNDPAD.layers[layer[0]].volume:0.6;
       return '<div class="fx-item fx-sound-row"><button class="fx-btn small'+(on?' primary':'')+'" data-act="sound-toggle" data-sound="'+layer[0]+'" aria-pressed="'+on+'">'+(on?'■ ':'▶ ')+layer[1]+'</button>'+
         '<input type="range" min="0.05" max="1" step="0.05" value="'+vol+'" data-sound-vol="'+layer[0]+'" aria-label="Volume de '+layer[1]+'"></div>';
     }).join('')+'</div>'+
-    '<div class="fx-row" style="margin-top:8px"><button class="fx-btn small" data-act="sound-stop">Silenciar tudo</button></div>'+
-    '<h3 style="margin-top:14px">Reações</h3><div class="fx-row">'+
+    '<div class="fx-row" style="margin-top:8px"><button class="fx-btn small" data-act="sound-stop">Silenciar tudo</button></div>';
+  }
+  if(pluginOn('reacoes')){
+    html+='<h3 style="margin-top:14px">Reações</h3>'+
+    '<p class="fx-muted">Aparecem flutuando para a galera.</p><div class="fx-row">'+
     EMOTES.map(function(e){return '<button class="fx-chip fx-emote-btn" data-act="emote" data-symbol="'+e[0]+'" data-label="'+e[1]+'" title="'+e[1]+'">'+e[0]+' '+e[1]+'</button>'}).join('')+
-    '</div></div>';
-  return html;
+    '</div>';
+  }
+  return html+'</div>';
 }
 
 

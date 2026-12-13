@@ -40,7 +40,10 @@ function exportDownload(filename,content,type){
    INTERFACE — folha lateral com abas + doca de atalhos
    ============================================================ */
 var SHEET={open:false,tab:'minha-mesa',editingTracker:null,editingCard:null,editingNote:null,viewAs:'eu',addMenu:false,adding:null,panelMenu:null};
-var TABS=[['minha-mesa','Minha mesa'],['tokens','Tokens'],['mapa','Mapa e grids'],['imersao','Imersão'],['caderno','Caderno'],['plugins','Plugins'],['sessao','Sessão'],['testes','Testes']];
+/* Frente 13: TABS virou só o dicionário de títulos (e os atalhos
+   Alt+1..9). A barra de 11 abas saiu da gaveta: navega-se pelos
+   5 destinos e pelo hub de Mais, com "← Mais" para voltar. */
+var TABS=[['minha-mesa','Ficha'],['tokens','Tokens'],['mapa','Mapa e grids'],['imersao','Imersão'],['caderno','Caderno'],['plugins','Plugins'],['sessao','Sessão e presença'],['testes','Testes de aceitação'],['mais','Mais']];
 function openSheet(tab){
   refreshCamp();
   if(tab==='cenario')tab='mapa';
@@ -53,18 +56,20 @@ function closeSheet(){SHEET.open=false;var el=$('#fx-sheet');if(el)el.hidden=tru
 function renderSheet(){
   var el=$('#fx-sheet');if(!el||!SHEET.open)return;
   el.dataset.tab=SHEET.tab;el.className='fx-sheet'+((SHEET.tab==='mapa'||SHEET.tab==='imersao')?' wide':'');
-  el.innerHTML='<div class="fx-head"><div><h2>'+esc((TABS.filter(function(t){return t[0]===SHEET.tab})[0]||['',SHEET.tab==='pdf'?'PDFs':'Frontiers'])[1])+'</h2>'+
+  var _secondary=SHEET.tab!=='minha-mesa'&&SHEET.tab!=='mais';
+  el.innerHTML='<div class="fx-head">'+
+    (_secondary?'<button type="button" class="fx-back" data-act="nav-mais" aria-label="Voltar para Mais">← Mais</button>':'')+
+    '<div><h2>'+esc((TABS.filter(function(t){return t[0]===SHEET.tab})[0]||['',SHEET.tab==='pdf'?'PDFs':'Frontiers'])[1])+'</h2>'+
     '<div class="fx-sub">'+(isHost()?'Você é o mestre':'Jogador')+(roomCode()?' · sala '+esc(roomCode()):'')+' · <span id="fx-save-state">'+esc(saveState)+'</span></div></div>'+
     '<button class="fx-x" data-act="sheet-close" aria-label="Fechar">×</button></div>'+
-    '<nav class="fx-tabs" aria-label="Áreas">'+TABS.map(function(t){
-      return '<button data-act="sheet-tab" data-tab="'+t[0]+'" aria-pressed="'+(SHEET.tab===t[0])+'">'+t[1]+'</button>'}).join('')+'</nav>'+
     '<div class="fx-body" id="fx-sheet-body"></div>';
   renderSheetBody();
 }
 function renderSheetBody(){
   var body=$('#fx-sheet-body');if(!body||!SHEET.open)return;
   var html='';
-  if(SHEET.tab==='minha-mesa')html=tabMinhaMesa();
+  if(SHEET.tab==='mais')html=tabMaisHub();
+  else if(SHEET.tab==='minha-mesa')html=tabMinhaMesa();
   else if(SHEET.tab==='tokens')html=tabTokens();
   else if(SHEET.tab==='mapa')html=tabMapa();
   else if(SHEET.tab==='imersao')html=tabImersao();
@@ -79,12 +84,6 @@ function renderSheetBody(){
   if(keepScroll)body.scrollTop=keepScroll;
   if(SHEET.tab==='mapa')bindMapCanvas();
   if(SHEET.tab==='tokens')renderCropPreview();
-  var tabsNav=document.querySelector('#fx-sheet .fx-tabs');
-  var activeTab=tabsNav&&tabsNav.querySelector('button[aria-pressed="true"]');
-  if(tabsNav&&activeTab){
-    var target=activeTab.offsetLeft-(tabsNav.clientWidth-activeTab.offsetWidth)/2;
-    tabsNav.scrollLeft=Math.max(0,target);
-  }
 }
 function refreshAll(){renderDock();renderWidgets();if(SHEET.open)renderSheet();if(TRAY.open&&!TRAY.animating)renderTray()}
 function renderNetBits(){renderDock();var el=$('#fx-net-status');if(el)el.textContent=netStatusText()}

@@ -98,7 +98,7 @@ function coreLandingHtml(){
     '<section class="home-audience" aria-label="Para quem é">'+
     '<article><h2>Para o grupo de amigos</h2><p>Mesa livre e privada por padrão, só quem tem o código ou o convite entra. Se o mestre quiser, abre para o público com limite de vagas.</p></article>'+
     '<article><h2>Para quem mestrar</h2><p>Prepare mapa, cena e segredo com calma. Revele quando quiser: o que está oculto nem chega ao aparelho dos jogadores.</p></article>'+
-    '<article><h2>Para quem só quer jogar</h2><p>Você não precisa mestrar nem criar nada: código (ou link), seu nome e mapa na tela. Ficha e dados ficam no trilho ao lado.</p></article>'+
+    '<article><h2>Para quem só quer jogar</h2><p>Você não precisa mestrar nem criar nada: código (ou link), seu nome e mapa na tela. Mapa, Ficha, Dados, Chat e Mais ficam sempre à mão.</p></article>'+
     '</section>'+
 
     '<section id="home-comecar" class="core-cards home-start">'+
@@ -152,7 +152,7 @@ function coreLandingHtml(){
     '<li>A campanha salva sozinha no servidor. Semana que vem, é só abrir e continuar.</li></ol></article>'+
     '<article><h3>Para o jogador</h3><ol>'+
     '<li>Abra o link ou digite o código e o seu nome. Sem cadastro.</li>'+
-    '<li>Toque na sua peça e, se aparecer, em “É meu personagem”. Monte a ficha em Minha mesa, com o +.</li>'+
+    '<li>Toque na sua peça e, se aparecer, em “É meu personagem”. Monte a ficha no botão Ficha, com o +.</li>'+
     '<li>Mova sua peça, abra portas, role os dados na bandeja e veja só o que seu personagem alcança.</li>'+
     '<li>Receba pistas e documentos direto na sua tela, com sigilo de verdade.</li></ol></article>'+
     '</div></section>'+
@@ -185,8 +185,8 @@ function homeDemoGuide(){
   guide.innerHTML='<div><strong>Primeira vez? Toque nesta ordem</strong>'+
     '<ol><li>Arraste o Guerreiro e a Mecânica pelo mapa.</li>'+
     '<li>Na barra, abra <b>Dados</b>: o <b>1d20</b> já vem pronto. Toque em <b>Rolar 1d20</b> — sem tocar no d20, senão vira 2d20. A face de cima é o resultado.</li>'+
-    '<li>Abra <b>Minha mesa</b>, toque no <b>+</b> e escolha <b>Barra</b> para montar sua primeira barrinha.</li>'+
-    '<li>Toque em <b>Ocultar</b> no trilho para esconder o tabuleiro inteiro (só o mestre vê esse botão). <b>Mostrar</b> traz de volta, sem spoiler.</li></ol><p>Pode fechar este guia: a mesa continua aberta.</p></div>'+
+    '<li>Abra <b>Ficha</b>, toque no <b>+</b> e escolha <b>Barra</b> para montar sua primeira barrinha.</li>'+
+    '<li>Em <b>Mais → Ocultar tabuleiro</b> você esconde o tabuleiro inteiro (só o mestre vê essa opção). <b>Mostrar tabuleiro</b> traz de volta, sem spoiler.</li></ol><p>Pode fechar este guia: a mesa continua aberta.</p></div>'+
     '<button class="fx-btn small primary" data-home="fechar-guia">Entendi, bora jogar</button>';
   host.insertBefore(guide,host.firstChild);
 }

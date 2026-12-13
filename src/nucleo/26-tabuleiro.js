@@ -36,7 +36,8 @@ function coreBoardHtml(){
     '<div class="core-row">'+
     (gm?'<button class="fx-btn small" data-core-board="copy-code" title="Copia o link da sala para mandar no grupo">Copiar link de convite</button>':'')+
     '<button class="fx-btn small primary" id="core-save-btn" data-core-board="save">Salvar</button>'+
-    '<button class="fx-btn small" data-core-board="leave">Sair da mesa</button></div></header>'+
+    '<button class="fx-btn small" data-core-board="leave">Sair da mesa</button>'+
+    '<button type="button" class="fx-btn small fx-help-top" data-act="fx-help" aria-label="Ajuda rápida: onde fica cada coisa">?</button></div></header>'+
     '<nav class="core-panels-nav" aria-label="Painéis da mesa">'+
     ['Combate','Fichas','Cenas','Chat','Mais'].map(function(label){
       var open=CORE.panel===label;
@@ -98,7 +99,7 @@ function coreSelectedHtml(){
     '<button class="fx-btn small" data-core-token="close">Fechar</button></div>'+
     (t.notes&&(gm||mine)?'<p class="fx-muted">'+esc(t.notes)+'</p>':'')+
     '<p class="fx-muted">Ficha da peça (compartilhada com a mesa): nome, PV, condições e ficha em Fichas. '+
-    'Sua ficha pessoal em Minha mesa é só sua, até você compartilhar um bloco.</p></div>';
+    'Sua ficha pessoal, no botão Ficha, é só sua, até você compartilhar um bloco.</p></div>';
 }
 function coreBindBoard(){
   coreRenderSaveBits();
@@ -169,6 +170,12 @@ document.addEventListener('click',function(e){
   var panelBtn=e.target.closest&&e.target.closest('[data-core-panel]');
   if(panelBtn){
     CORE.panel=CORE.panel===panelBtn.dataset.corePanel?'':panelBtn.dataset.corePanel;
+    /* Frente 13: uma gaveta por vez — painel do núcleo fecha
+       folha lateral e bandeja de dados */
+    if(CORE.panel){
+      if(typeof closeSheet==='function')closeSheet();
+      if(typeof TRAY!=='undefined'&&TRAY.open&&typeof closeTray==='function')closeTray();
+    }
     coreRender();renderDock();return;
   }
   var btn=e.target.closest&&e.target.closest('[data-core-board],[data-core-token]');
