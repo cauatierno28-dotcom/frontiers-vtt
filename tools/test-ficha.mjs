@@ -1,4 +1,6 @@
-/* Testes puros de ficha/magias/gerador — sem DOM.
+/* Testes puros de ficha/magias/imagem pronta — sem DOM.
+   (Testes do gerador desenhado removidos: Cauã desistiu dele em 13/12/2026;
+   ficou só colocar imagem pronta. Ícones seguem em test-assets.)
    Carrega public/js/ficha.js num sandbox vm (só a lógica pura roda sem document). */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -11,7 +13,7 @@ const fonte = readFileSync(join(aqui, '..', 'public', 'js', 'ficha.js'), 'utf8')
 const sandbox = { module: { exports: {} }, console };
 vm.runInNewContext(fonte, sandbox, { filename: 'ficha.js' });
 const L = sandbox.module.exports;
-assert.ok(L && L.gerarSVGPersonagem, 'lógica pura exportada via module.exports');
+assert.ok(L && L.normalizarFicha, 'lógica pura exportada via module.exports');
 
 let passaram = 0;
 const igual = (a, b, msg) => assert.equal(JSON.stringify(a), JSON.stringify(b), msg); // objetos vêm de outro realm (vm)
@@ -89,49 +91,6 @@ teste('magia: saldo, falta, sem recurso, custo zero e gasto sem mutar', () => {
   assert.equal(L.gastarRecurso(ficha, cara).ok, false);
 });
 
-teste('gerador: SVG válido, camadas e fundo transparente de verdade', () => {
-  const svg = L.gerarSVGPersonagem({ cabeca: 'chapeu-mago', arma: 'espada', mao2: 'escudo',
-    capa: 'roxo', fundo: 'transparente', expressao: 'feliz' });
-  assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 200 260"/);
-  assert.ok(!svg.includes('<rect width="200" height="260"'), 'transparente não pinta fundo');
-  assert.ok(svg.length > 1500, 'arte em camadas, não um retângulo');
-  const noite = L.gerarSVGPersonagem({ fundo: 'noite' });
-  assert.ok(noite.includes('#1b1e3a'), 'fundo noite presente');
-  const padrao = L.gerarSVGPersonagem(null);
-  assert.match(padrao, /<\/svg>$/);
-});
-
-teste('gerador: preset Ryn é gosma escura roxa de olhos brancos', () => {
-  const ryn = L.PRESETS.find((p) => p.id === 'ryn');
-  assert.ok(ryn, 'preset Ryn existe');
-  const svg = L.gerarSVGPersonagem(ryn.config);
-  assert.ok(svg.includes('#2e1a47'), 'corpo roxo escuro');
-  assert.ok(svg.includes('fill="#ffffff"'), 'olhos brancos');
-});
-
-teste('gerador: opções cobrem o pedido e config inválida normaliza', () => {
-  for (const chave of ['pele', 'corpo', 'cabelo', 'cabeloCor', 'roupa', 'roupaCor', 'cabeca',
-    'capa', 'arma', 'mao2', 'oculos', 'extras', 'expressao', 'pose', 'fundo']) {
-    assert.ok(L.OPCOES[chave].length >= 3, chave + ' tem opções');
-  }
-  assert.ok(L.OPCOES.cabeca.some((o) => o.id === 'chapeu-mago'));
-  assert.ok(L.OPCOES.mao2.some((o) => o.id === 'livro'));
-  assert.ok(L.OPCOES.mao2.some((o) => o.id === 'tocha'));
-  const cfg = L.normalizarConfig({ cabelo: 'inexistente', extras: ['barba', 'lixo'] });
-  assert.equal(cfg.cabelo, L.CONFIG_PADRAO.cabelo);
-  igual(cfg.extras, ['barba']);
-});
-
-teste('gerador: aleatório com rng fixo é determinístico e válido', () => {
-  let semente = 42;
-  const rng = () => { semente = (semente * 1103515245 + 12345) % 2147483648; return semente / 2147483648; };
-  const a = L.configAleatoria(rng);
-  semente = 42;
-  igual(L.configAleatoria(rng), a);
-  assert.equal(a.fundo, 'transparente');
-  assert.match(L.gerarSVGPersonagem(a), /<\/svg>$/);
-});
-
 teste('escapar HTML de texto do usuário', () => {
   assert.equal(L.esc('<script>"x"</script>'), '&lt;script&gt;&quot;x&quot;&lt;/script&gt;');
 });
@@ -154,30 +113,6 @@ teste('contrato do servidor: rolagem oficial dice/mode/advantage', () => {
   igual(L.converterRolagem('2d6', 0, 'normal', 'Raio').dice, [{ count: 2, sides: 6 }]);
   assert.equal(L.converterRolagem('2d6', 0, 'normal', 'Raio').advantage, undefined);
   assert.equal(L.converterRolagem('abc', 0, 'normal', 'X'), null);
-});
-
-teste('gerador chibi: categorias novas, toda opção renderiza sem NaN/undefined', () => {
-  for (const chave of ['olhos', 'olhosCor', 'boca', 'sobrancelha', 'cabeloTras', 'detalheCor']) {
-    assert.ok(L.OPCOES[chave].length >= 6, chave + ' tem opções de sobra');
-  }
-  assert.ok(L.OPCOES.cabelo.length >= 12 && L.OPCOES.roupa.length >= 11 && L.OPCOES.cabeca.length >= 13);
-  for (const chave of Object.keys(L.OPCOES)) {
-    for (const o of L.OPCOES[chave]) {
-      const cfg = chave === 'extras' ? { extras: [o.id] } : { [chave]: o.id };
-      const svg = L.gerarSVGPersonagem(cfg);
-      assert.match(svg, /<\/svg>$/, chave + '=' + o.id);
-      assert.ok(!/NaN|undefined/.test(svg), chave + '=' + o.id + ' sem NaN/undefined');
-    }
-  }
-  for (const preset of L.PRESETS) assert.match(L.gerarSVGPersonagem(preset.config), /<\/svg>$/, preset.id);
-});
-
-teste('gerador chibi: config antiga (expressao/cabelo longo) continua válida', () => {
-  const antiga = L.normalizarConfig({ expressao: 'feliz', cabelo: 'longo', roupa: 'tunica' });
-  assert.equal(antiga.olhos, 'fechados');
-  assert.equal(antiga.boca, 'aberta');
-  assert.equal(antiga.cabeloTras, 'longo');
-  assert.match(L.gerarSVGPersonagem({ expressao: 'bravo', cabelo: 'tranca' }), /<\/svg>$/);
 });
 
 teste('minha imagem: validação de tipo e tamanho com aviso claro', () => {
@@ -208,6 +143,17 @@ teste('minha imagem: recorte cover + zoom + posição, ajuste normalizado', () =
   assert.ok(retrato.retrato.origem.startsWith('data:image/png'));
   const gigante = L.normalizarFicha({ retrato: { tipo: 'imagem', imagem: 'x'.repeat(900001) } }, 'eu');
   assert.equal(gigante.retrato.imagem, '');
+});
+
+teste('retrato antigo do gerador desenhado não quebra a ficha', () => {
+  const comImagem = L.normalizarFicha({ nome: 'Antigo', retrato: { tipo: 'gerador',
+    imagem: 'data:image/svg+xml;charset=utf-8,%3Csvg%3E', config: { cabelo: 'longo' } } }, 'eu');
+  assert.equal(comImagem.retrato.tipo, 'imagem', 'imagem já exportada é mantida');
+  assert.ok(comImagem.retrato.imagem.startsWith('data:image/svg'));
+  assert.equal(comImagem.retrato.config, undefined, 'config desenhada descartada');
+  const semImagem = L.normalizarFicha({ retrato: { tipo: 'gerador', config: { pele: 'p2' } } }, 'eu');
+  assert.equal(semImagem.retrato.tipo, 'nenhum', 'sem imagem vira placeholder');
+  assert.equal(semImagem.retrato.imagem, '');
 });
 
 console.log('\n' + passaram + ' testes passaram.');
