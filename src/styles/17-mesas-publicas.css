@@ -1,0 +1,5 @@
+/* Mesas públicas abertas (Frente 9) */
+.public-tables-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:12px 0}
+.public-table{display:flex;flex-direction:column;justify-content:space-between;gap:10px}
+.public-table h3{margin:0 0 4px}
+.home-public-name{max-width:320px}

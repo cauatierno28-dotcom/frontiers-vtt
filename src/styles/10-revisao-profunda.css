@@ -1,0 +1,54 @@
+
+/* ============================================================
+   REVISÃO PROFUNDA — coerência, limpeza e nada cobrindo nada.
+   Verde-escuro e cobre em tudo; o trilho sempre alcançável.
+   ============================================================ */
+/* o tema "frontiers" jogava azul claro nos botões principais */
+[data-theme="frontiers"]{--gold:#e8b64c;--accent:#c47b3a}
+/* topo da mesa: código da sala nunca quebra no meio */
+button[aria-label^="Cena "] span:first-child,button[aria-label^="Cena "] span:last-child{white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important}
+/* painel do app fica acima dos flutuantes, abaixo do trilho */
+aside[aria-label^="Painel"]{z-index:2147482950!important}
+button[aria-label^="Cena "] span:last-child{font-size:10.5px!important}
+button[aria-label^="Cena "] .font-mono{letter-spacing:.06em!important}
+@media(max-width:767px){.fx-widget{max-height:52dvh}}
+/* painéis do app param antes do trilho, também no celular */
+@media(max-width:767px){
+  aside[aria-label^="Painel"]{left:8px!important;right:66px!important;width:auto!important;max-width:none!important}
+}
+/* Dados no trilho: destaque sem parecer já aberto; aberto = cobre cheio */
+#fx-dock .fx-rail-dice{background:rgba(196,123,58,.22);color:#ffd98a;border-color:rgba(237,164,94,.55);box-shadow:none}
+#fx-dock .fx-rail-dice .fx-rail-ico{color:#eda45e}
+#fx-dock .fx-rail-dice:hover{background:rgba(196,123,58,.34);color:#fff3dc}
+#fx-dock .fx-rail-dice.fx-rail-active{background:linear-gradient(180deg,var(--fx-copper-hi),var(--fx-copper))!important;color:#1d1005!important;border-color:transparent!important}
+#fx-dock .fx-rail-dice.fx-rail-active .fx-rail-ico{color:#1d1005}
+/* aviso discreto: pequeno, no topo, sem cobrir as abas por muito tempo */
+.fx-toast{top:calc(64px + env(safe-area-inset-top,0px));bottom:auto;padding:9px 13px;font-size:13.5px;max-width:min(92vw,440px);text-align:center}
+/* bandeja: rola por dentro e o Rolar fica grudado embaixo, sempre visível */
+#fx-tray{overflow-y:auto;overscroll-behavior:contain}
+.fx-rollbar{position:sticky;bottom:0;background:linear-gradient(180deg,rgba(10,23,18,0),#0a1712 38%);z-index:4}
+.fx-stage{min-height:200px}
+/* dados descansando na mesa antes de rolar */
+.fx-rest-dice{position:absolute;inset:0;display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:center;align-content:center;padding:26px;pointer-events:none}
+.fx-rest-die{display:flex;flex-direction:column;align-items:center;gap:2px;color:#f2ead8}
+.fx-rest-die svg{width:58px;height:58px;fill:var(--die);stroke:rgba(255,240,214,.85);stroke-width:1.4;stroke-linejoin:round;filter:drop-shadow(0 10px 14px rgba(0,0,0,.55))}
+.fx-rest-die em{font-style:normal;font-weight:850;font-size:12px;color:#e9dcc0;text-shadow:0 2px 6px #000}
+@media(max-width:560px){.fx-rest-die svg{width:46px;height:46px}}
+/* selo de quantidade não come o rótulo do dado */
+.fx-die-count{top:2px;right:2px;min-width:19px;height:19px;line-height:19px;font-size:10.5px}
+.fx-die-minus{bottom:2px;left:2px}
+.fx-die-tile{padding-top:9px}
+/* símbolos da ficha: uma fileira só, como na foto */
+.fx-symrow{flex-wrap:nowrap;gap:10px}
+.fx-sym{flex:1 1 0;max-width:46px;width:auto;height:auto;aspect-ratio:1}
+@media(max-width:560px){.fx-sym{max-width:42px}}
+/* painéis flutuantes nunca passam da tela nem ficam sob o trilho */
+.fx-widget{max-width:min(92vw,calc(100vw - 84px))}
+/* durante a animação, só o dado 3D/2D aparece (sem o descansando embaixo) */
+.fx-stage:has(canvas) .fx-rest-dice,.fx-stage:has(canvas) .fx-stage-hint{display:none}
+/* botão de tirar dado fora do rótulo */
+.fx-dicebar{padding-left:10px;padding-right:10px}
+.fx-die-minus{left:-7px;bottom:-7px;z-index:3;background:#0d2018}
+/* textos que cortavam no meio passam a quebrar com calma */
+aside[aria-label^="Painel"] p{white-space:normal}
+body.fx-landing button .truncate{white-space:normal!important}

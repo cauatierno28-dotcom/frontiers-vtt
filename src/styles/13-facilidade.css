@@ -1,0 +1,52 @@
+/* Frente 5 — facilidade estilo Cobalto: gavetas, temas, ajuda,
+   macros, ficha arrastável, foco visível e redução de movimento. */
+:root{--fx-accent:#b87333;--fx-font-scale:1}
+html{font-size:calc(16px*var(--fx-font-scale))}
+html[data-fx-theme="roxo"]{--bg:#120a1e;--surface:#1d1230;--surface-2:#281a42;--text:#f2ecff;--dim:#b9a8d9;--border:#3d2a63;--accent:var(--fx-accent)}
+html[data-fx-theme="pergaminho"]{--bg:#f3e9d2;--surface:#fff8e8;--surface-2:#efe0bd;--text:#2b2114;--dim:#6b5a3e;--border:#d8c49a;--accent:var(--fx-accent);color-scheme:light}
+html[data-fx-theme="contraste"]{--bg:#000;--surface:#0a0a0a;--surface-2:#161616;--text:#fff;--dim:#e8e8e8;--border:#fff;--accent:var(--fx-accent)}
+html[data-fx-theme="floresta"]{--accent:var(--fx-accent)}
+html[data-fx-density="compacta"] .fx-btn,html[data-fx-density="compacta"] .fx-chip{min-height:34px;padding:6px 10px}
+html[data-fx-density="folgada"] .fx-btn,html[data-fx-density="folgada"] .fx-chip{min-height:52px;padding:14px 18px;font-size:1.05em}
+html.fx-reduced-motion *,html.fx-reduced-motion *::before,html.fx-reduced-motion *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+:focus-visible{outline:3px solid var(--fx-accent);outline-offset:2px;border-radius:6px}
+
+/* gaveta: desliza da lateral, nunca empilha sobre a mesa */
+.fx-sheet.fx-drawer{transition:transform .22s ease,opacity .22s ease;max-height:100dvh}
+@media(max-width:760px){
+  .fx-sheet.fx-drawer{left:0;right:64px;width:auto;top:0;bottom:0;border-radius:0 18px 18px 0}
+}
+@media(min-width:1100px){
+  .fx-sheet.fx-drawer{width:min(460px,38vw)}
+  .fx-sheet.fx-drawer.wide{width:min(680px,52vw)}
+}
+.fx5-help-btn{width:36px;height:36px;border-radius:50%;border:1px solid var(--border,#3d2a63);
+  background:var(--surface-2,#281a42);color:var(--text,#fff);font-weight:900;cursor:pointer;flex:none}
+.fx5-help{border:1px solid var(--fx-accent);border-radius:14px;padding:12px 14px;margin-bottom:12px;
+  background:color-mix(in srgb,var(--fx-accent) 12%,transparent)}
+.fx5-help p{margin:6px 0 0;line-height:1.5}
+.fx5-theme-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.fx5-theme{text-align:left;border-radius:14px;padding:14px;cursor:pointer;border:2px solid transparent;
+  display:flex;flex-direction:column;gap:4px;min-height:76px}
+.fx5-theme[aria-pressed="true"]{border-color:var(--fx-accent)}
+.fx5-theme-floresta{background:#0d2419;color:#eafff2}
+.fx5-theme-roxo{background:#1d1230;color:#f2ecff}
+.fx5-theme-pergaminho{background:#fff8e8;color:#2b2114}
+.fx5-theme-contraste{background:#000;color:#fff;border-color:#fff}
+.fx5-swatch{width:40px;height:40px;border-radius:50%;border:3px solid transparent;cursor:pointer}
+.fx5-swatch[aria-pressed="true"]{border-color:#fff;box-shadow:0 0 0 2px var(--fx-accent)}
+.fx5-dragbar{display:flex;gap:6px;align-items:center;margin-bottom:8px}
+.fx5-drag{cursor:grab;border:1px dashed var(--border,#3d2a63);background:transparent;color:var(--dim,#b9a8d9);
+  border-radius:10px;padding:6px 10px;font-size:12px}
+.fx5-drag:active{cursor:grabbing}
+.fx5-move{width:32px;height:32px;border-radius:10px;border:1px solid var(--border,#3d2a63);
+  background:var(--surface-2,#281a42);color:var(--text,#fff);cursor:pointer}
+.fx5-rings{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.fx5-ring{width:34px;height:34px;border-radius:50%;background:transparent;border:5px solid;cursor:pointer;padding:0}
+.fx5-macro-row{justify-content:space-between;margin:6px 0}
+.fx5-keys{margin:0;padding-left:18px;line-height:2}
+.fx5-keys kbd{background:var(--surface-2,#281a42);border:1px solid var(--border,#3d2a63);
+  border-bottom-width:3px;border-radius:6px;padding:1px 7px;font-family:inherit}
+@media(prefers-reduced-motion:reduce){
+  .fx-sheet.fx-drawer{transition:none}
+}

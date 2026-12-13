@@ -1,0 +1,10 @@
+
+.fx-receipt{max-height:168px;overflow:auto}
+.fx-tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:6px}
+.fx-tabs::-webkit-scrollbar{display:none}
+.fx-tabs button{flex:none}
+.fx-panelpick{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.fx-panelpick button{text-align:left;font-size:13px;line-height:1.25;padding:10px 12px}
+.fx-live-tools button{min-height:40px;padding:7px 11px;font-size:13.5px}
+button[aria-label^="Cena "]{overflow:hidden}
+button[aria-label^="Cena "]>*{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}button[aria-label^="Cena "] span span{display:inline}

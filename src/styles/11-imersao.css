@@ -1,0 +1,20 @@
+/* Frente 3 — gráficos e imersão */
+.fx-mapwrap{position:relative;overflow:hidden;border-radius:18px}
+#fx-immersion-canvas{position:absolute;z-index:3;touch-action:none}
+.fx-mapwrap.fx-cam-aerea #fx-map-canvas,.fx-mapwrap.fx-cam-aerea #fx-immersion-canvas{transform:perspective(900px) rotateX(18deg) scale(1.04);transform-origin:50% 65%}
+.fx-mapwrap.fx-cam-iso #fx-map-canvas,.fx-mapwrap.fx-cam-iso #fx-immersion-canvas{transform:perspective(1000px) rotateX(34deg) rotateZ(-18deg) scale(1.08);transform-origin:50% 60%}
+.fx-imm-hero{background:linear-gradient(145deg,rgba(18,60,42,.92),rgba(48,31,18,.92));border:1px solid rgba(224,154,84,.45)}
+.fx-doc-item{align-items:stretch}
+.fx-doc-cover{min-height:74px;border-radius:12px;display:flex;align-items:flex-end;padding:12px;margin-bottom:10px;color:#f7ead0;font-family:Cinzel,Georgia,serif;font-weight:800;box-shadow:inset 0 0 0 1px rgba(255,220,170,.25),0 10px 24px rgba(0,0,0,.28)}
+.fx-doc-cover.livro{background:linear-gradient(135deg,#3b1d12,#7a3b1e 55%,#241109)}
+.fx-doc-cover.carta{background:linear-gradient(135deg,#e8dcc0,#cbb98f);color:#3a2a16}
+.fx-doc-cover.pergaminho{background:radial-gradient(circle at 30% 20%,#f3e3ba,#c9a86a 70%,#8a6a38);color:#3a2a16}
+.fx-doc-reader{position:fixed;inset:0;z-index:120;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(2,8,6,.78);backdrop-filter:blur(5px)}
+.fx-doc-book{position:relative;width:min(620px,100%);max-height:92vh;overflow:auto;border-radius:18px;padding:28px;background:linear-gradient(160deg,#f4e7c8,#dec79c);color:#33240f;box-shadow:0 28px 80px rgba(0,0,0,.55),inset 0 0 0 1px rgba(90,60,20,.35)}
+.fx-doc-book.livro{background:linear-gradient(160deg,#f7ecd2,#e3cfa3)}
+.fx-doc-book.pergaminho{border-radius:28px 12px 28px 12px}
+.fx-doc-book h2{font-family:Cinzel,Georgia,serif;margin:4px 36px 16px 0;color:#3a2410}
+.fx-doc-kicker{text-transform:uppercase;letter-spacing:.16em;font-size:11px;font-weight:900;color:#8a5a28}
+.fx-doc-page{min-height:220px;font-family:Georgia,serif;font-size:18px;line-height:1.65;white-space:normal}
+.fx-doc-book .fx-x{position:absolute;top:12px;right:12px}
+@media(max-width:640px){.fx-doc-book{padding:20px}.fx-doc-page{font-size:16px;min-height:180px}}

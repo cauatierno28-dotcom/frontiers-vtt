@@ -1,0 +1,16 @@
+
+/* Bandeja facilitada: Rolar sempre à vista */
+.fx-rollbar{display:flex;gap:8px;margin:0 12px 10px}
+.fx-roll-main{flex:1;min-height:56px;font-size:18px;border-radius:15px}
+#fx-tray-status:empty{display:none}
+.fx-empty-saved{padding-top:16px!important;padding-bottom:16px!important}
+button[aria-label^="Cena "]{min-width:0}
+button[aria-label^="Cena "] span,button[aria-label^="Cena "] div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+@media(max-width:760px){
+  #fx-tray.dock-bottom{height:min(90dvh,780px)}
+  .fx-stage{min-height:186px;margin:10px 12px}
+  .fx-receipt{margin:0 12px 8px;padding:8px 11px;min-height:0}
+  .fx-dicepick button{min-height:46px;min-width:48px}
+  #fx-dock button{padding:8px 10px;font-size:13px}
+  .fx-tray-top{padding:10px 14px 6px}
+}

@@ -1,0 +1,47 @@
+/* Contas de usuário (Frente 4): botão discreto e painel limpo. */
+.fx-conta-btn{position:fixed;top:12px;right:12px;z-index:1200;display:flex;align-items:center;gap:8px;
+  padding:6px 14px 6px 8px;border-radius:999px;border:1px solid rgba(201,141,74,.55);
+  background:rgba(10,26,22,.92);color:#f3e9d2;font:600 14px/1.2 system-ui,sans-serif;cursor:pointer;
+  box-shadow:0 6px 20px rgba(0,0,0,.35)}
+.fx-conta-btn:hover{border-color:#c98d4a}
+.fx-conta-avatar{border-radius:50%;object-fit:cover;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.fx-conta-letra{background:#14532d;color:#f3e9d2;font-weight:700}
+.fx-conta-fundo{position:fixed;inset:0;z-index:1300;background:rgba(4,12,10,.72);
+  display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:24px 14px}
+.fx-conta-card{position:relative;width:min(440px,100%);background:#0c211b;color:#f3e9d2;
+  border:1px solid rgba(201,141,74,.5);border-radius:18px;padding:26px 24px;
+  font-family:system-ui,sans-serif;box-shadow:0 24px 60px rgba(0,0,0,.5)}
+.fx-conta-card h2{font-family:Cinzel,serif;margin:0 0 8px;font-size:26px}
+.fx-conta-card h3{margin:22px 0 10px;font-size:16px;color:#e8c48a}
+.fx-conta-sub{color:#b9c9bf;margin:4px 0 14px;font-size:14px;line-height:1.45}
+.fx-conta-fechar{position:absolute;top:10px;right:14px;background:none;border:none;color:#b9c9bf;
+  font-size:26px;cursor:pointer;line-height:1}
+.fx-conta-campo{display:block;margin:12px 0}
+.fx-conta-campo span{display:block;font-size:13px;color:#b9c9bf;margin-bottom:5px}
+.fx-conta-campo input,.fx-conta-convite select{width:100%;box-sizing:border-box;padding:11px 12px;
+  border-radius:10px;border:1px solid rgba(185,201,191,.35);background:#071712;color:#f3e9d2;font-size:15px}
+.fx-conta-primario{width:100%;padding:13px;border:none;border-radius:12px;margin-top:14px;cursor:pointer;
+  background:linear-gradient(180deg,#d9a35c,#b87a34);color:#1c1206;font-weight:800;font-size:16px}
+.fx-conta-secundario{padding:10px 14px;border-radius:10px;margin-top:10px;cursor:pointer;
+  border:1px solid rgba(201,141,74,.55);background:transparent;color:#f3e9d2;font-weight:600}
+.fx-conta-links{display:flex;justify-content:space-between;margin-top:16px}
+.fx-conta-links button{background:none;border:none;color:#e8c48a;cursor:pointer;font-size:14px;padding:0}
+.fx-conta-msg{min-height:20px;font-size:14px;margin:10px 0 0}
+.fx-conta-msg.erro{color:#ff9d8a}.fx-conta-msg.ok{color:#9fe3b1}
+.fx-conta-codigo{font-size:22px;letter-spacing:2px;text-align:center;padding:16px;border:1px dashed #c98d4a;
+  border-radius:12px;background:#071712;word-break:break-all}
+.fx-conta-perfil{display:flex;gap:16px;align-items:center}
+.fx-conta-mesa{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 14px;
+  margin:8px 0;border:1px solid rgba(185,201,191,.25);border-radius:12px;color:#f3e9d2;text-decoration:none}
+.fx-conta-mesa small{display:block;color:#b9c9bf;margin-top:2px}
+.fx-conta-mesa:hover{border-color:#c98d4a}
+.fx-conta-convite{display:flex;gap:10px;align-items:center}
+.fx-conta-convite select{width:auto;flex:1}
+.fx-conta-convite-link{word-break:break-all;color:#9fe3b1;font-size:13px}
+.fx-conta-membro{display:flex;align-items:center;gap:10px;padding:8px 0}
+.fx-conta-membro span{flex:1}
+.fx-conta-membro button{background:none;border:1px solid rgba(255,157,138,.6);color:#ff9d8a;
+  border-radius:8px;padding:5px 10px;cursor:pointer}
+.fx-conta-perfil-editar{margin-top:18px}
+.fx-conta-perfil-editar summary{cursor:pointer;color:#e8c48a}
+@media (max-width:640px){.fx-conta-btn{top:auto;bottom:86px;right:10px}}

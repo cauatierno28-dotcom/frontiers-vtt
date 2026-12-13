@@ -1,0 +1,13 @@
+# Render Blueprint — alternativa gratuita (disco temporário no Free;
+# para campanha longa prefira Railway com volume, ver docs/PUBLICAR-NA-NUVEM.md)
+services:
+  - type: web
+    name: frontiers-vtt
+    runtime: node
+    plan: free
+    buildCommand: npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "20"

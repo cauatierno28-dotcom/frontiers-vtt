@@ -1,0 +1,149 @@
+
+/* ============================================================
+   FRONTIERS PREMIUM — facilitado, verde-escuro e cobre,
+   arte pintada em tudo, sem competir com o jogo.
+   ============================================================ */
+:root{--fx-ink:#f2ead8;--fx-copper-hi:#eda45e;--fx-copper:#c47b3a;--fx-copper-lo:#8a5426;--fx-forest:#0a1a12;--fx-moss:#163025;--fx-line2:#35543f}
+html{scrollbar-color:#35543f #07130e}
+body{background:#07130e}
+::selection{background:rgba(196,123,58,.55);color:#fff8ea}
+button{transition:transform .12s ease,border-color .15s ease,background-color .15s ease,box-shadow .15s ease}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--fx-copper-hi);outline-offset:2px}
+.font-display{font-family:Cinzel,Georgia,'Times New Roman',serif}
+
+/* ---------- entrada: entender em segundos ---------- */
+.fx-hero{min-height:clamp(330px,54dvh,540px);display:flex;align-items:flex-end;isolation:isolate}
+.fx-hero>div:first-child img{object-position:center 42%}
+.fx-hero::after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;
+  background:linear-gradient(90deg,rgba(4,12,8,.78) 0%,rgba(4,12,8,.38) 46%,transparent 72%),
+             linear-gradient(0deg,#07130e 2%,transparent 42%)}
+.fx-hero-copy{position:relative;z-index:2;padding-bottom:26px!important}
+body.fx-landing h1{font-size:clamp(34px,6vw,64px)!important;line-height:1.04!important;letter-spacing:.01em!important;text-wrap:balance;text-shadow:0 4px 30px rgba(0,0,0,.85)}
+body.fx-landing h1+p{font-size:clamp(15px,2vw,18px)!important;color:#f5eedd!important;max-width:34rem}
+body.fx-landing main{max-width:72rem}
+.fx-entry-card{position:relative;overflow:hidden;border:1px solid rgba(237,164,94,.38)!important;
+  background:linear-gradient(160deg,rgba(22,48,37,.96),rgba(10,26,18,.97))!important;
+  box-shadow:0 24px 50px -22px rgba(0,0,0,.85),inset 0 1px 0 rgba(255,235,200,.09)}
+.fx-entry-card::before{content:"";position:absolute;inset:0;opacity:.16;background-size:cover;background-position:center;pointer-events:none}
+.fx-entry-join::before{background-image:url(assets/art/cena-taverna.webp)}
+.fx-entry-create::before{background-image:url(assets/art/map-masmorra.webp)}
+.fx-entry-card>*{position:relative}
+body.fx-landing input{min-height:52px!important;font-size:16px!important;border-radius:14px!important}
+.fx-demo-btn{min-height:58px!important;font-size:16px!important;border:1px solid rgba(232,182,76,.65)!important;
+  background:linear-gradient(180deg,rgba(35,61,45,.95),rgba(14,33,25,.97))!important;
+  box-shadow:0 18px 38px -18px rgba(0,0,0,.9),inset 0 1px 0 rgba(255,235,200,.12)}
+.fx-demo-btn:hover{border-color:#e8b64c!important;transform:translateY(-1px)}
+.fx-create-btn{min-height:58px!important;font-size:17px!important;color:#1d1005!important;
+  background:linear-gradient(180deg,var(--fx-copper-hi),var(--fx-copper) 55%,#a8642c)!important;
+  box-shadow:0 16px 34px -12px rgba(196,123,58,.75),inset 0 1px 0 rgba(255,240,214,.65)}
+.fx-create-btn:hover{transform:translateY(-1px);box-shadow:0 20px 40px -12px rgba(196,123,58,.85),inset 0 1px 0 rgba(255,240,214,.65)}
+.fx-join-btn{min-height:52px!important;font-size:16px!important;color:#1d1005!important;
+  background:linear-gradient(180deg,#f0c46a,#d99a35)!important;box-shadow:0 14px 30px -14px rgba(217,154,53,.8)}
+body.fx-landing:not(.fx-show-extras) [data-fx-secondary]{display:none!important}
+.fx-extras-btn{display:flex;width:100%;align-items:center;justify-content:center;gap:8px;min-height:52px;margin:22px 0 6px;
+  border-radius:16px;border:1px dashed rgba(237,164,94,.45);background:rgba(14,33,25,.72);color:#e9dcc0;
+  font-size:15px;font-weight:750;cursor:pointer}
+.fx-extras-btn:hover{border-color:var(--fx-copper-hi);color:#fff3dc}
+.fx-showcase{margin:26px 0 4px}
+.fx-showcase h2{font-family:Cinzel,Georgia,serif;font-size:clamp(20px,3vw,27px);margin:0 0 4px;color:var(--fx-ink)}
+.fx-showcase p{margin:0 0 14px;color:#a9bfae;font-size:14.5px}
+.fx-showcase-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.fx-showcase figure{margin:0;position:relative;border-radius:18px;overflow:hidden;border:1px solid rgba(237,164,94,.3);
+  box-shadow:0 20px 42px -20px rgba(0,0,0,.9);aspect-ratio:4/3;background:#0e2119}
+.fx-showcase img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .5s ease}
+.fx-showcase figure:hover img{transform:scale(1.05)}
+.fx-showcase figcaption{position:absolute;left:0;right:0;bottom:0;padding:22px 12px 10px;font-weight:800;font-size:14px;color:#fff6e3;
+  background:linear-gradient(0deg,rgba(3,9,6,.88),transparent);text-shadow:0 2px 8px #000}
+@media(max-width:760px){
+  .fx-hero{min-height:308px}
+  .fx-showcase-grid{grid-template-columns:1fr 1fr}
+  body.fx-landing h1+p{display:block!important}
+}
+
+/* ---------- doca: três botões, o resto atrás de "Mais" ---------- */
+#fx-dock{left:50%;right:auto;transform:translateX(-50%);bottom:calc(12px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+  flex-direction:column;align-items:center;gap:8px}
+body.fx-landing #fx-dock,body.fx-landing #fx-widgets,
+body.fx-modal-open #fx-dock,body.fx-modal-open #fx-widgets{display:none!important}
+.fx-dock-main,.fx-dock-more{display:flex;gap:6px;align-items:stretch;padding:6px;border-radius:20px;
+  background:rgba(7,19,14,.92);border:1px solid rgba(237,164,94,.4);
+  box-shadow:0 22px 48px -14px rgba(0,0,0,.9),inset 0 1px 0 rgba(255,235,200,.1);backdrop-filter:blur(10px)}
+.fx-dock-more{display:none}
+#fx-dock.expanded .fx-dock-more{display:flex;animation:fx-rise .18s ease-out both}
+@keyframes fx-rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+#fx-dock button{min-height:50px;padding:8px 16px;border-radius:14px;border:1px solid transparent;background:transparent;
+  box-shadow:none;font-size:14px;backdrop-filter:none}
+#fx-dock button:hover{border-color:rgba(237,164,94,.55);background:rgba(22,48,37,.85)}
+#fx-dock .fx-dock-dice{background:linear-gradient(180deg,var(--fx-copper-hi),var(--fx-copper));color:#1d1005;
+  box-shadow:0 12px 26px -10px rgba(196,123,58,.85),inset 0 1px 0 rgba(255,240,214,.65)}
+#fx-dock .fx-dock-dice .fx-ico{color:#1d1005;font-size:20px}
+#fx-dock .fx-dock-dice:hover{background:linear-gradient(180deg,#f4b26e,#cd843f)}
+#fx-lastroll{max-width:210px;color:#f0c46a!important}
+@media(max-width:760px){
+  #fx-dock{left:50%;right:auto;bottom:calc(64px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));flex-direction:column;justify-content:center}
+  #fx-dock button{flex:none;flex-direction:row;min-height:50px;padding:8px 13px;font-size:13.5px}
+  #fx-dock .fx-ico{font-size:17px}
+  #fx-lastroll{display:none!important}
+  body{padding-bottom:0}
+}
+
+/* ---------- mesa: painéis de madeira escura e cobre ---------- */
+aside[aria-label^="Painel"]{border-left:1px solid rgba(237,164,94,.32)!important;
+  background:linear-gradient(180deg,rgba(16,38,28,.98),rgba(8,22,16,.99))!important;
+  box-shadow:-24px 0 60px -24px rgba(0,0,0,.9)}
+.card{border-color:rgba(237,164,94,.22)!important;
+  background:linear-gradient(165deg,rgba(24,52,39,.92),rgba(12,30,22,.96))!important;
+  box-shadow:0 18px 40px -24px rgba(0,0,0,.9),inset 0 1px 0 rgba(255,235,200,.06)}
+[aria-label^="Ações rápidas de"]{border-color:rgba(237,164,94,.45)!important;
+  background:linear-gradient(165deg,rgba(24,52,39,.97),rgba(10,26,18,.98))!important;
+  box-shadow:0 24px 50px -18px rgba(0,0,0,.92)!important}
+@media(max-width:640px){
+  [aria-label^="Ações rápidas de"]{flex-wrap:wrap;bottom:calc(138px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))!important}
+  [aria-label^="Ações rápidas de"]>div.min-w-0{flex:1 1 calc(100% - 58px)!important;min-width:0}
+  [aria-label^="Ações rápidas de"]>div.min-w-0>div:last-child{white-space:normal}
+}
+
+/* ---------- folha lateral com arte por área ---------- */
+.fx-sheet{background:linear-gradient(180deg,#0d2018,#07130e);border-left:1px solid rgba(237,164,94,.4)}
+.fx-head{position:relative;isolation:isolate;padding:22px 18px 16px;border-bottom:1px solid rgba(237,164,94,.35);overflow:hidden}
+.fx-head::before{content:"";position:absolute;inset:0;z-index:-2;background-size:cover;background-position:center 38%;opacity:.55}
+.fx-head::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,rgba(5,14,10,.92),rgba(5,14,10,.55) 60%,rgba(5,14,10,.25)),linear-gradient(0deg,rgba(7,19,14,.9),transparent 55%)}
+.fx-sheet[data-tab="minha-mesa"] .fx-head::before{background-image:url(assets/art/cena-taverna.webp)}
+.fx-sheet[data-tab="tokens"] .fx-head::before{background-image:url(assets/art/retrato-cavaleiro.webp);background-position:center 22%}
+.fx-sheet[data-tab="mapa"] .fx-head::before{background-image:url(assets/art/map-masmorra.webp)}
+.fx-sheet[data-tab="plugins"] .fx-head::before{background-image:url(assets/art/cena-mansao.webp)}
+.fx-sheet[data-tab="caderno"] .fx-head::before{background-image:url(assets/art/map-pergaminho.webp)}
+.fx-sheet[data-tab="sessao"] .fx-head::before{background-image:url(assets/art/hero-frontiers.webp)}
+.fx-sheet[data-tab="testes"] .fx-head::before{background-image:url(assets/art/map-arena.webp)}
+.fx-head h2{font-size:25px;text-shadow:0 3px 16px #000}
+.fx-head .fx-sub{color:#d8e4d2;text-shadow:0 2px 8px #000}
+.fx-x{background:rgba(7,19,14,.85);border-color:rgba(237,164,94,.5)}
+.fx-tabs{padding:12px 16px 2px}
+.fx-tabs button{min-height:42px;padding:8px 14px}
+.fx-card{background:linear-gradient(165deg,rgba(24,52,39,.9),rgba(12,30,22,.95));border-color:rgba(237,164,94,.24);
+  box-shadow:0 16px 36px -24px rgba(0,0,0,.9),inset 0 1px 0 rgba(255,235,200,.05)}
+.fx-btn{min-height:46px;border-radius:13px}
+.fx-btn.primary{background:linear-gradient(180deg,var(--fx-copper-hi),var(--fx-copper));box-shadow:0 12px 26px -12px rgba(196,123,58,.85)}
+.fx-btn:active,.fx-tabs button:active,.fx-tools button:active{transform:scale(.97)}
+.fx-field input,.fx-field select,.fx-field textarea,.fx-input{min-height:46px;border-radius:12px;background:#07130e}
+.fx-widget{background:linear-gradient(165deg,rgba(24,52,39,.97),rgba(10,26,18,.98));border-color:rgba(237,164,94,.42);
+  box-shadow:0 22px 48px -18px rgba(0,0,0,.92)}
+.fx-boardwrap{border-color:rgba(237,164,94,.4);box-shadow:0 22px 48px -22px rgba(0,0,0,.92),inset 0 0 0 1px rgba(0,0,0,.6)}
+.fx-tools button{min-height:44px;border-radius:12px}
+
+/* ---------- bandeja: feltro, madeira e cobre ---------- */
+#fx-tray{background:linear-gradient(180deg,#10261c,#07130e);border-color:rgba(237,164,94,.45)}
+.fx-stage{border:8px solid #3d2817;outline:1px solid rgba(237,164,94,.55);outline-offset:-9px;
+  background:
+    radial-gradient(ellipse at 50% 30%,rgba(255,214,150,.16),transparent 55%),
+    radial-gradient(ellipse at 50% 42%,#21503a 0%,#143626 52%,#081a11 100%)}
+.fx-receipt{background:linear-gradient(165deg,#122a1e,#08130e);border-color:rgba(237,164,94,.4)}
+.fx-dicepick button{min-height:50px;border-radius:13px;background:linear-gradient(165deg,#1a3d2b,#0e2119)}
+.fx-dicepick button:hover{border-color:var(--fx-copper-hi)}
+.fx-toast{background:linear-gradient(165deg,#173a29,#0b1f16);border-color:rgba(237,164,94,.6);border-radius:16px}
+.fx-live-title{letter-spacing:.01em}
+.fx-live-cast img{border-color:var(--fx-copper-hi);box-shadow:0 18px 40px rgba(0,0,0,.75),0 0 0 4px rgba(196,123,58,.22)}
+@media(prefers-reduced-motion:reduce){
+  button,.fx-showcase img{transition:none}
+  #fx-dock.expanded .fx-dock-more{animation:none}
+}

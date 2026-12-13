@@ -1,0 +1,26 @@
+
+/* calendário, iniciativa limpa, pdf, outliner */
+.fx-cal{text-align:center}
+.fx-cal-year{width:150px;text-align:center;font-size:16px;font-weight:850;color:#d8c8ff;background:#1b1e2e;border:1.5px solid #8b7cc8;border-radius:9px;padding:6px;min-height:38px}
+.fx-cal-moon-name{color:var(--fx-dim);font-size:13px;margin-top:9px}
+.fx-cal-moon{width:86px;height:86px;margin:2px auto 0;display:block;filter:drop-shadow(0 0 14px rgba(190,200,230,.35))}
+.fx-cal-month{display:flex;align-items:center;justify-content:space-between;background:linear-gradient(90deg,#6d5ba8,#8b7cc8);border-radius:9px;padding:7px 8px;margin-top:8px;color:#fff}
+.fx-cal-month button{width:34px;height:30px;border:none;border-radius:7px;background:rgba(255,255,255,.92);color:#3d2f66;font-weight:900;cursor:pointer}
+.fx-cal-month button:disabled{opacity:.45}
+.fx-cal-week{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;margin-top:8px;font-size:11.5px;color:var(--fx-dim);font-weight:750}
+.fx-cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;margin-top:3px}
+.fx-cal-day{min-height:36px;border:1px solid rgba(255,255,255,.07);background:#171b28;color:#e8e4f5;border-radius:6px;cursor:pointer;font-weight:700;font-family:inherit}
+.fx-cal-day.today{background:linear-gradient(160deg,#8b7cc8,#5b4a96);color:#fff;box-shadow:0 0 16px rgba(139,124,200,.65);border-color:#b3a3e8}
+.fx-cal-clock{font-family:Cinzel,Georgia,serif;font-size:21px;font-weight:900;color:#d8c8ff;margin:10px 0 6px;text-shadow:0 0 14px rgba(139,124,200,.55)}
+.fx-init-list{display:flex;flex-direction:column}
+.fx-init-row{display:flex;justify-content:space-between;align-items:center;padding:11px 12px;border-bottom:1px solid rgba(255,255,255,.08);font-size:16px}
+.fx-init-row.current{background:linear-gradient(90deg,rgba(109,91,168,.55),rgba(109,91,168,.25));border-radius:10px;font-weight:850}
+.fx-init-row .fx-init-num{font-weight:800;color:#e8e4f5}
+.fx-pdf-frame{width:100%;height:min(72dvh,760px);border:1px solid var(--fx-line);border-radius:12px;background:#fff}
+.fx-outliner{margin-top:8px;display:flex;flex-direction:column}
+.fx-out-cat{border-bottom:1px solid rgba(255,255,255,.07);padding:2px 0}
+.fx-out-cat summary{cursor:pointer;font-weight:800;font-size:15px;padding:9px 4px;list-style:none}
+.fx-out-cat summary::-webkit-details-marker{display:none}
+.fx-out-cat summary::after{content:"⌄";float:right;color:var(--fx-dim)}
+.fx-out-item{display:block;width:100%;text-align:left;border:none;background:transparent;color:var(--fx-text);padding:8px 10px 8px 22px;cursor:pointer;border-radius:8px;font-family:inherit;font-size:14px}
+.fx-out-item:hover{background:rgba(255,255,255,.06)}

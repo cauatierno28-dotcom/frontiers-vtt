@@ -1,0 +1,133 @@
+
+/* ============================================================
+   TRILHO LATERAL ÚNICO — a doca de baixo morreu.
+   Mapa/Dados/Minha mesa do lado de Combate/Tokens/etc,
+   Cenário/Narrativa/Caderno/Mais no mesmo trilho.
+   ============================================================ */
+nav[aria-label="Painéis da mesa"],nav[aria-label="Atalhos da mesa"]{display:none!important}
+#fx-dock{
+  left:auto!important;right:8px;top:50%;bottom:auto!important;transform:translateY(-50%)!important;
+  flex-direction:column!important;align-items:stretch;gap:2px;width:64px;
+  max-height:calc(100dvh - 118px);overflow-y:auto;overflow-x:hidden;scrollbar-width:none;
+  padding:6px 5px;border-radius:20px;z-index:2147483000;
+  background:linear-gradient(180deg,rgba(16,38,28,.96),rgba(7,19,14,.97));
+  border:1px solid rgba(237,164,94,.42);
+  box-shadow:0 24px 52px -16px rgba(0,0,0,.92),inset 0 1px 0 rgba(255,235,200,.1);
+  backdrop-filter:blur(10px);
+}
+#fx-dock::-webkit-scrollbar{display:none}
+body.fx-landing #fx-dock{display:none!important}
+#fx-dock .fx-rail-btn{
+  position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+  width:100%;min-height:47px;padding:5px 1px 4px;border-radius:14px;flex:none;
+  border:1px solid transparent;background:transparent;box-shadow:none;backdrop-filter:none;
+  color:#cfe0d2;font-size:9.5px;font-weight:750;line-height:1.08;cursor:pointer;text-align:center;
+}
+#fx-dock .fx-rail-btn:hover{border-color:rgba(237,164,94,.5);background:rgba(35,61,45,.85);color:#fff3dc}
+#fx-dock .fx-rail-btn:active{transform:scale(.94)}
+#fx-dock .fx-rail-ico{width:20px;height:20px;flex:none;color:#eda45e}
+#fx-dock .fx-rail-label{display:block;max-width:100%;overflow:hidden}
+#fx-dock .fx-rail-dice{
+  background:linear-gradient(180deg,var(--fx-copper-hi),var(--fx-copper));color:#1d1005;
+  box-shadow:0 12px 26px -10px rgba(196,123,58,.85),inset 0 1px 0 rgba(255,240,214,.65);
+}
+#fx-dock .fx-rail-dice .fx-rail-ico{color:#1d1005;width:22px;height:22px}
+#fx-dock .fx-rail-dice:hover{background:linear-gradient(180deg,#f4b26e,#cd843f);color:#1d1005}
+#fx-dock .fx-rail-active{
+  background:linear-gradient(180deg,rgba(47,125,91,.95),rgba(28,80,58,.95))!important;
+  border-color:rgba(143,224,182,.55)!important;color:#eafff2!important;
+  box-shadow:0 10px 24px -10px rgba(47,125,91,.9);
+}
+#fx-dock .fx-rail-active .fx-rail-ico{color:#b9f4d2}
+#fx-dock .fx-rail-dice.fx-rail-active{color:#1d1005!important}
+#fx-dock .fx-rail-badge{
+  position:absolute;top:2px;right:2px;min-width:19px;padding:1px 4px;border-radius:999px;
+  background:#f0c46a;color:#1d1005;font-size:10px;font-weight:900;line-height:1.25;
+  box-shadow:0 4px 10px rgba(0,0,0,.5);
+}
+#fx-dock .fx-rail-sep{height:1px;margin:4px 7px;flex:none;
+  background:linear-gradient(90deg,transparent,rgba(237,164,94,.55),transparent)}
+#fx-dock .fx-rail-collapse{
+  display:flex;align-items:center;justify-content:center;width:100%;min-height:26px;flex:none;
+  border:none;border-radius:10px;background:transparent;color:#8fae97;cursor:pointer;padding:2px;
+}
+#fx-dock .fx-rail-collapse .fx-rail-ico{width:16px;height:16px;color:inherit;transition:transform .2s ease}
+#fx-dock .fx-rail-collapse:hover{background:rgba(35,61,45,.85);color:#fff3dc}
+#fx-dock.fx-rail-collapsed{width:46px}
+#fx-dock.fx-rail-collapsed .fx-rail-btn{display:none}
+#fx-dock.fx-rail-collapsed .fx-rail-dice{display:flex}
+#fx-dock.fx-rail-collapsed .fx-rail-sep{display:none}
+#fx-dock.fx-rail-collapsed .fx-rail-label{display:none}
+#fx-dock.fx-rail-collapsed .fx-rail-collapse .fx-rail-ico{transform:rotate(180deg)}
+@media(min-width:768px){
+  aside[aria-label^="Painel"]{right:82px!important}
+}
+/* folha e bandeja param antes do trilho: dá para trocar de ferramenta sem fechar */
+.fx-sheet{right:76px}
+#fx-tray.dock-bottom{right:76px}
+#fx-tray.dock-right{right:76px}
+@media(max-width:767px){
+  .fx-sheet{right:66px;width:calc(100vw - 66px)!important}
+  #fx-tray.dock-bottom{right:66px}
+  #fx-tray.dock-right{right:66px}
+}
+/* cartão da folha não é modal: sem altura máxima nem rolagem interna */
+#fx-sheet-body .fx-card{width:auto;max-height:none;overflow:visible}
+/* zoom do mapa mora ao lado do trilho, nunca embaixo dele */
+div:has(>button[aria-label="Aproximar"]){right:80px!important}
+@media(max-width:767px){
+  div:has(>button[aria-label="Aproximar"]){right:70px!important}
+}
+@media(max-width:767px){
+  #fx-dock{right:5px;width:57px;max-height:calc(100dvh - 104px);padding:5px 4px;border-radius:18px}
+  #fx-dock .fx-rail-btn{min-height:45px;font-size:8.8px}
+  #fx-dock .fx-rail-ico{width:19px;height:19px}
+  body{padding-bottom:0!important}
+}
+/* clima e luz sobre o mapa */
+#fx-weather{position:fixed;inset:0;width:100%;height:100%;z-index:24;pointer-events:none;display:none}
+#fx-light-tint{position:fixed;inset:0;z-index:23;pointer-events:none;transition:background .6s ease}
+#fx-light-tint.fx-tint-entardecer{background:radial-gradient(ellipse at 50% 42%,rgba(255,150,60,.10),rgba(120,50,16,.22) 78%,rgba(40,16,6,.42))}
+#fx-light-tint.fx-tint-noite{background:radial-gradient(ellipse at 50% 42%,rgba(20,34,80,.14),rgba(6,10,34,.4) 78%,rgba(2,4,18,.62))}
+/* reações */
+.fx-emote{position:fixed;bottom:18dvh;z-index:2147483015;pointer-events:none;text-align:center;
+  animation:fx-emote-rise 2.6s ease-out both;transform:translateX(-50%)}
+.fx-emote-sym{display:block;font-size:52px;line-height:1;color:#f0c46a;
+  text-shadow:0 6px 24px rgba(0,0,0,.85),0 0 26px rgba(232,182,76,.55)}
+.fx-emote-name{display:inline-block;margin-top:4px;padding:2px 10px;border-radius:999px;
+  background:rgba(7,19,14,.88);border:1px solid rgba(237,164,94,.55);color:#f2ead8;
+  font:750 12px system-ui,sans-serif}
+@keyframes fx-emote-rise{
+  0%{opacity:0;transform:translate(-50%,26px) scale(.6)}
+  14%{opacity:1;transform:translate(-50%,0) scale(1.12)}
+  26%{transform:translate(-50%,-8px) scale(1)}
+  78%{opacity:1}
+  100%{opacity:0;transform:translate(-50%,-110px) scale(.96)}
+}
+/* editor de cenário: objetos pintados */
+.fx-gen-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:12px 0 2px;
+  padding:10px;border-radius:14px;border:1px dashed rgba(237,164,94,.45);background:rgba(7,19,14,.55)}
+.fx-gen-label{font-weight:850;color:#f0c46a;font-size:13.5px}
+.fx-gen-btn{min-height:42px!important;padding:8px 14px!important;font-size:13.5px!important}
+.fx-stamp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:8px}
+.fx-stamp-btn{display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 3px 7px;
+  border-radius:14px;border:1px solid var(--fx-line);background:linear-gradient(165deg,#163025,#0c1f16);
+  color:var(--fx-text);font-size:11.5px;font-weight:750;cursor:pointer;min-height:96px}
+.fx-stamp-btn:hover{border-color:var(--fx-copper-hi)}
+.fx-stamp-btn:active{transform:scale(.96)}
+.fx-stamp-btn[aria-pressed="true"]{border-color:#e8b64c;outline:2px solid rgba(232,182,76,.55);
+  background:linear-gradient(165deg,#2c4a34,#14301f)}
+.fx-stamp-prev{width:64px;height:64px;border-radius:11px;display:block}
+.fx-swatches button{min-width:52px;width:auto;padding:0 7px}
+.fx-sound-row{display:flex;align-items:center;gap:12px}
+.fx-sound-row .fx-btn{min-width:128px;text-align:left}
+.fx-sound-row input[type="range"]{flex:1;min-width:80px;accent-color:#c47b3a}
+.fx-emote-btn{min-height:42px!important;font-size:14px!important}
+@media(max-width:560px){
+  .fx-stamp-grid{grid-template-columns:repeat(auto-fill,minmax(66px,1fr))}
+  .fx-sound-row .fx-btn{min-width:112px}
+}
+@media(prefers-reduced-motion:reduce){
+  .fx-emote{animation-duration:.01s}
+  #fx-dock .fx-rail-collapse .fx-rail-ico{transition:none}
+}
