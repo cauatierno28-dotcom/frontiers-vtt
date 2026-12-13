@@ -666,6 +666,77 @@ async function main() {
     const pingInvalido = await acao(base, code, ana.memberId, "ping", { x: "oi" });
     check("ping inválido é 400", pingInvalido.status === 400);
 
+    // --- desenho e texto no mapa ---------------------------------------------
+    const tracoAna = await acao(base, code, ana.memberId, "draw.add",
+      { kind: "stroke", points: [[100, 100], [160, 140], [220, 120]],
+        color: "#e0655a", width: 6 });
+    check("jogadora desenha traço e recebe a lista",
+      tracoAna.status === 200 &&
+      tracoAna.json.drawings.some((d) => d.id === tracoAna.json.drawingId &&
+        d.kind === "stroke" && d.points.length === 3 && d.ownerId === ana.memberId));
+    const evDrawBeto = await sseBeto.esperar((e) => e.event === "drawings" &&
+      e.data.drawings?.some((d) => d.id === tracoAna.json.drawingId));
+    check("desenho sincroniza por SSE para outro jogador", !!evDrawBeto);
+    const textoAna = await acao(base, code, ana.memberId, "draw.add",
+      { kind: "text", text: "Taverna", x: 300, y: 200, size: 32, color: "#f2d16b" });
+    st = await estado(base, code, espia.memberId);
+    check("espectador vê desenho e texto públicos",
+      st.drawings.some((d) => d.id === tracoAna.json.drawingId) &&
+      st.drawings.some((d) => d.id === textoAna.json.drawingId && d.text === "Taverna"));
+    const textoMovido = await acao(base, code, ana.memberId, "draw.move",
+      { id: textoAna.json.drawingId, x: 340, y: 260 });
+    check("dona move o próprio texto",
+      textoMovido.status === 200 && textoMovido.json.drawing.x === 340);
+    const textoAlheio = await acao(base, code, beto.memberId, "draw.move",
+      { id: textoAna.json.drawingId, x: 0, y: 0 });
+    check("jogador não move texto alheio (403)", textoAlheio.status === 403);
+    const apagarAlheio = await acao(base, code, beto.memberId, "draw.remove",
+      { id: tracoAna.json.drawingId });
+    check("borracha não apaga desenho alheio (403)", apagarAlheio.status === 403);
+    const desenhoEspia = await acao(base, code, espia.memberId, "draw.add",
+      { kind: "stroke", points: [[0, 0], [50, 50]] });
+    check("espectador não desenha (403)", desenhoEspia.status === 403);
+    const desenhoSecreto = await acao(base, code, mestre, "draw.add",
+      { kind: "text", text: "Armadilha aqui", x: 10, y: 10, layer: "secreta" });
+    st = await estado(base, code, beto.memberId);
+    check("texto secreto não vaza para jogador nem espectador",
+      !st.drawings.some((d) => d.id === desenhoSecreto.json.drawingId) &&
+      !JSON.stringify(st).includes("Armadilha aqui"));
+    const secretoJogador = await acao(base, code, ana.memberId, "draw.add",
+      { kind: "text", text: "oi", x: 0, y: 0, layer: "secreta" });
+    check("jogador não escreve na camada secreta (403)", secretoJogador.status === 403);
+    const tracoInvalido = await acao(base, code, ana.memberId, "draw.add",
+      { kind: "stroke", points: Array.from({ length: 601 }, (_, i) => [i, i]) });
+    const textoInvalido = await acao(base, code, ana.memberId, "draw.add",
+      { kind: "text", text: "x".repeat(81), x: 0, y: 0 });
+    check("traço gigante e texto longo são 400 (anti-spam)",
+      tracoInvalido.status === 400 && textoInvalido.status === 400);
+    // Voltar (Alt+Z) = ação inversa própria:
+    const tracoDesfeito = await acao(base, code, ana.memberId, "draw.remove",
+      { id: tracoAna.json.drawingId });
+    check("voltar desenhar = apagar o próprio traço",
+      tracoDesfeito.status === 200 &&
+      !tracoDesfeito.json.drawings.some((d) => d.id === tracoAna.json.drawingId));
+    const tracoRefeito = await acao(base, code, ana.memberId, "draw.add",
+      { id: tracoAna.json.drawingId, kind: "stroke",
+        points: [[100, 100], [160, 140], [220, 120]], color: "#e0655a", width: 6 });
+    check("voltar apagar = recolocar com o mesmo id", tracoRefeito.status === 200);
+    const mestreApaga = await acao(base, code, mestre, "draw.remove",
+      { id: textoAna.json.drawingId });
+    check("mestre apaga texto de jogador", mestreApaga.status === 200);
+    const limparDesenhosAna = await acao(base, code, ana.memberId, "draw.clear", {});
+    check("limpar da jogadora tira só os dela, secreto do mestre fica",
+      limparDesenhosAna.status === 200 &&
+      !limparDesenhosAna.json.drawings.some((d) => d.ownerId === ana.memberId));
+    st = await estado(base, code, mestre);
+    check("mestre segue vendo o texto secreto após limpar da jogadora",
+      st.drawings.some((d) => d.id === desenhoSecreto.json.drawingId));
+    // desenho + texto públicos persistentes p/ cortina + reinício abaixo
+    await acao(base, code, ana.memberId, "draw.add",
+      { id: "desenho-persistente", kind: "stroke", points: [[0, 0], [128, 64]] });
+    await acao(base, code, ana.memberId, "draw.add",
+      { id: "texto-persistente", kind: "text", text: "Perigo!", x: 64, y: 64 });
+
     // --- condições no token ---------------------------------------------------
     const condVeneno = await acao(base, code, ana.memberId, "token.condition",
       { tokenId: "tok-ana", condition: { id: "veneno", nome: "Veneno", icone: "veneno" } });
@@ -874,7 +945,8 @@ async function main() {
     check("cortina: jogador recebe curtain:true sem mapa/tokens/paredes",
       st.curtain === true && st.map === null && st.tokens.length === 0 &&
       st.walls.length === 0 && st.doors.length === 0 && st.areas.length === 0 &&
-      !JSON.stringify(st).includes("Zona"));
+      st.drawings.length === 0 &&
+      !JSON.stringify(st).includes("Zona") && !JSON.stringify(st).includes("Perigo!"));
     check("cortina: handout novo não vaza, antigo continua",
       !st.handouts.some((h) => h.id === "novo") &&
       st.handouts.some((h) => h.id === "carta") &&
@@ -898,6 +970,7 @@ async function main() {
       st.curtain === false && st.map?.image.includes("mapa-secreto") &&
       st.tokens.some((t) => t.id === "tok-ana") &&
       st.areas.some((a) => a.id === "area-persistente") &&
+      st.drawings.some((d) => d.id === "texto-persistente") &&
       st.handouts.some((h) => h.id === "novo"));
 
     // --- kick bloqueia retorno -------------------------------------------------
@@ -945,6 +1018,10 @@ async function main() {
       stAna2.tokens.find((t) => t.id === "tok-ana")?.light?.on === true &&
       stAna2.tokens.find((t) => t.id === "tok-ana")?.light?.radius === 6 &&
       !stAna2.tokens.some((t) => t.id === "tok-secreto"));
+    check("desenho e texto sobrevivem ao reinício e secreto segue oculto",
+      stAna2.drawings.some((d) => d.id === "desenho-persistente") &&
+      stAna2.drawings.some((d) => d.id === "texto-persistente" && d.text === "Perigo!") &&
+      !JSON.stringify(stAna2).includes("Armadilha aqui"));
     check("condições do token sobrevivem ao reinício",
       stAna2.tokens.find((t) => t.id === "tok-ana")?.conditions?.length === 3 &&
       !JSON.stringify(stAna2).includes("Emboscada pronta"));

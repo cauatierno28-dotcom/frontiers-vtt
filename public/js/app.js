@@ -145,6 +145,15 @@
         listeners.slice().forEach(function (fn) { try { fn(state, 'areas'); } catch (e) {} });
       } catch (e) {}
     });
+    es.addEventListener('drawings', function (ev) {
+      try {
+        var d = JSON.parse(ev.data);
+        if (!state || !d || !Array.isArray(d.drawings)) return;
+        state = Object.assign({}, state, { drawings: d.drawings,
+          revision: d.revision != null ? d.revision : state.revision });
+        listeners.slice().forEach(function (fn) { try { fn(state, 'drawings'); } catch (e) {} });
+      } catch (e) {}
+    });
     es.addEventListener('map.set', function (ev) {
       try {
         var d = JSON.parse(ev.data);
@@ -155,7 +164,7 @@
       } catch (e) {}
     });
     // Tokens (inclui condições): aplica o token filtrado que o servidor mandou.
-    ['token.add', 'token.move', 'token.remove', 'token.condition', 'token.hp'].forEach(function (nome) {
+    ['token.add', 'token.move', 'token.remove', 'token.condition', 'token.hp', 'token.light'].forEach(function (nome) {
       es.addEventListener(nome, function (ev) {
         try {
           var d = JSON.parse(ev.data);

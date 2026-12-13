@@ -32,6 +32,8 @@
   var lightOpen = false, lightSig = '';         // painel da luz da tocha
   var lightRAF = null;                          // tremular da chama (só com luz ativa)
   var pingOn = false, pingDrag = false, pingLast = 0; // pointer efêmero
+  var drawOn = false, drawMode = 'pencil', drawColor = null; // desenho/texto
+  var drawDraft = null, textDrag = null, erasing = false, textPoint = null;
   var pingEls = {};                             // authorId -> marcador
   try { snap = localStorage.getItem('fvtt:snap') === '1'; } catch (e) {}
   var breathing = true; // preferência da pessoa (Mais > Mesa); padrão ligado, bem sutil
@@ -209,6 +211,9 @@
     var svg = $('#area-layer');
     if (svg) { svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
       svg.style.width = w + 'px'; svg.style.height = h + 'px'; }
+    var dsvg = $('#draw-layer');
+    if (dsvg) { dsvg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
+      dsvg.style.width = w + 'px'; dsvg.style.height = h + 'px'; }
   }
   function drawMap() {
     var c = $('#map-canvas'); if (!c.width) sizeWorld(world.w, world.h);
@@ -593,6 +598,7 @@
     var el = document.createElement('div');
     el.className = 'token'; el.setAttribute('role', 'button'); el.tabIndex = 0;
     el.addEventListener('pointerdown', function (ev) {
+      if (drawOn) return; // desenho ligado: o gesto é do palco, não do token
       ev.stopPropagation();
       if (pingOn) { pingDrag = true; enviarPing(screenToWorld(ev.clientX, ev.clientY)); return; }
       var tok = currentToken(t.id); if (!tok) return;
@@ -923,10 +929,10 @@
       btn.setAttribute('aria-label', d.open ? 'Fechar porta' : 'Abrir porta');
       btn.title = d.open ? 'Fechar porta' : 'Abrir porta';
       btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5V21M3.5 21h17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="15" cy="12" r="1.4" fill="currentColor"/></svg>';
-      btn.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
+      btn.addEventListener('pointerdown', function (ev) { if (!drawOn) ev.stopPropagation(); });
       btn.addEventListener('click', function (ev) {
         ev.stopPropagation();
-        if (measureOn) return;
+        if (measureOn || drawOn) return;
         if (isSpectator()) { App.toast('Espectador só assiste :)'); return; }
         App.act('door.toggle', { id: d.id, doorId: d.id },
           'Não consegui mexer na porta.').catch(function () {});
@@ -1364,6 +1370,7 @@
     if (shape) measureShape = shape;
     measureOn = !!on;
     if (measureOn && pingOn) setPing(false);
+    if (measureOn && drawOn) setDraw(false);
     if (!measureOn) { measureDraft = null; presetArea = null; selectedAreaId = null; }
     $('#measure-tools').hidden = !measureOn;
     $('#measure-btn').classList.toggle('active', measureOn);
@@ -1530,6 +1537,7 @@
   function setPing(on) {
     pingOn = !!on;
     if (pingOn && measureOn) setMeasure(false);
+    if (pingOn && drawOn) setDraw(false);
     var btn = $('#ping-btn');
     if (btn) { btn.classList.toggle('active', pingOn); btn.setAttribute('aria-pressed', pingOn); }
     $('#stage').classList.toggle('pinging', pingOn);
@@ -1538,6 +1546,256 @@
   function wirePing() {
     wireNavButton($('#ping-btn'), function () { setPing(!pingOn); });
     window.addEventListener('frontiers:ping', function (ev) { mostrarPing(ev.detail); });
+  }
+
+  /* ================= desenho e texto no mapa =================
+     Um símbolo só (lápis) abre a barra: lápis, texto, borracha, cores.
+     Traço e rótulo ficam na mesa p/ todos; dono move/apaga o seu, mestre
+     apaga qualquer um; espectador só vê. Secreta/cortina filtram no servidor. */
+  function drawings() { return S().drawings || []; }
+  function podeEditarDesenho(d) {
+    return !isSpectator() && (isMaster() || d.ownerId === me().id);
+  }
+  function corDaPessoa() {
+    var cores = ['#a68bff', '#7fc97f', '#e6b07a', '#6ec3df', '#e0655a',
+      '#f2d16b', '#e58fd0', '#ffffff'];
+    var h = 0, id = String(me().id || '');
+    for (var i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
+    return cores[h % cores.length];
+  }
+  function caminhoTraco(points) {
+    if (!points || !points.length) return '';
+    if (points.length === 1) {
+      return 'M' + points[0][0] + ' ' + points[0][1] +
+        ' L' + (points[0][0] + 0.1) + ' ' + points[0][1];
+    }
+    var d = 'M' + points[0][0] + ' ' + points[0][1];
+    for (var i = 1; i < points.length - 1; i++) {
+      var mx = (points[i][0] + points[i + 1][0]) / 2;
+      var my = (points[i][1] + points[i + 1][1]) / 2;
+      d += ' Q' + points[i][0] + ' ' + points[i][1] + ' ' + mx + ' ' + my;
+    }
+    var ultimo = points[points.length - 1];
+    return d + ' L' + ultimo[0] + ' ' + ultimo[1];
+  }
+  function renderDrawings() {
+    var svg = $('#draw-layer'); if (!svg) return;
+    if (!svg.getAttribute('viewBox')) sizeWorld(world.w, world.h);
+    svg.classList.toggle('editing', drawOn && !isSpectator());
+    var html = '';
+    var lista = drawings().slice();
+    if (textDrag && textDrag.preview) {
+      lista = lista.map(function (d) {
+        return d.id === textDrag.id ? textDrag.preview : d;
+      });
+    }
+    lista.forEach(function (d) {
+      var editavel = drawOn && podeEditarDesenho(d) ? ' editable' : '';
+      var secreta = d.layer === 'secreta' ? ' secret' : '';
+      var titulo = '<title>' + esc(d.ownerName || '') + '</title>';
+      if (d.kind === 'text') {
+        html += '<text class="draw-text' + secreta + editavel + '" data-draw-id="' +
+          esc(d.id) + '" x="' + d.x + '" y="' + d.y + '" font-size="' +
+          (d.size || 30) + '" fill="' + esc(d.color || '#a68bff') + '">' +
+          titulo + esc(d.text || '') + '</text>';
+      } else {
+        var caminho = caminhoTraco(d.points || []);
+        var hitW = Math.max(d.width || 6, 20 / Math.max(view.scale, .2));
+        html += '<path class="draw-hit' + editavel + '" data-draw-id="' + esc(d.id) +
+          '" d="' + caminho + '" stroke-width="' + hitW + '">' + titulo + '</path>' +
+          '<path class="draw-stroke' + secreta + '" d="' + caminho + '" stroke="' +
+          esc(d.color || '#a68bff') + '" stroke-width="' + (d.width || 6) + '"></path>';
+      }
+    });
+    if (drawDraft && drawDraft.points.length) {
+      html += '<path class="draw-stroke" d="' + caminhoTraco(drawDraft.points) +
+        '" stroke="' + esc(drawDraft.color) + '" stroke-width="' +
+        drawDraft.width + '"></path>';
+    }
+    svg.innerHTML = html;
+    var btn = $('#draw-btn');
+    if (btn) btn.hidden = isSpectator(); // espectador só vê
+  }
+  function setDraw(on, mode) {
+    if (on && isSpectator()) { App.toast('Espectador só assiste :)'); return; }
+    if (mode) drawMode = mode;
+    drawOn = !!on;
+    if (!drawColor) drawColor = corDaPessoa();
+    if (drawOn && measureOn) setMeasure(false);
+    if (drawOn && pingOn) setPing(false);
+    if (!drawOn) { drawDraft = null; erasing = false; fecharTexto(); }
+    $('#draw-tools').hidden = !drawOn;
+    var btn = $('#draw-btn');
+    btn.classList.toggle('active', drawOn);
+    btn.setAttribute('aria-pressed', drawOn);
+    $('#stage').classList.toggle('drawing-map', drawOn);
+    $$('#draw-tools [data-draw-mode]').forEach(function (b) {
+      var ativo = b.getAttribute('data-draw-mode') === drawMode;
+      b.classList.toggle('active', ativo);
+      b.setAttribute('aria-pressed', ativo);
+    });
+    $$('#draw-tools [data-draw-color]').forEach(function (b) {
+      var ativo = b.getAttribute('data-draw-color') === drawColor;
+      b.classList.toggle('active', ativo);
+      b.setAttribute('aria-pressed', ativo);
+    });
+    if (drawOn) {
+      openDrawer(null);
+      App.toast(drawMode === 'text'
+        ? 'Toca no mapa onde o texto vai ficar. Arrasta um texto teu pra mover.'
+        : drawMode === 'eraser'
+          ? 'Toca ou arrasta sobre o desenho pra apagar.'
+          : 'Arrasta no mapa pra desenhar.');
+    }
+    renderDrawings();
+  }
+  function camadaDesenho() {
+    return isMaster() && activeLayer === 'secret' ? 'secreta' : 'publica';
+  }
+  async function concluirTraco() {
+    var d = drawDraft; drawDraft = null;
+    if (!d || !d.points.length) { renderDrawings(); return; }
+    // simplifica: ponto novo só a cada ~4px do mundo, teto de 600
+    var pontos = [d.points[0]];
+    d.points.forEach(function (p) {
+      var ultimo = pontos[pontos.length - 1];
+      if (Math.hypot(p[0] - ultimo[0], p[1] - ultimo[1]) >= 4) pontos.push(p);
+    });
+    var fim = d.points[d.points.length - 1];
+    if (pontos[pontos.length - 1] !== fim) pontos.push(fim);
+    while (pontos.length > 600) {
+      pontos = pontos.filter(function (_, i) { return i % 2 === 0 || i === pontos.length - 1; });
+    }
+    try {
+      var r = await App.api('draw.add', { kind: 'stroke', points: pontos,
+        color: d.color, width: d.width, layer: camadaDesenho() });
+      var id = r.drawingId || (r.drawing && r.drawing.id);
+      if (id) registrarDesfazer('desenhar no mapa', function () {
+        return App.api('draw.remove', { id: id });
+      });
+      await App.refresh();
+    } catch (e) { App.toast(e.message || 'Não consegui desenhar.'); renderDrawings(); }
+  }
+  async function apagarDesenho(d) {
+    if (!d || !podeEditarDesenho(d)) return;
+    var copia = JSON.parse(JSON.stringify(d));
+    try {
+      await App.api('draw.remove', { id: d.id });
+      registrarDesfazer(d.kind === 'text' ? 'apagar texto' : 'apagar desenho',
+        function () { return App.api('draw.add', copia); });
+      await App.refresh();
+    } catch (e) { App.toast(e.message || 'Não consegui apagar.'); }
+  }
+  function fecharTexto() {
+    textPoint = null;
+    var form = $('#draw-text-form'); if (form) form.hidden = true;
+  }
+  function abrirTexto(ponto) {
+    textPoint = ponto;
+    var form = $('#draw-text-form');
+    form.hidden = false;
+    var input = $('#draw-text-input');
+    input.value = '';
+    setTimeout(function () { input.focus(); }, 30);
+  }
+  function wireDraw() {
+    wireNavButton($('#draw-btn'), function () { setDraw(!drawOn); });
+    $$('#draw-tools [data-draw-mode]').forEach(function (b) {
+      wireNavButton(b, function () { setDraw(true, b.getAttribute('data-draw-mode')); });
+    });
+    $$('#draw-tools [data-draw-color]').forEach(function (b) {
+      wireNavButton(b, function () {
+        drawColor = b.getAttribute('data-draw-color');
+        if (drawMode === 'eraser') drawMode = 'pencil';
+        setDraw(true);
+      });
+    });
+    wireNavButton($('#draw-close'), function () { setDraw(false); });
+    wireNavButton($('#draw-clear'), async function () {
+      var meus = drawings().filter(function (d) {
+        return isMaster() || d.ownerId === me().id;
+      });
+      if (!meus.length) { App.toast('Nada teu pra limpar.'); return; }
+      if (!confirm(isMaster() ? 'Limpar todos os desenhos e textos da mesa?'
+        : 'Limpar os teus desenhos e textos?')) return;
+      var copias = JSON.parse(JSON.stringify(meus));
+      try {
+        await App.api('draw.clear', {});
+        registrarDesfazer('limpar desenhos', async function () {
+          for (var i = 0; i < copias.length; i++) await App.api('draw.add', copias[i]);
+        });
+        await App.refresh();
+      } catch (e) { App.toast(e.message || 'Não consegui limpar.'); }
+    });
+    $('#draw-text-cancel').addEventListener('click', fecharTexto);
+    $('#draw-text-form').addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      var texto = ($('#draw-text-input').value || '').trim();
+      if (!texto || !textPoint) { fecharTexto(); return; }
+      var ponto = textPoint; fecharTexto();
+      try {
+        var r = await App.api('draw.add', { kind: 'text', text: texto,
+          x: Math.round(ponto.x), y: Math.round(ponto.y),
+          size: Math.max(18, Math.min(48, Math.round(grid().size * 0.5))),
+          color: drawColor || corDaPessoa(), layer: camadaDesenho() });
+        var id = r.drawingId || (r.drawing && r.drawing.id);
+        if (id) registrarDesfazer('escrever no mapa', function () {
+          return App.api('draw.remove', { id: id });
+        });
+        await App.refresh();
+      } catch (e) { App.toast(e.message || 'Não consegui pôr o texto.'); }
+    });
+    var svg = $('#draw-layer');
+    function desenhoDoEvento(ev) {
+      var id = ev.target.getAttribute && ev.target.getAttribute('data-draw-id');
+      return id ? drawings().filter(function (d) { return d.id === id; })[0] : null;
+    }
+    svg.addEventListener('pointerdown', function (ev) {
+      if (!drawOn || isSpectator()) return;
+      var d = desenhoDoEvento(ev);
+      if (!d) return;
+      if (drawMode === 'eraser') {
+        ev.stopPropagation(); ev.preventDefault();
+        try { ev.target.releasePointerCapture(ev.pointerId); } catch (e) {}
+        erasing = true;
+        apagarDesenho(d);
+      } else if (drawMode === 'text' && d.kind === 'text' && podeEditarDesenho(d)) {
+        ev.stopPropagation(); ev.preventDefault();
+        var p = screenToWorld(ev.clientX, ev.clientY);
+        textDrag = { id: d.id, dx: d.x - p.x, dy: d.y - p.y,
+          original: JSON.parse(JSON.stringify(d)),
+          preview: JSON.parse(JSON.stringify(d)), moved: false };
+      }
+    });
+    svg.addEventListener('pointerover', function (ev) {
+      if (!erasing || drawMode !== 'eraser') return;
+      var d = desenhoDoEvento(ev);
+      if (d) apagarDesenho(d);
+    });
+    window.addEventListener('pointermove', function (ev) {
+      if (!textDrag) return;
+      var p = screenToWorld(ev.clientX, ev.clientY);
+      textDrag.preview.x = Math.round(p.x + textDrag.dx);
+      textDrag.preview.y = Math.round(p.y + textDrag.dy);
+      textDrag.moved = textDrag.moved ||
+        Math.hypot(textDrag.preview.x - textDrag.original.x,
+          textDrag.preview.y - textDrag.original.y) > 3;
+      renderDrawings();
+    });
+    window.addEventListener('pointerup', async function () {
+      erasing = false;
+      if (!textDrag) return;
+      var d = textDrag; textDrag = null;
+      if (!d.moved) { renderDrawings(); return; }
+      try {
+        await App.api('draw.move', { id: d.id, x: d.preview.x, y: d.preview.y });
+        registrarDesfazer('mover texto', function () {
+          return App.api('draw.move',
+            { id: d.id, x: d.original.x, y: d.original.y });
+        });
+        await App.refresh();
+      } catch (e) { App.toast(e.message || 'Não consegui mover o texto.'); renderDrawings(); }
+    });
   }
 
   /* ================= hub "Mais" ================= */
@@ -1982,6 +2240,18 @@
       if (pingOn && pts.length === 1) {
         pingDrag = true; panStart = null; tapStart = null;
         enviarPing(screenToWorld(ev.clientX, ev.clientY));
+      } else if (drawOn && pts.length === 1 && !textDrag) {
+        var ponto = screenToWorld(ev.clientX, ev.clientY);
+        if (drawMode === 'pencil') {
+          drawDraft = { points: [[Math.round(ponto.x), Math.round(ponto.y)]],
+            color: drawColor || corDaPessoa(),
+            width: Math.max(3, Math.min(10, Math.round(grid().size / 10))) };
+          renderDrawings();
+        } else if (drawMode === 'text') {
+          tapStart = { x: ev.clientX, y: ev.clientY, t: Date.now(), texto: ponto };
+        }
+        panStart = null;
+        if (drawMode !== 'text') tapStart = null;
       } else if (measureOn && pts.length === 1 && !areaDrag) {
         var inicio = screenToWorld(ev.clientX, ev.clientY);
         measureDraft = { shape: measureShape, x: inicio.x, y: inicio.y, x2: inicio.x, y2: inicio.y };
@@ -1990,6 +2260,7 @@
         renderAreas();
       } else if (pts.length === 2) {
         measureDraft = null;
+        drawDraft = null; renderDrawings();
         pinch = { d: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y),
                   cx: (pts[0].x + pts[1].x) / 2, cy: (pts[0].y + pts[1].y) / 2 };
         panStart = null; tapStart = null;
@@ -1998,7 +2269,7 @@
         tapStart = { x: ev.clientX, y: ev.clientY, t: Date.now() };
         stage.classList.add('panning');
         // segurar no mapa (sem o modo apontar) também pinga, estilo Pointer
-        if (tool === 'move' && !measureOn) {
+        if (tool === 'move' && !measureOn && !drawOn) {
           longPing = false;
           clearTimeout(longTimer);
           longTimer = setTimeout(function () {
@@ -2020,6 +2291,15 @@
       if (tapStart && Math.hypot(ev.clientX - tapStart.x, ev.clientY - tapStart.y) > 9) {
         clearTimeout(longTimer);
       }
+      if (drawDraft && pointers[ev.pointerId]) {
+        var dp = screenToWorld(ev.clientX, ev.clientY);
+        var ultimoPonto = drawDraft.points[drawDraft.points.length - 1];
+        if (Math.hypot(dp.x - ultimoPonto[0], dp.y - ultimoPonto[1]) >=
+            Math.max(2, 3 / view.scale)) {
+          drawDraft.points.push([Math.round(dp.x), Math.round(dp.y)]);
+          renderDrawings();
+        }
+      }
       if (measureDraft && pointers[ev.pointerId]) {
         var fim = pontoComPreset(measureDraft, screenToWorld(ev.clientX, ev.clientY));
         measureDraft.x2 = fim.x; measureDraft.y2 = fim.y;
@@ -2037,7 +2317,7 @@
         view.y += (pts[0].y + pts[1].y) / 2 - pinch.cy;
         pinch = { d: d, cx: (pts[0].x + pts[1].x) / 2, cy: (pts[0].y + pts[1].y) / 2 };
         applyView();
-      } else if (panStart && tool === 'move' && !measureOn && !pingOn) {
+      } else if (panStart && tool === 'move' && !measureOn && !pingOn && !drawOn) {
         view.x = panStart.vx + (ev.clientX - panStart.x);
         view.y = panStart.vy + (ev.clientY - panStart.y);
         applyView();
@@ -2053,6 +2333,21 @@
         tapStart = null;
         return;
       }
+      if (drawDraft && ev.type === 'pointerup') {
+        delete pointers[ev.pointerId];
+        concluirTraco();
+        return;
+      }
+      if (drawDraft && ev.type === 'pointercancel') { drawDraft = null; renderDrawings(); }
+      if (drawOn && drawMode === 'text' && tapStart && tapStart.texto &&
+          ev.type === 'pointerup' &&
+          Math.hypot(ev.clientX - tapStart.x, ev.clientY - tapStart.y) < 12) {
+        var pontoTexto = tapStart.texto;
+        delete pointers[ev.pointerId];
+        tapStart = null;
+        abrirTexto(pontoTexto);
+        return;
+      }
       if (measureDraft && ev.type === 'pointerup') {
         var desenho = measureDraft; measureDraft = null;
         delete pointers[ev.pointerId];
@@ -2065,7 +2360,7 @@
       delete pointers[ev.pointerId];
       if (Object.keys(pointers).length < 2) pinch = null;
       if (!Object.keys(pointers).length) { panStart = null; stage.classList.remove('panning'); }
-      if (wasTap && ev.type === 'pointerup') {
+      if (wasTap && ev.type === 'pointerup' && !drawOn) {
         if (!stageTap(screenToWorld(ev.clientX, ev.clientY))) select(null);
       }
       tapStart = null;
@@ -2088,6 +2383,7 @@
         if (hpOpen) { hpOpen = false; renderHpPanel(); }
         else if (conditionOpen) { conditionOpen = false; renderConditionPanel(); }
         else if (pingOn) setPing(false);
+        else if (drawOn) setDraw(false);
         else if (measureOn) setMeasure(false);
         else if (draft) { draft = null; drawMap(); }
         else if (tool !== 'move') { tool = 'move'; stage.classList.remove('drawing'); }
@@ -2105,6 +2401,7 @@
     drawMap();
     renderTokens();
     renderAreas();
+    renderDrawings();
     renderDoors();
     renderChat();
     renderIniCall();
@@ -2255,6 +2552,7 @@
     wireStage();
     wireMeasure();
     wirePing();
+    wireDraw();
     atualizarUndo();
     App.onState(render);
     render();

@@ -55,4 +55,21 @@ teste('tocha: círculo quente corta em parede, tremula e respeita reduced-motion
   assert.ok(js.includes('S().curtain && !isMaster()'), 'cortina não vaza luz');
 });
 
+teste('desenho/texto: um símbolo só, barra com lápis, texto, borracha e cores', () => {
+  assert.ok(html.includes('id="draw-btn"') && html.includes('id="draw-layer"'));
+  assert.ok(html.includes('data-draw-mode="pencil"') && html.includes('data-draw-mode="text"') &&
+    html.includes('data-draw-mode="eraser"') && html.includes('data-draw-color'));
+  assert.ok(html.includes('id="draw-text-form"') && html.includes('maxlength="80"'));
+  assert.ok(css.includes('#draw-layer') && css.includes('.draw-stroke') && css.includes('.draw-text'));
+});
+
+teste('desenho/texto: traço suave, Alt+Z e espectador só vê', () => {
+  assert.ok(js.includes('function caminhoTraco') && js.includes('draw.add') &&
+    js.includes('draw.remove') && js.includes('draw.move') && js.includes('draw.clear'));
+  assert.ok(js.includes("registrarDesfazer('desenhar no mapa'"));
+  assert.ok(js.includes('btn.hidden = isSpectator()'), 'espectador não vê o lápis');
+  assert.ok(js.includes('if (drawOn && measureOn) setMeasure(false)') &&
+    js.includes('if (measureOn && drawOn) setDraw(false)'), 'ferramentas se excluem');
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');

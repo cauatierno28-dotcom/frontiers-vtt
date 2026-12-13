@@ -116,6 +116,7 @@ function novaSala(name, pub) {
     rolls: [], // registro oficial único {id,authorId,mode,dice,modifier,total,...}
     initiative: { round: 1, turnId: null, entries: [], call: null }, // ordem de turno simples
     areas: [], // áreas de magia {id,ownerId,shape,x,y,x2,y2,layer,label}
+    drawings: [], // desenho/texto no mapa {id,kind,ownerId,layer,color,points?|text,x,y}
     processed: {}, // "memberId:clientId" -> {revision,type,...ids} (idempotência)
   };
 }
@@ -199,6 +200,7 @@ function carregar() {
       }
       room.handouts ||= []; room.sheets ||= {}; room.chat ||= [];
       room.rolls ||= []; room.processed ||= {}; room.areas ||= [];
+      room.drawings = normalizarDesenhos(room.drawings);
       if (!isObj(room.initiative) || !Array.isArray(room.initiative.entries))
         room.initiative = { round: 1, turnId: null, entries: [], call: null };
       room.initiative.call ??= null;
@@ -351,6 +353,81 @@ function areasPara(member, room) {
   return (room.areas || []).filter((a) => areaVisivel(member, room, a)).map(clone);
 }
 
+// ------------------------------------------------------- desenho e texto
+// Traço (points) ou rótulo (text) no mapa. Guardado na sala com dono e
+// camada: secreta/cortina filtram igual a token/área. Limites anti-spam:
+// teto de itens por sala e por pessoa, pontos por traço e tamanho do texto.
+const CORES_DESENHO = ["#a68bff", "#7fc97f", "#e6b07a", "#6ec3df", "#e0655a",
+  "#f2d16b", "#e58fd0", "#ffffff"];
+const MAX_DESENHOS = 300;
+const MAX_DESENHOS_POR_PESSOA = 150;
+const MAX_PONTOS_TRACO = 600;
+
+function coordenadaMapa(v) {
+  const n = num(v);
+  return n !== null && n >= -20000 && n <= 40000 ? Math.round(n * 10) / 10 : null;
+}
+
+function normalizarDesenho(bruto) {
+  if (!isObj(bruto)) return null;
+  const id = str(bruto.id, 80);
+  const ownerId = str(bruto.ownerId, 80);
+  if (!id || !ownerId) return null;
+  const layer = camadaDe(bruto);
+  const corBruta = typeof bruto.color === "string" ? bruto.color.toLowerCase() : "";
+  const color = CORES_DESENHO.includes(corBruta) ? corBruta : CORES_DESENHO[0];
+  const base = { id, ownerId, layer, color,
+    ownerName: typeof bruto.ownerName === "string" ? bruto.ownerName.slice(0, 40) : "",
+    createdAt: typeof bruto.createdAt === "string" ? bruto.createdAt : now() };
+  const kind = semAcento(bruto.kind || bruto.tipo || "");
+  if (["text", "texto", "rotulo"].includes(kind)) {
+    const text = str(bruto.text ?? bruto.texto, 80);
+    const x = coordenadaMapa(bruto.x), y = coordenadaMapa(bruto.y);
+    if (!text || x === null || y === null) return null;
+    const size = intIn(bruto.size ?? bruto.tamanho ?? 30, 12, 96);
+    if (size === null) return null;
+    return { ...base, kind: "text", text, x, y, size };
+  }
+  if (["stroke", "traco", "desenho", "linha"].includes(kind)) {
+    if (!Array.isArray(bruto.points) || bruto.points.length < 1 ||
+        bruto.points.length > MAX_PONTOS_TRACO) return null;
+    const points = [];
+    for (const pt of bruto.points) {
+      const px = coordenadaMapa(Array.isArray(pt) ? pt[0] : pt?.x);
+      const py = coordenadaMapa(Array.isArray(pt) ? pt[1] : pt?.y);
+      if (px === null || py === null) return null;
+      points.push([px, py]);
+    }
+    const width = intIn(bruto.width ?? bruto.espessura ?? 6, 2, 24);
+    if (width === null) return null;
+    return { ...base, kind: "stroke", points, width };
+  }
+  return null;
+}
+
+function normalizarDesenhos(lista) {
+  if (!Array.isArray(lista)) return [];
+  const vistos = new Set();
+  const out = [];
+  for (const item of lista) {
+    const d = normalizarDesenho(item);
+    if (!d || vistos.has(d.id)) continue;
+    vistos.add(d.id);
+    out.push(d);
+    if (out.length >= MAX_DESENHOS) break;
+  }
+  return out;
+}
+
+function desenhoVisivel(member, room, desenho) {
+  if (ehMestre(member)) return true;
+  if (room.curtain) return false;
+  return desenho.layer !== "secreta";
+}
+function desenhosPara(member, room) {
+  return (room.drawings || []).filter((d) => desenhoVisivel(member, room, d)).map(clone);
+}
+
 /** Estado completo da sala, filtrado para esta pessoa. */
 function estadoPara(member, room) {
   const mestre = ehMestre(member);
@@ -381,6 +458,7 @@ function estadoPara(member, room) {
     rolls: room.rolls.map((r) => filtrarRolagem(member, r)).filter(Boolean),
     initiative: iniciativaPara(member, room),
     areas: areasPara(member, room),
+    drawings: desenhosPara(member, room),
   };
 }
 
@@ -1433,6 +1511,69 @@ function aplicarAcao(room, member, type, payload) {
       return respostaAreas({ area: clone(existente), areaId: id });
     }
 
+    case "draw.add":
+    case "draw.move":
+    case "draw.remove":
+    case "draw.clear": {
+      room.drawings ||= [];
+      const respostaDesenhos = (extra = {}) => ({
+        resposta: { drawings: desenhosPara(member, room), ...extra },
+        evento: "drawings",
+        montar: (m) => ({ drawings: desenhosPara(m, room) }),
+      });
+      if (type === "draw.clear") {
+        const antes = room.drawings.length;
+        // Jogador limpa só os próprios; mestre limpa a mesa inteira.
+        room.drawings = mestre ? []
+          : room.drawings.filter((d) => d.ownerId !== member.id);
+        return respostaDesenhos({ removed: antes - room.drawings.length });
+      }
+      const bruto = isObj(payload.drawing) ? payload.drawing : payload;
+      const id = str(bruto.id ?? payload.drawingId, 80) ||
+        (type === "draw.add" ? uid() : null);
+      if (!id) throw bad("Desenho precisa de id.");
+      const existente = room.drawings.find((d) => d.id === id) || null;
+      if (type === "draw.add") {
+        if (existente) throw new HttpError(409, "Já existe um desenho com esse id.", "conflito");
+        if (room.drawings.length >= MAX_DESENHOS) {
+          throw bad(`Desenhos demais na mesa (máx. ${MAX_DESENHOS}). Apaga algum antes.`);
+        }
+        if (room.drawings.filter((d) => d.ownerId === member.id).length >=
+            MAX_DESENHOS_POR_PESSOA) {
+          throw bad(`Você já tem ${MAX_DESENHOS_POR_PESSOA} desenhos/textos. Apaga algum antes.`);
+        }
+        const layer = camadaDe(bruto);
+        if (layer === "secreta" && !mestre) {
+          throw forbidden("Só o mestre desenha na camada secreta.");
+        }
+        // Dono forçado: ninguém desenha em nome de outra pessoa (o Alt+Z de
+        // apagar recoloca o próprio desenho com o mesmo id, dono = autor).
+        const desenho = normalizarDesenho({
+          ...bruto, id, ownerId: member.id, ownerName: member.name, layer,
+          createdAt: now(),
+        });
+        if (!desenho) {
+          throw bad("Desenho inválido: traço com 1–600 pontos ou texto de até 80 letras, dentro do mapa.");
+        }
+        room.drawings.push(desenho);
+        return respostaDesenhos({ drawing: clone(desenho), drawingId: id });
+      }
+      if (!existente) throw notFound("Desenho não encontrado.");
+      if (!mestre && existente.ownerId !== member.id) {
+        throw forbidden("Jogador só move/apaga o próprio desenho ou texto.");
+      }
+      if (type === "draw.remove") {
+        room.drawings = room.drawings.filter((d) => d.id !== id);
+        return respostaDesenhos({ drawingId: id });
+      }
+      // draw.move: só texto anda (traço se apaga e redesenha).
+      if (existente.kind !== "text") throw bad("Só texto anda no mapa; traço se apaga.");
+      const x = coordenadaMapa(bruto.x), y = coordenadaMapa(bruto.y);
+      if (x === null || y === null) throw bad("Texto precisa de x e y válidos.");
+      existente.x = x; existente.y = y;
+      return respostaDesenhos({ drawing: clone(existente), drawingId: id });
+    }
+
     case "ping": {
       // Pointer efêmero: não grava na campanha nem consome revisão (a rota
       // trata "ping" fora do caminho de persistência). Só broadcast filtrado.
@@ -1712,7 +1853,7 @@ async function rotaApi(req, res, url, partes) {
       const registro = { revision: room.revision, type, ...resultado.resposta };
       if (chave) {
         // Guarda só o resumo (ids/revisão), sem conteúdo que possa vazar depois.
-        const { message, roll, token, sheet, handout, map, walls, doors, initiative, entry, areas, area, ...resumo } = registro;
+        const { message, roll, token, sheet, handout, map, walls, doors, initiative, entry, areas, area, drawings, drawing, ...resumo } = registro;
         room.processed[chave] = resumo;
         const chaves = Object.keys(room.processed);
         if (chaves.length > MAX_PROCESSED) {
