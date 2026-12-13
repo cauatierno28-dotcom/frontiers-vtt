@@ -1548,6 +1548,91 @@
     window.addEventListener('frontiers:ping', function (ev) { mostrarPing(ev.detail); });
   }
 
+  /* ================= reações rápidas =================
+     Um símbolo só abre a fileira: emojis + pixel art do BaKz.
+     Flutua subindo na tela de todos e some; efêmero, não grava. */
+  var reactAberto = false;
+  function fecharReacoes() {
+    reactAberto = false;
+    var bar = $('#react-bar'); if (bar) bar.hidden = true;
+    var btn = $('#react-btn');
+    if (btn) { btn.classList.remove('active'); btn.setAttribute('aria-pressed', 'false'); }
+  }
+  function enviarReacao(valor) {
+    fecharReacoes();
+    App.api('reaction', { reaction: valor }).then(function (r) {
+      if (r && r.reaction) mostrarReacao(r.reaction);
+    }).catch(function (e) {
+      App.toast((e && e.message) || 'Não deu para reagir agora.');
+    });
+  }
+  function mostrarReacao(reaction) {
+    var layer = $('#react-layer');
+    if (!layer || !reaction) return;
+    while (layer.children.length >= 24) layer.removeChild(layer.firstChild);
+    var el = document.createElement('div');
+    el.className = 'react-float';
+    el.style.left = (18 + Math.random() * 64) + '%';
+    el.style.setProperty('--react-cor', reaction.color || '#a68bff');
+    if (reaction.kind === 'pixel' && window.FrontiersAssets) {
+      var achou = (window.FrontiersAssets.REACOES || []).filter(function (r) {
+        return r.id === reaction.value;
+      })[0];
+      if (!achou) return;
+      var img = document.createElement('img');
+      img.src = achou.img; img.alt = achou.nome;
+      el.appendChild(img);
+    } else {
+      var em = document.createElement('span');
+      em.className = 'react-emoji';
+      em.textContent = reaction.value || '✨';
+      el.appendChild(em);
+    }
+    var nome = document.createElement('span');
+    nome.className = 'react-name';
+    nome.textContent = reaction.authorName || '';
+    el.appendChild(nome);
+    layer.appendChild(el);
+    setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 3000);
+  }
+  function wireReactions() {
+    var btn = $('#react-btn'), bar = $('#react-bar');
+    if (!btn || !bar || bar.children.length) return;
+    var linhaEmoji = document.createElement('div');
+    linhaEmoji.className = 'react-row';
+    ['❤️', '🔥', '😂', '😱', '👏', '🎲', '💀', '✨'].forEach(function (em) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'react-btn'; b.textContent = em;
+      b.title = 'Reagir ' + em; b.setAttribute('aria-label', 'Reagir ' + em);
+      b.addEventListener('click', function () { enviarReacao(em); });
+      linhaEmoji.appendChild(b);
+    });
+    bar.appendChild(linhaEmoji);
+    var linhaPixel = document.createElement('div');
+    linhaPixel.className = 'react-row';
+    ((window.FrontiersAssets && window.FrontiersAssets.REACOES) || []).forEach(function (r) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'react-btn';
+      b.title = r.nome + ' (reação do BaKz)';
+      b.setAttribute('aria-label', 'Reagir: ' + r.nome);
+      var img = document.createElement('img');
+      img.src = r.img; img.alt = r.nome;
+      b.appendChild(img);
+      b.addEventListener('click', function () { enviarReacao(r.id); });
+      linhaPixel.appendChild(b);
+    });
+    bar.appendChild(linhaPixel);
+    btn.addEventListener('click', function () {
+      reactAberto = !reactAberto;
+      bar.hidden = !reactAberto;
+      btn.classList.toggle('active', reactAberto);
+      btn.setAttribute('aria-pressed', String(reactAberto));
+    });
+    window.addEventListener('frontiers:reaction', function (ev) {
+      mostrarReacao(ev.detail);
+    });
+  }
+
   /* ================= desenho e texto no mapa =================
      Um símbolo só (lápis) abre a barra: lápis, texto, borracha, cores.
      Traço e rótulo ficam na mesa p/ todos; dono move/apaga o seu, mestre
@@ -2553,6 +2638,7 @@
     wireMeasure();
     wirePing();
     wireDraw();
+    wireReactions();
     atualizarUndo();
     App.onState(render);
     render();

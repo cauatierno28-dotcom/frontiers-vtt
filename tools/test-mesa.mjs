@@ -72,4 +72,16 @@ teste('desenho/texto: traço suave, Alt+Z e espectador só vê', () => {
     js.includes('if (measureOn && drawOn) setDraw(false)'), 'ferramentas se excluem');
 });
 
+teste('reações rápidas: um símbolo, fileira e flutuar sem gravar', () => {
+  assert.ok(html.includes('id="react-btn"') && html.includes('id="react-bar"') &&
+    html.includes('id="react-layer"'));
+  assert.ok(js.includes('function wireReactions') && js.includes('function mostrarReacao') &&
+    js.includes("App.api('reaction'") && js.includes('frontiers:reaction'));
+  assert.ok(css.includes('.react-float') && css.includes('@keyframes react-rise'));
+  const assets = readFileSync(join(aqui, '..', 'public', 'js', 'assets.js'), 'utf8');
+  assert.ok(assets.includes('REACOES') &&
+    (assets.match(/data:image\/png;base64,/g) || []).length === 10,
+    '10 reações pixel art do BaKz embutidas');
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');

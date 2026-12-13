@@ -666,6 +666,35 @@ async function main() {
     const pingInvalido = await acao(base, code, ana.memberId, "ping", { x: "oi" });
     check("ping inválido é 400", pingInvalido.status === 400);
 
+    // --- reações rápidas (efêmeras) ------------------------------------------
+    const revAntesReacao = (await estado(base, code, ana.memberId)).revision;
+    const reacaoAna = await acao(base, code, ana.memberId, "reaction",
+      { reaction: "feliz" });
+    check("reação pixel aceita com nome e cor de quem reagiu",
+      reacaoAna.status === 200 && reacaoAna.json.reaction?.kind === "pixel" &&
+      reacaoAna.json.reaction?.value === "feliz" &&
+      !!reacaoAna.json.reaction?.color && !!reacaoAna.json.reaction?.authorName);
+    const evReacaoBeto = await sseBeto.esperar((e) => e.event === "reaction" &&
+      e.data.reaction?.value === "feliz" && e.data.reaction?.authorId === ana.memberId);
+    const evReacaoEspia = await sseEspia.esperar((e) => e.event === "reaction" &&
+      e.data.reaction?.value === "feliz");
+    check("reação chega por SSE para jogador e espectador",
+      !!evReacaoBeto && !!evReacaoEspia);
+    const reacaoSpam = await acao(base, code, ana.memberId, "reaction",
+      { reaction: "bravo" });
+    check("anti-spam ignora reação colada na anterior",
+      reacaoSpam.status === 200 && reacaoSpam.json.ignored === true);
+    const reacaoEspia = await acao(base, code, espia.memberId, "reaction",
+      { reaction: "🔥" });
+    check("espectador pode reagir com emoji",
+      reacaoEspia.status === 200 && reacaoEspia.json.reaction?.kind === "emoji");
+    const reacaoInvalida = await acao(base, code, beto.memberId, "reaction",
+      { reaction: "<script>alert(1)</script>" });
+    check("reação fora da lista é 400", reacaoInvalida.status === 400);
+    check("reação não consome revisão nem grava na campanha",
+      (await estado(base, code, ana.memberId)).revision === revAntesReacao &&
+      !JSON.stringify(await estado(base, code, ana.memberId)).includes('"reaction"'));
+
     // --- desenho e texto no mapa ---------------------------------------------
     const tracoAna = await acao(base, code, ana.memberId, "draw.add",
       { kind: "stroke", points: [[100, 100], [160, 140], [220, 120]],

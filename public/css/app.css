@@ -481,3 +481,31 @@ input[type="range"]{width:100%;min-height:44px;accent-color:var(--purple)}
 #draw-text-form .btn{min-height:48px;white-space:nowrap}
 @media(max-width:480px){#draw-tools{gap:.25rem;padding:.4rem}#draw-tools .icon-btn{width:44px;height:44px}
   .draw-color{width:26px;height:26px}}
+
+/* reações rápidas: fileira curta + flutuar subindo e sumir */
+#react-bar{position:absolute;z-index:47;left:50%;transform:translateX(-50%);
+  bottom:calc(5.6rem + var(--safe-b));display:grid;gap:.35rem;padding:.5rem;max-width:96vw;
+  background:rgba(13,7,32,.94);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow)}
+#react-bar[hidden]{display:none}
+.react-row{display:flex;gap:.3rem;justify-content:center;flex-wrap:wrap}
+.react-btn{position:relative;width:48px;height:48px;border-radius:14px;display:grid;place-items:center;
+  background:rgba(31,18,64,.7);border:1px solid var(--line);font-size:25px;cursor:pointer}
+.react-btn img{width:40px;height:40px;object-fit:contain;image-rendering:pixelated;pointer-events:none}
+.react-btn:hover{border-color:var(--purple2);transform:translateY(-2px)}
+#react-layer{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:44}
+.react-float{position:absolute;bottom:12%;transform:translateX(-50%);display:grid;justify-items:center;gap:.15rem;
+  animation:react-rise 2.8s ease-out forwards;will-change:transform,opacity}
+.react-float img{width:76px;height:76px;object-fit:contain;image-rendering:pixelated;
+  filter:drop-shadow(0 8px 18px rgba(0,0,0,.55))}
+.react-float .react-emoji{font-size:58px;line-height:1;filter:drop-shadow(0 8px 18px rgba(0,0,0,.55))}
+.react-float .react-name{background:rgba(9,5,22,.85);border:1.5px solid var(--react-cor,#a68bff);
+  color:var(--ink);padding:.02rem .55rem;border-radius:999px;font-size:12.5px;font-weight:700;white-space:nowrap}
+@keyframes react-rise{
+  0%{transform:translate(-50%,0) scale(.6);opacity:0}
+  12%{transform:translate(-50%,-4vh) scale(1.08);opacity:1}
+  30%{transform:translate(calc(-50% + 10px),-14vh) scale(1) rotate(2deg)}
+  60%{transform:translate(calc(-50% - 10px),-30vh) scale(1) rotate(-2deg);opacity:1}
+  100%{transform:translate(-50%,-52vh) scale(.94);opacity:0}
+}
+@media (prefers-reduced-motion:reduce){.react-float{animation-duration:1.6s}}
+@media(max-width:480px){.react-btn{width:44px;height:44px}.react-float img{width:64px;height:64px}}

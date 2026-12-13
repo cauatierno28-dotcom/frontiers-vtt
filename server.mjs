@@ -83,6 +83,7 @@ const rooms = new Map();
 /** @type {Map<string, Set<object>>} code -> conexões SSE {res, memberId} */
 const sseClients = new Map();
 const ultimoPing = new Map(); // anti-spam do pointer (efêmero, em memória)
+const ultimaReacao = new Map(); // anti-spam das reações rápidas (idem)
 let dirty = false; // há mudança em memória ainda não persistida
 
 function novaSala(name, pub) {
@@ -1574,6 +1575,33 @@ function aplicarAcao(room, member, type, payload) {
       return respostaDesenhos({ drawing: clone(existente), drawingId: id });
     }
 
+    case "reaction": {
+      // Reação rápida efêmera: flutua na tela de todos e some. Não grava
+      // na campanha nem consome revisão (a rota trata fora da persistência).
+      // Espectador também reage. Só ids/emojis da lista, nada livre.
+      const PIXEL = ["feliz", "bravo", "choque", "surpreso", "cansado",
+        "neutro", "desconfiado", "pensando", "apaixonado", "decepcionado"];
+      const EMOJIS = ["❤️", "🔥", "😂", "😱", "👏", "🎲", "💀", "✨"];
+      const bruto = typeof payload.reaction === "string" ? payload.reaction.trim() : "";
+      const ehPixel = PIXEL.includes(semAcento(bruto));
+      if (!ehPixel && !EMOJIS.includes(bruto)) {
+        throw bad("Reação desconhecida.");
+      }
+      const cores = ["#a68bff", "#7fc97f", "#e6b07a", "#6ec3df", "#e0655a",
+        "#f2d16b", "#e58fd0", "#8fe3c0"];
+      let h = 0;
+      for (const ch of String(member.id)) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+      const reaction = { authorId: member.id, authorName: member.name,
+        color: cores[h % cores.length],
+        kind: ehPixel ? "pixel" : "emoji",
+        value: ehPixel ? semAcento(bruto) : bruto, at: now() };
+      return {
+        resposta: { reaction },
+        evento: "reaction",
+        montar: () => ({ reaction }), // social: todo mundo vê, até sob cortina
+      };
+    }
+
     case "ping": {
       // Pointer efêmero: não grava na campanha nem consome revisão (a rota
       // trata "ping" fora do caminho de persistência). Só broadcast filtrado.
@@ -1823,6 +1851,17 @@ async function rotaApi(req, res, url, partes) {
 
       // Ping é efêmero: broadcast filtrado, sem revisão, sem persistir,
       // sem idempotência. Espectador também pode apontar (não altera a mesa).
+      if (type === "reaction") {
+        const resultadoReacao = aplicarAcao(room, member, type, payload);
+        const agora = Date.now();
+        const chaveReacao = `${room.code}:${member.id}`;
+        if (agora - (ultimaReacao.get(chaveReacao) || 0) < 600) {
+          return responderJson(res, 200, { ok: true, type, ignored: true });
+        }
+        ultimaReacao.set(chaveReacao, agora);
+        broadcast(room, resultadoReacao.evento, resultadoReacao.montar);
+        return responderJson(res, 200, { ok: true, type, ...resultadoReacao.resposta });
+      }
       if (type === "ping") {
         const resultadoPing = aplicarAcao(room, member, type, payload); // valida antes
         const agora = Date.now();

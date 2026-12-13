@@ -145,6 +145,12 @@
         listeners.slice().forEach(function (fn) { try { fn(state, 'areas'); } catch (e) {} });
       } catch (e) {}
     });
+    es.addEventListener('reaction', function (ev) {
+      try {
+        var d = JSON.parse(ev.data);
+        if (d && d.reaction) window.dispatchEvent(new CustomEvent('frontiers:reaction', { detail: d.reaction }));
+      } catch (e) {}
+    });
     es.addEventListener('drawings', function (ev) {
       try {
         var d = JSON.parse(ev.data);
