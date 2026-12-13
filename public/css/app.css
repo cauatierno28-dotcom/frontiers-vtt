@@ -272,3 +272,9 @@ input[type="range"]{width:100%;min-height:44px;accent-color:var(--purple)}
   #presence .presence-dot{padding:.2rem}
   .path-head{padding:1.15rem 1.1rem}
 }
+
+.asset-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(56px,1fr));gap:.45rem;margin:.45rem 0}
+.asset-btn{display:grid;place-items:center;min-height:56px;padding:.3rem;border:1px solid var(--line);
+  border-radius:14px;background:rgba(13,7,32,.6);cursor:pointer}
+.asset-btn:hover,.asset-btn:focus-visible{border-color:var(--purple2);outline:none}
+.asset-btn svg{width:44px;height:44px;display:block}

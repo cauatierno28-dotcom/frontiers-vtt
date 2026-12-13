@@ -250,36 +250,45 @@ const FichaLogica = (() => {
     corpo: [op('normal', 'Normal'), op('magro', 'Magro'), op('forte', 'Forte'), op('baixo', 'Baixinho')],
     olhos: [op('redondos', 'Redondos'), op('puxados', 'Puxados'), op('caidos', 'Caídos'),
       op('brilhantes', 'Brilhantes'), op('fechados', 'Fechados felizes'), op('piscando', 'Piscando'),
-      op('serios', 'Sérios'), op('coracao', 'Coração')],
+      op('serios', 'Sérios'), op('coracao', 'Coração'), op('estrela', 'Estrela'),
+      op('espiral', 'Espiral tonta'), op('meia-lua', 'Meia-lua')],
     boca: [op('sorriso', 'Sorriso'), op('aberta', 'Aberta feliz'), op('gato', 'Boca de gato'),
       op('seria', 'Séria'), op('o', 'Surpresa (o)'), op('lingua', 'Língua de fora'),
-      op('dente', 'Dentinho'), op('triste', 'Triste')],
+      op('dente', 'Dentinho'), op('triste', 'Triste'), op('risada', 'Risada'),
+      op('beijo', 'Beijo'), op('confiante', 'Sorriso confiante')],
     sobrancelha: [op('normal', 'Normal'), op('brava', 'Brava'), op('triste', 'Triste'),
       op('levantada', 'Levantada'), op('grossa', 'Grossa'), op('nenhuma', 'Nenhuma')],
     cabelo: [op('franja', 'Franja'), op('curto', 'Curto'), op('franja-reta', 'Franja reta'),
       op('lateral', 'Lateral'), op('cacheado', 'Cacheado'), op('espetado', 'Espetado'),
       op('moicano', 'Moicano'), op('coque', 'Coque'), op('dois-coques', 'Dois coques'),
-      op('rabo', 'Rabo de cavalo'), op('raspado', 'Raspado'), op('careca', 'Careca')],
+      op('rabo', 'Rabo de cavalo'), op('raspado', 'Raspado'), op('careca', 'Careca'),
+      op('ondulado-curto', 'Ondulado curto'), op('franja-cortina', 'Franja cortina'),
+      op('baguncado', 'Bagunçado fofo')],
     cabeloTras: [op('nenhum', 'Nada atrás'), op('curto', 'Curto atrás'), op('longo', 'Longo'),
       op('ondulado', 'Ondulado longo'), op('tranca', 'Trança'), op('duas-trancas', 'Duas tranças')],
     roupa: [op('casual', 'Casual'), op('moletom', 'Moletom'), op('jaqueta', 'Jaqueta'),
       op('terno', 'Terno'), op('vestido', 'Vestido'), op('tunica', 'Túnica'),
       op('armadura', 'Armadura leve'), op('manto', 'Manto de mago'), op('explorador', 'Explorador'),
-      op('nobre', 'Nobre'), op('tunica-longa', 'Túnica longa')],
+      op('nobre', 'Nobre'), op('tunica-longa', 'Túnica longa'), op('pijama', 'Pijama'),
+      op('kimono', 'Kimono'), op('aventureiro', 'Aventureiro')],
     cabeca: [op('nenhum', 'Nada'), op('laco', 'Laço'), op('flor', 'Flor'), op('bone', 'Boné'),
       op('fones', 'Fones'), op('chapeu-mago', 'Chapéu de mago'), op('capuz', 'Capuz'),
       op('coroa', 'Coroa'), op('tiara', 'Tiara'), op('chifres', 'Chifres'),
-      op('orelhas-elfo', 'Orelhas de elfo'), op('orelhas-gato', 'Orelhas de gato'), op('bandana', 'Bandana')],
+      op('orelhas-elfo', 'Orelhas de elfo'), op('orelhas-gato', 'Orelhas de gato'), op('bandana', 'Bandana'),
+      op('orelhas-coelho', 'Orelhas de coelho'), op('antenas', 'Anteninhas'), op('chapeu-bruxa', 'Chapéu de bruxa')],
     capa: [op('nenhuma', 'Sem capa')].concat(PALETAS.roupa),
     arma: [op('nenhuma', 'Sem item'), op('espada', 'Espada'), op('cajado', 'Cajado'), op('arco', 'Arco'),
-      op('machado', 'Machado'), op('adaga', 'Adaga'), op('varinha', 'Varinha'), op('flor-item', 'Flor')],
+      op('machado', 'Machado'), op('adaga', 'Adaga'), op('varinha', 'Varinha'), op('flor-item', 'Flor'),
+      op('violao', 'Violão'), op('guarda-chuva', 'Guarda-chuva'), op('lanterna-mao', 'Lanterna')],
     mao2: [op('nenhum', 'Mão livre'), op('escudo', 'Escudo'), op('livro', 'Livro'),
-      op('tocha', 'Tocha'), op('pocao', 'Poção'), op('pelucia', 'Pelúcia')],
+      op('tocha', 'Tocha'), op('pocao', 'Poção'), op('pelucia', 'Pelúcia'),
+      op('mapa', 'Mapa enrolado'), op('mochila', 'Mochilinha'), op('gatinho', 'Gatinho')],
     oculos: [op('nenhum', 'Sem óculos'), op('redondos', 'Redondos'), op('quadrados', 'Quadrados'),
       op('escuros', 'Escuros'), op('monoculo', 'Monóculo'), op('tapa-olho', 'Tapa-olho')],
     extras: [op('bochechas', 'Bochechas rosadas'), op('sardas', 'Sardas'), op('cicatriz', 'Cicatriz'),
       op('brinco', 'Brincos'), op('cachecol', 'Cachecol'), op('barba', 'Barba'),
-      op('band-aid', 'Curativo'), op('pinta', 'Pinta charmosa'), op('colar', 'Colar')],
+      op('band-aid', 'Curativo'), op('pinta', 'Pinta charmosa'), op('colar', 'Colar'),
+      op('tatuagem', 'Tatuagem de estrela'), op('piercing', 'Piercing'), op('presilha', 'Presilha')],
     expressao: [op('neutro', 'Neutro'), op('feliz', 'Feliz'), op('bravo', 'Bravo'),
       op('surpreso', 'Surpreso'), op('triste', 'Triste'), op('piscando', 'Piscando')],
     pose: [op('parado', 'Parado'), op('acenando', 'Acenando'), op('batalha', 'Pronto p/ batalha'),
@@ -363,6 +372,22 @@ const FichaLogica = (() => {
     { id: 'capuz', nome: 'Capuz misterioso', config: { especie: 'humano', pele: 'p1',
       olhos: 'serios', olhosCor: 'azul', boca: 'seria', cabelo: 'lateral', cabeloCor: 'azul',
       roupa: 'tunica', roupaCor: 'preto', cabeca: 'capuz', arma: 'adaga', extras: [] } },
+    { id: 'bruxinha', nome: 'Bruxinha', config: { especie: 'humano', pele: 'p2', olhos: 'estrela',
+      olhosCor: 'roxo', boca: 'risada', cabelo: 'franja-cortina', cabeloTras: 'ondulado', cabeloCor: 'roxo',
+      roupa: 'vestido', roupaCor: 'preto', detalheCor: 'roxo', cabeca: 'chapeu-bruxa', arma: 'varinha',
+      mao2: 'gatinho', extras: ['bochechas', 'presilha'] } },
+    { id: 'bardo', nome: 'Bardo', config: { especie: 'humano', pele: 'p4', olhos: 'meia-lua',
+      olhosCor: 'dourado', boca: 'confiante', cabelo: 'baguncado', cabeloCor: 'turquesa',
+      roupa: 'aventureiro', roupaCor: 'turquesa', detalheCor: 'amarelo', arma: 'violao',
+      extras: ['brinco', 'bochechas'], pose: 'acenando' } },
+    { id: 'coelhinha', nome: 'Coelhinha', config: { especie: 'humano', pele: 'p1', olhos: 'coracao',
+      olhosCor: 'rosa', boca: 'beijo', cabelo: 'dois-coques', cabeloCor: 'rosa', roupa: 'pijama',
+      roupaCor: 'rosa', detalheCor: 'branco', cabeca: 'orelhas-coelho', mao2: 'pelucia',
+      extras: ['bochechas'] } },
+    { id: 'ronin', nome: 'Ronin', config: { especie: 'humano', pele: 'p3', olhos: 'puxados',
+      olhosCor: 'preto', boca: 'seria', sobrancelha: 'brava', cabelo: 'coque', cabeloCor: 'preto',
+      roupa: 'kimono', roupaCor: 'azul', detalheCor: 'vermelho', arma: 'espada', mao2: 'mapa',
+      extras: ['cicatriz'], pose: 'batalha' } },
   ];
 
   function configAleatoria(rng) {
@@ -419,6 +444,18 @@ const FichaLogica = (() => {
         (y - 14) + ' ' + x + ' ' + (y - 6) + ' C' + (x + 10) + ' ' + (y - 14) + ' ' + (x + 16) + ' ' +
         (y - 2) + ' ' + x + ' ' + (y + 10) + ' Z" fill="#e87fb0"' + contorno + '/>';
     }
+    if (c.olhos === 'estrela') {
+      return '<path d="M' + x + ' ' + (y - 15) + ' l4 9 10 1.4 -7.2 6.8 1.8 9.8 -8.6-4.8 -8.6 4.8 1.8-9.8 ' +
+        '-7.2-6.8 10-1.4 Z" fill="' + corOlho + '"' + contorno + '/>';
+    }
+    if (c.olhos === 'espiral') {
+      return '<path d="M' + x + ' ' + y + ' m-11 0 a11 11 0 1 1 11 11 a7.4 7.4 0 1 0 -7.4-7.4 a3.8 3.8 0 1 1 3.8 3.8" ' +
+        'stroke="' + INK + '" stroke-width="3.4" fill="none" stroke-linecap="round"/>';
+    }
+    if (c.olhos === 'meia-lua') {
+      return '<path d="M' + (x - 11) + ' ' + (y - 8) + ' Q' + x + ' ' + (y + 10) + ' ' + (x + 11) + ' ' + (y - 8) +
+        '" stroke="' + INK + '" stroke-width="4.6" fill="none" stroke-linecap="round"/>';
+    }
     const forma = { redondos: [11, 15], puxados: [12, 11], caidos: [11, 13],
       brilhantes: [12, 16], piscando: [11, 15], serios: [11, 10] }[c.olhos] || [11, 15];
     const inclinacao = c.olhos === 'puxados' ? s * -10 : c.olhos === 'caidos' ? s * 10 : 0;
@@ -462,6 +499,14 @@ const FichaLogica = (() => {
       case 'dente': return '<path d="M' + (x - 12) + ' ' + y + ' Q' + x + ' ' + (y + 13) + ' ' + (x + 12) + ' ' + y +
         ' Q' + x + ' ' + (y + 5) + ' ' + (x - 12) + ' ' + y + ' Z" fill="#ffffff"' + contorno + '/>' +
         '<path d="M' + (x + 2) + ' ' + (y + 6) + ' l3 8 4 -7 Z" fill="#ffffff"' + contorno + '/>';
+      case 'risada': return '<path d="M' + (x - 14) + ' ' + y + ' Q' + x + ' ' + (y + 5) + ' ' + (x + 14) + ' ' + y +
+        ' Q' + (x + 10) + ' ' + (y + 22) + ' ' + x + ' ' + (y + 22) + ' Q' + (x - 10) + ' ' + (y + 22) + ' ' +
+        (x - 14) + ' ' + y + ' Z" fill="#8e3b4d"' + contorno + '/>' +
+        '<path d="M' + (x - 12) + ' ' + (y + 3) + ' h24 v5 h-24 Z" fill="#ffffff"/>';
+      case 'beijo': return '<path d="M' + x + ' ' + (y + 8) + ' q-9-7-13 1 q5 2 6 6 q-4 4-1 8 q8 3 8-4 ' +
+        'q0 7 8 4 q3-4-1-8 q1-4 6-6 q-4-8-13-1 Z" fill="#e87fb0"' + contorno + '/>';
+      case 'confiante': return '<path d="M' + (x - 12) + ' ' + (y + 6) + ' Q' + (x + 4) + ' ' + (y + 13) + ' ' +
+        (x + 13) + ' ' + (y - 2) + '"' + traco + '/>';
       case 'triste': return '<path d="M' + (x - 10) + ' ' + (y + 9) + ' Q' + x + ' ' + (y - 2) + ' ' + (x + 10) + ' ' + (y + 9) + '"' + traco + '/>';
       default: return '<path d="M' + (x - 11) + ' ' + y + ' Q' + x + ' ' + (y + 11) + ' ' + (x + 11) + ' ' + y + '"' + traco + '/>';
     }
@@ -508,6 +553,12 @@ const FichaLogica = (() => {
       '<rect x="' + (cx - 52) + '" y="' + (cy + 9) + '" width="24" height="10" rx="5" fill="#f2c894"' + contorno + '/>' +
       '<rect x="' + (cx - 45) + '" y="' + (cy + 10.6) + '" width="10" height="6.8" rx="3" fill="#e8b07a"/></g>';
     if (!gosma && c.extras.includes('pinta')) s += '<circle cx="' + (cx + 17) + '" cy="' + (cy + 27) + '" r="2.4" fill="' + INK + '"/>';
+    if (!gosma && c.extras.includes('tatuagem')) s += '<path d="M' + (cx - 44) + ' ' + (cy + 16) +
+      ' l2.6 5.4 5.9.8 -4.3 4.1 1 5.9 -5.2-2.8 -5.2 2.8 1-5.9 -4.3-4.1 5.9-.8 Z" fill="#8b5cf6"/>';
+    if (!gosma && c.extras.includes('piercing')) s += '<circle cx="' + (cx + 7) + '" cy="' + (cy + 22) +
+      '" r="3.2" fill="none" stroke="#d7deee" stroke-width="2.2"/>';
+    if (c.extras.includes('presilha')) s += '<g transform="rotate(-24 ' + (cx - 42) + ' ' + (cy - 34) + ')">' +
+      '<rect x="' + (cx - 54) + '" y="' + (cy - 39) + '" width="24" height="9" rx="4.5" fill="#f6d67c"' + contorno + '/></g>';
     if (c.extras.includes('brinco')) s += [-1, 1].map((lado) =>
       '<circle cx="' + (cx + lado * 57) + '" cy="' + (cy + 18) + '" r="4.6" fill="none" stroke="#e8c96a" stroke-width="3"/>').join('');
     return s;
@@ -609,6 +660,14 @@ const FichaLogica = (() => {
         ' ' + (cy + 104) + ' Q' + (cx + 44) + ' ' + (cy + 60) + ' ' + (cx + 34) + ' ' + (cy + 8) +
         ' Z" fill="' + escurecer(corCabelo, 0.85) + '"' + contorno + '/>' +
         '<circle cx="' + (cx + 40) + '" cy="' + (topo + 4) + '" r="7" fill="#e87fb0"' + contorno + '/>';
+      case 'ondulado-curto': return '<path d="M' + (cx - 58) + ' ' + (cy - 2) + ' q-12-24 6-34 q-8-20 14-26 ' +
+        'q8-16 28-12 q20-8 32 6 q20 2 24 22 q14 12 6 42 q-14-16-30-10 q-4-14-18-16 q-10 10-26 6 ' +
+        'q-14 8-24-2 q-8 12-12 24 Z" fill="' + corCabelo + '"' + contorno + '/>' + brilho;
+      case 'franja-cortina': return base(' Q' + (cx + 44) + ' ' + (cy + 8) + ' ' + (cx + 22) + ' ' + (cy - 34) +
+        ' Q' + cx + ' ' + (cy - 46) + ' ' + (cx - 22) + ' ' + (cy - 34) +
+        ' Q' + (cx - 44) + ' ' + (cy + 8) + ' ' + (cx - 58) + ' ' + (cy - 6));
+      case 'baguncado': return '<path d="M' + (cx - 56) + ' ' + (cy - 4) + ' l-8-22 16 6 -4-24 18 12 2-26 14 18 ' +
+        '14-20 8 22 18-12 2 24 16-6 -6 28 q-40-24-90 0 Z" fill="' + corCabelo + '"' + contorno + '/>' + brilho;
       default: return base(' Q' + (cx + 40) + ' ' + (cy - 18) + ' ' + (cx + 18) + ' ' + (cy - 30) +
         ' Q' + cx + ' ' + (cy - 12) + ' ' + (cx - 20) + ' ' + (cy - 30) +
         ' Q' + (cx - 42) + ' ' + (cy - 16) + ' ' + (cx - 58) + ' ' + (cy - 6));
@@ -673,6 +732,21 @@ const FichaLogica = (() => {
         (cx + 58) + ' ' + (cy - 26) + ' L' + (cx + 58) + ' ' + (cy - 8) + ' Q' + cx + ' ' + (topo + 8) + ' ' +
         (cx - 58) + ' ' + (cy - 8) + ' Z" fill="' + corDetalhe + '"' + contorno + '/>' +
         '<path d="M' + (cx + 56) + ' ' + (cy - 18) + ' l20 10 -17 9 Z" fill="' + corDetalhe + '"' + contorno + '/>';
+      case 'orelhas-coelho': return [-1, 1].map((s) => '<path d="M' + (cx + s * 34) + ' ' + (topo + 16) +
+        ' Q' + (cx + s * 58) + ' ' + (topo - 72) + ' ' + (cx + s * 30) + ' ' + (topo - 78) +
+        ' Q' + (cx + s * 12) + ' ' + (topo - 36) + ' ' + (cx + s * 16) + ' ' + (topo + 18) +
+        ' Z" fill="#f4f1fa"' + contorno + '/><path d="M' + (cx + s * 30) + ' ' + (topo + 2) +
+        ' Q' + (cx + s * 42) + ' ' + (topo - 48) + ' ' + (cx + s * 28) + ' ' + (topo - 58) +
+        ' Q' + (cx + s * 20) + ' ' + (topo - 26) + ' ' + (cx + s * 22) + ' ' + (topo + 4) + ' Z" fill="#f49ac1"/>').join('');
+      case 'antenas': return [-1, 1].map((s) => '<path d="M' + (cx + s * 20) + ' ' + (topo + 10) +
+        ' Q' + (cx + s * 44) + ' ' + (topo - 30) + ' ' + (cx + s * 58) + ' ' + (topo - 34) +
+        '" stroke="' + INK + '" stroke-width="4" fill="none" stroke-linecap="round"/>' +
+        '<circle cx="' + (cx + s * 60) + '" cy="' + (topo - 36) + '" r="8" fill="#f6d67c"' + contorno + '/>').join('');
+      case 'chapeu-bruxa': return '<path d="M' + (cx - 40) + ' ' + (cy - 36) + ' Q' + (cx - 8) + ' ' + (topo - 78) +
+        ' ' + (cx + 58) + ' ' + (topo - 70) + ' Q' + (cx + 26) + ' ' + (topo - 44) + ' ' + (cx + 42) + ' ' +
+        (cy - 36) + ' Z" fill="#241433"' + contorno + '/>' +
+        '<ellipse cx="' + cx + '" cy="' + (cy - 34) + '" rx="76" ry="12" fill="#2e1a47"' + contorno + '/>' +
+        '<rect x="' + (cx - 40) + '" y="' + (cy - 48) + '" width="82" height="10" rx="5" fill="' + corDetalhe + '"/>';
       default: return '';
     }
   }
@@ -713,6 +787,22 @@ const FichaLogica = (() => {
         '<g transform="translate(' + (hx + 9) + ' ' + (hy - 38) + ')">' +
         [0, 72, 144, 216, 288].map((a) => '<ellipse cx="0" cy="-9" rx="6.4" ry="9.4" fill="#f49ac1"' + contorno +
           ' transform="rotate(' + a + ')"/>').join('') + '<circle r="5.6" fill="#f6d67c"' + contorno + '/></g>';
+      case 'violao': return '<g transform="rotate(-24 ' + hx + ' ' + hy + ')">' +
+        '<circle cx="' + hx + '" cy="' + (hy + 18) + '" r="27" fill="#c47b42"' + contorno + '/>' +
+        '<circle cx="' + hx + '" cy="' + (hy - 8) + '" r="20" fill="#d99a5a"' + contorno + '/>' +
+        '<circle cx="' + hx + '" cy="' + (hy + 8) + '" r="9" fill="#241433"/>' +
+        '<rect x="' + (hx - 5) + '" y="' + (hy - 72) + '" width="10" height="48" rx="4" fill="#6b4429"' + contorno + '/></g>';
+      case 'guarda-chuva': return '<path d="M' + (hx - 48) + ' ' + (hy - 42) + ' Q' + hx + ' ' + (hy - 96) + ' ' +
+        (hx + 48) + ' ' + (hy - 42) + ' Q' + (hx + 32) + ' ' + (hy - 54) + ' ' + (hx + 16) + ' ' + (hy - 42) +
+        ' Q' + hx + ' ' + (hy - 54) + ' ' + (hx - 16) + ' ' + (hy - 42) + ' Q' + (hx - 32) + ' ' + (hy - 54) +
+        ' ' + (hx - 48) + ' ' + (hy - 42) + ' Z" fill="#8b5cf6"' + contorno + '/>' +
+        '<path d="M' + hx + ' ' + (hy - 78) + ' V' + (hy + 34) + ' q0 14 -14 12" stroke="' + INK +
+        '" stroke-width="5" fill="none" stroke-linecap="round"/>';
+      case 'lanterna-mao': return '<rect x="' + (hx - 17) + '" y="' + (hy - 34) + '" width="34" height="46" rx="8" fill="#2c2838"' + contorno + '/>' +
+        '<rect x="' + (hx - 11) + '" y="' + (hy - 27) + '" width="22" height="32" rx="6" fill="#fbe3a1"/>' +
+        '<path d="M' + (hx - 10) + ' ' + (hy - 34) + ' Q' + hx + ' ' + (hy - 52) + ' ' + (hx + 10) + ' ' + (hy - 34) +
+        '" stroke="' + INK + '" stroke-width="4" fill="none"/>' +
+        '<circle cx="' + hx + '" cy="' + (hy - 11) + '" r="7" fill="#f28c3c"/>';
       default: return '';
     }
   }
@@ -747,6 +837,20 @@ const FichaLogica = (() => {
         '<circle cx="' + (hx - 6) + '" cy="' + (hy - 16) + '" r="2.6" fill="' + INK + '"/>' +
         '<circle cx="' + (hx + 6) + '" cy="' + (hy - 16) + '" r="2.6" fill="' + INK + '"/>' +
         '<ellipse cx="' + hx + '" cy="' + (hy - 9) + '" rx="4.6" ry="3.4" fill="#f49ac1"/></g>';
+      case 'mapa': return '<g transform="rotate(12 ' + hx + ' ' + hy + ')">' +
+        '<rect x="' + (hx - 24) + '" y="' + (hy - 34) + '" width="48" height="64" rx="6" fill="#f7efdb"' + contorno + '/>' +
+        '<path d="M' + (hx - 14) + ' ' + (hy + 16) + ' q12-22 8-34 q14 10 16-8" stroke="#b03a3a" stroke-width="3" fill="none" stroke-dasharray="5 4"/>' +
+        '<path d="M' + (hx + 8) + ' ' + (hy - 30) + ' l8 8 M' + (hx + 16) + ' ' + (hy - 30) + ' l-8 8" stroke="#b03a3a" stroke-width="3.4" stroke-linecap="round"/></g>';
+      case 'mochila': return '<rect x="' + (hx - 25) + '" y="' + (hy - 30) + '" width="50" height="62" rx="16" fill="' + corRoupa + '"' + contorno + '/>' +
+        '<rect x="' + (hx - 16) + '" y="' + (hy + 2) + '" width="32" height="24" rx="9" fill="#f4f1fa" opacity="0.85"/>' +
+        '<path d="M' + (hx - 14) + ' ' + (hy - 30) + ' Q' + hx + ' ' + (hy - 48) + ' ' + (hx + 14) + ' ' + (hy - 30) +
+        '" stroke="' + INK + '" stroke-width="4.4" fill="none"/>';
+      case 'gatinho': return '<g>' + [-1, 1].map((s) => '<path d="M' + (hx + s * 15) + ' ' + (hy - 22) +
+        ' L' + (hx + s * 19) + ' ' + (hy - 40) + ' L' + (hx + s * 4) + ' ' + (hy - 30) + ' Z" fill="#3a3348"' + contorno + '/>').join('') +
+        '<circle cx="' + hx + '" cy="' + (hy - 14) + '" r="19" fill="#453d57"' + contorno + '/>' +
+        '<ellipse cx="' + hx + '" cy="' + (hy + 16) + '" rx="18" ry="20" fill="#453d57"' + contorno + '/>' +
+        '<circle cx="' + (hx - 7) + '" cy="' + (hy - 16) + '" r="3" fill="#f6d67c"/><circle cx="' + (hx + 7) + '" cy="' + (hy - 16) + '" r="3" fill="#f6d67c"/>' +
+        '<path d="M' + (hx + 16) + ' ' + (hy + 26) + ' q22 2 18-20" stroke="#453d57" stroke-width="7" fill="none" stroke-linecap="round"/></g>';
       default: return '';
     }
   }
@@ -880,6 +984,23 @@ const FichaLogica = (() => {
       partes.push('<path d="M' + (cx - 14) + ' ' + (yOmbro - 5) + ' L' + cx + ' ' + (yOmbro + 34) + ' L' +
         (cx + 14) + ' ' + (yOmbro - 5) + ' Q' + cx + ' ' + (yOmbro + 5) + ' ' + (cx - 14) + ' ' + (yOmbro - 5) +
         ' Z" fill="' + pele + '"/><circle cx="' + cx + '" cy="' + (yOmbro + 42) + '" r="7" fill="#f6d67c"' + contorno + '/>');
+    } else if (c.roupa === 'pijama') {
+      partes.push('<path d="M' + (cx - 14) + ' ' + (yOmbro - 4) + ' L' + cx + ' ' + (yOmbro + 16) + ' L' +
+        (cx + 14) + ' ' + (yOmbro - 4) + '" stroke="' + detalhe + '" stroke-width="5" fill="none" stroke-linejoin="round"/>' +
+        [[-16, 34], [14, 48], [-8, 58]].map((q) => '<path d="M' + (cx + q[0]) + ' ' + (yOmbro + q[1]) +
+          ' l2 4.4 4.8.7 -3.5 3.4.8 4.8 -4.3-2.3 -4.3 2.3.8-4.8 -3.5-3.4 4.8-.7 Z" fill="' + detalhe + '"/>').join(''));
+    } else if (c.roupa === 'kimono') {
+      partes.push('<path d="M' + (cx - 18) + ' ' + (yOmbro - 5) + ' L' + (cx + 14) + ' ' + (yOmbro + 42) +
+        ' M' + (cx + 18) + ' ' + (yOmbro - 5) + ' L' + (cx - 14) + ' ' + (yOmbro + 42) +
+        '" stroke="' + detalhe + '" stroke-width="7" stroke-linecap="round"/>' +
+        '<rect x="' + (cx - prop.quadril) + '" y="' + (yQuadril - 16) + '" width="' + prop.quadril * 2 +
+        '" height="15" rx="5" fill="' + detalhe + '"' + contorno + '/>');
+    } else if (c.roupa === 'aventureiro') {
+      partes.push('<path d="M' + (cx - prop.ombro + 3) + ' ' + (yOmbro + 12) + ' L' + (cx + prop.quadril - 3) +
+        ' ' + (yQuadril - 8) + '" stroke="#5d3d22" stroke-width="10" stroke-linecap="round"/>' +
+        '<circle cx="' + (cx - 8) + '" cy="' + (yOmbro + 30) + '" r="6" fill="#f6d67c"' + contorno + '/>' +
+        '<rect x="' + (cx - prop.quadril) + '" y="' + (yQuadril - 10) + '" width="' + prop.quadril * 2 +
+        '" height="11" rx="4" fill="#5d3d22"' + contorno + '/>');
     } else {
       partes.push('<rect x="' + (cx - prop.quadril) + '" y="' + (yQuadril - 10) + '" width="' + prop.quadril * 2 +
         '" height="11" rx="4" fill="#7d5636"' + contorno + '/><rect x="' + (cx - 7) + '" y="' + (yQuadril - 9) +
@@ -984,13 +1105,38 @@ const FichaLogica = (() => {
              y: (lado - h) / 2 + (aj.y / 100) * (lado / 2), w, h, lado };
   }
 
+  /* Peça isolada em SVG (para o pacote de assets baixar e reutilizar).
+     Mesma arte do gerador, camada por camada, fundo transparente. */
+  function gerarSVGPeca(categoria, opcao, extras) {
+    const c = normalizarConfig(Object.assign({}, extras || {}, { [categoria]: opcao }));
+    const cx = 100, cy = 84;
+    const pele = hexDe(PALETAS.pele, c.pele);
+    const cabelo = hexDe(PALETAS.cabelo, c.cabeloCor);
+    const roupa = hexDe(PALETAS.roupa, c.roupaCor);
+    const detalhe = hexDe(PALETAS.roupa, c.detalheCor);
+    const corOlho = hexDe(PALETAS.olhos, c.olhosCor);
+    let corpo = '';
+    if (categoria === 'cabelo') corpo = svgCabeloFrente(c, cx, cy, cabelo);
+    else if (categoria === 'cabeloTras') corpo = svgCabeloTras(c, cx, cy, cabelo);
+    else if (categoria === 'olhos') corpo = svgOlho(c, cx, cy, -1, corOlho) + svgOlho(c, cx, cy, 1, corOlho);
+    else if (categoria === 'boca') corpo = svgBoca(c, cx, cy, false);
+    else if (categoria === 'sobrancelha') corpo = svgSobrancelha(c, cx, cy, cabelo);
+    else if (categoria === 'cabeca') corpo = svgCabecaItem(c, cx, cy, roupa, pele, detalhe);
+    else if (categoria === 'oculos') corpo = svgOculos(c, cx, cy);
+    else if (categoria === 'arma') corpo = svgArma(c, 100, 150);
+    else if (categoria === 'mao2') corpo = svgMao2(c, 100, 150, roupa);
+    else if (categoria === 'fundo') corpo = svgFundo(c.fundo);
+    else return '';
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 260" role="img">' + corpo + '</svg>';
+  }
+
   const svgParaDataUrl = (svg) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 
   return { uid, esc, clone, clamp, DADOS, TIPOS_BLOCO, SIMBOLOS, criarBloco, validarBloco,
     normalizarBloco, fichaEmBranco, modelos, normalizarFicha, serializarFicha, desserializarFicha,
     moverBloco, recursoDaMagia, podeUsarMagia, gastarRecurso, fichaParaServidor, converterRolagem,
     OPCOES, PALETAS, CONFIG_PADRAO, PRESETS, normalizarConfig, configAleatoria,
-    gerarSVGPersonagem, svgParaDataUrl, LIMITE_IMAGEM_BYTES, TIPOS_IMAGEM,
+    gerarSVGPersonagem, gerarSVGPeca, svgParaDataUrl, LIMITE_IMAGEM_BYTES, TIPOS_IMAGEM,
     validarArquivoImagem, normalizarAjusteImagem, calcularRecorteImagem };
 })();
 

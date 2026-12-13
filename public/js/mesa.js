@@ -673,6 +673,21 @@
         '<p class="muted" style="margin:.2rem 0" id="hub-token-photo-note">Sem foto, entra com a inicial do nome. Entra no centro da sua tela.</p></section>';
     }
 
+    if (!isSpectator() && window.FrontiersAssets) {
+      var A = window.FrontiersAssets;
+      var grade = function (lista, tipo) {
+        return '<div class="asset-grid">' + lista.map(function (a) {
+          var svg = A.svgIcone(a.id);
+          return '<button type="button" class="asset-btn" data-asset-' + tipo + '="' + esc(a.id) +
+            '" aria-label="Pôr ' + esc(a.nome) + ' na mesa" data-label="' + esc(a.nome) +
+            '" title="' + esc(a.nome) + '">' + svg + '</button>';
+        }).join('') + '</div>';
+      };
+      html += '<section class="hub-section"><h3>Marcadores</h3>' +
+        '<p class="muted" style="margin:.2rem 0">Ícones de condição e magia: um toque põe no centro da sua tela. Depois arrasta.</p>' +
+        grade(A.ICONES, 'icone') + '</section>';
+    }
+
     // pistas
     var handouts = st.handouts || [];
     html += '<section class="hub-section"><h3>Pistas</h3>';
@@ -843,6 +858,28 @@
         App.toast(name + ' entrou no mapa' + (payload.layer === 'secret' ? ' (camada secreta)' : '') + '.');
         openDrawer(null);
       } catch (e) { App.toast(e.message || 'Não consegui pôr o token.'); }
+    });
+
+    $$('[data-asset-icone]').forEach(function (b) {
+      b.addEventListener('click', async function () {
+        var A = window.FrontiersAssets; if (!A) return;
+        var iconeId = b.getAttribute('data-asset-icone');
+        var item = A.ICONES.filter(function (x) { return x.id === iconeId; })[0];
+        if (!item) return;
+        var c = centerWorld();
+        var svg = A.svgIcone(iconeId);
+        try {
+          await App.api('token.add', {
+            name: item.nome, x: Math.round(c.x), y: Math.round(c.y),
+            size: Math.round(grid().size * 0.7),
+            image: A.dataUrl(svg),
+            layer: isMaster() ? activeLayer : 'tokens',
+            ownerId: isMaster() ? null : me().id
+          });
+          App.toast(item.nome + ' entrou na mesa.');
+          openDrawer(null);
+        } catch (e) { App.toast(e.message || 'Não consegui pôr na mesa.'); }
+      });
     });
 
     $$('[data-handout-view]').forEach(function (b) {
