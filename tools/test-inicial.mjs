@@ -49,9 +49,9 @@ check('minhas mesas preservadas na página inicial',
 check('css da página inicial ligado e leve',
   index.includes('css/frontiers.css') &&
   existsSync(path.join(root, 'dist/css/16-pagina-inicial.css')));
-check('instalável como app (manifest e service worker v12)',
+check('instalável como app (manifest e service worker v13)',
   index.includes('assets/manifest.json') &&
-  (await readFile(path.join(root, 'dist/sw.js'), 'utf8')).includes('frontiers-v12'));
+  (await readFile(path.join(root, 'dist/sw.js'), 'utf8')).includes('frontiers-v13'));
 
 const PORT = 5331;
 const BASE = `http://127.0.0.1:${PORT}`;

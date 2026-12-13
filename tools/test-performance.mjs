@@ -39,8 +39,8 @@ check('scripts defer na ordem modal → plus',
   scripts[0][2] === '/js/modal-e-rascunhos.js' && scripts[1][2] === '/js/frontiers-plus.js');
 check('nenhum recurso externo na abertura', !/(?:src|href)="https?:/.test(index));
 const sw = await readFile(path.join(root, 'dist/sw.js'), 'utf8');
-check('service worker v12 com a casca completa da abertura',
-  sw.includes('frontiers-v12') && sw.includes('css/frontiers.css') &&
+check('service worker v13 com a casca completa da abertura',
+  sw.includes('frontiers-v13') && sw.includes('css/frontiers.css') &&
   sw.includes('js/modal-e-rascunhos.js') && sw.includes('js/frontiers-plus.js') &&
   sw.includes('/api/'));
 

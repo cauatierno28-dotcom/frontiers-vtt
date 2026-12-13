@@ -71,8 +71,10 @@ check('preparação normaliza estado antigo', ctx.prepNormalize(null).section ==
 /* 2. Interface ligada */
 const html = await readFile(path.join(root, 'dist/index.html'), 'utf8');
 check('CSS da preparação ligado (pacote único)', html.includes('css/frontiers.css') && existsSync(path.join(root, 'dist/css/14-preparacao.css')));
+const trilho13 = await readFile(path.join(root, 'src/ui/18-trilho-e-paineis.js'), 'utf8');
+check('preparação alcançável em Mais (Frente 13, sem botão no trilho)',
+  trilho13.includes('data-tab="preparacao"') && !code.includes('_renderDockPrep'));
 for (const [name, needle] of [
-  ['aba Preparação no trilho', "data-tab=\"preparacao\""],
   ['editor reaproveita tabCenario', 'html+=tabCenario()'],
   ['pincel de floresta/água/caminho', 'brush-forest'],
   ['salvar mapa jogável com paredes', 'prepPublishPlayableMap'],
