@@ -25,7 +25,7 @@ npm start           # sobe o servidor (site + salas na nuvem)
 npm test            # builda e roda os testes rápidos
 npm run test:server # testes do servidor: sala, dados, sigilo, recuperação
 npm run test:accounts # testes das contas: cadastro, convites, papéis, recuperação de senha
-npm run test:preparacao # testes da preparação: editor, atlas, biblioteca, encontros, cadeado, sigilo
+npm run test:limpeza    # Frente 14: preparação/editor fora do dist, navegação única, cache e migração
 npm run test:nucleo # testes do núcleo próprio: migração, sigilo, ações do jogador, cortina
 npm run test:inicial # testes da página inicial e da demonstração sem cadastro
 npm run test:mesas   # mesas livres sem sistema + mesas públicas abertas
@@ -148,22 +148,25 @@ teclado e instalável como app. Detalhes e tempos medidos em
 `docs/FRENTE-5-FACILIDADE.md`; testes em `npm run test:facilidade`.
 
 
-## Frente 6 — Preparação do mestre estilo Dark Age
+## Frente 14 — Limpeza (preparação e editor removidos)
 
-Aba **Preparação** no trilho (para jogador/espectador vira **Cena**,
-só com o que foi revelado): editor de mapas com terrenos
-texturizados, objetos pintados com variação/escala/rotação, camadas
-e grade customizável, salvar como mapa jogável com paredes/portas na
-visão dinâmica, importação Universal VTT, atlas aninhado
-império/cidade/taverna/masmorra com imagem e mapa ligado, biblioteca
-reutilizável na conta do mestre entre mesas, construtor de encontros
-com spawn em lote e iniciativa oficial, fases até o boss, cadeado
-com senha validado no servidor, tarô, rumores, relógios de
-progresso, gerador de nomes e tabelas aleatórias, e caderno do
-mestre com privacidade por trecho. Sigilo reforçado no servidor: a
-preparação nunca viaja para jogador/espectador. Detalhes e limites
-em `docs/FRENTE-6-PREPARACAO.md`; testes em
-`npm run test:preparacao` (54 verificações).
+A pedido do Cauã (print no celular), saiu tudo da antiga
+**Preparação do Mestre**: editor de cenário/mapa, atlas, gerar
+pronto (masmorra/taverna/floresta/vila/caverna), publicar cena do
+editor, encontros, tarô/rumores/relógios/geradores da preparação,
+importação Universal VTT, biblioteca da conta, cadeado com senha e
+a narrativa/palco dirigida. Fica o que ele usa: mapa importado pelo
+mestre com grid customizável, ocultar/mostrar o tabuleiro, tokens
+de foto e de corpo inteiro, ficha livre com +, dados únicos, chat,
+magias, cortina, contas e mesas livres/públicas. Navegação única
+**Mapa · Ficha · Dados · Chat · Mais**, com cache busting por hash
+e service worker que atualiza de verdade (a tela antiga presa no
+celular era cache HTTP de 24h em URL sem versão). Campanhas antigas
+com dados da área removida abrem sem quebrar: as chaves são
+descartadas na migração (cliente e servidor) sem tocar mapa,
+tokens, ficha, notas nem cortina. Detalhes, causa raiz do trilho
+antigo, peso antes/depois e testes em
+`docs/FRENTE-14-LIMPEZA.md`; testes em `npm run test:limpeza`.
 
 ## Frente 9 — Mesas livres e públicas
 
