@@ -460,6 +460,16 @@ function aplicarAcao(room, member, type, payload) {
           throw forbidden("Jogador só adiciona token dele ou sem dono.");
         }
         token.ownerId = token.ownerId ?? null;
+        // Imagem própria do usuário: só dataURL de imagem (ou URL) e com teto,
+        // para um token não pesar a sala. Papel/camada já validados acima.
+        for (const campo of ["image", "img"]) {
+          const v = token[campo];
+          if (v == null || v === "") continue;
+          if (typeof v !== "string" || v.length > 900000 ||
+              !/^(data:image\/(png|jpe?g|webp|svg\+xml)[;,]|https?:\/\/|\/)/.test(v)) {
+            throw bad("Imagem do token deve ser PNG, JPG, WebP ou SVG de até ~900 KB.");
+          }
+        }
         if (JSON.stringify(token).length > 2 * 1024 * 1024) throw bad("Token grande demais.");
         room.tokens.push(token);
         return {

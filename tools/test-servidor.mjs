@@ -348,6 +348,20 @@ async function main() {
       { token: { id: "tok-x", layer: "secreta", x: 1, y: 1 } });
     check("jogador não cria token secreto (403)", segredoJogador.status === 403);
 
+    // Minha imagem: jogador põe token com imagem própria; tipo inválido e
+    // camada secreta com imagem seguem barrados.
+    const imgPropria = "data:image/webp;base64,UklGRg==";
+    const tokImagem = await acao(base, code, ana.memberId, "token.add",
+      { token: { id: "tok-imagem", name: "Ana arte", x: 12, y: 12, ownerId: ana.memberId,
+        image: imgPropria, img: imgPropria, retrato: { tipo: "imagem", ajuste: { zoom: 1.2, x: 0, y: 0 } } } });
+    check("jogador adiciona token com imagem própria", tokImagem.status === 200, JSON.stringify(tokImagem.json));
+    const imgInvalida = await acao(base, code, ana.memberId, "token.add",
+      { token: { id: "tok-img-x", x: 1, y: 1, ownerId: ana.memberId, image: "data:text/html;base64,PHNjcmlwdD4=" } });
+    check("imagem de token com tipo inválido é recusada (400)", imgInvalida.status === 400);
+    const imgSecreta = await acao(base, code, ana.memberId, "token.add",
+      { token: { id: "tok-img-secreta", x: 1, y: 1, layer: "secreta", image: imgPropria } });
+    check("imagem própria não fura a camada secreta (403)", imgSecreta.status === 403);
+
     const moveProprio = await acao(base, code, ana.memberId, "token.move",
       { token: { id: "tok-ana", x: 15, y: 15 } });
     const moveLivre = await acao(base, code, ana.memberId, "token.move",

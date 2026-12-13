@@ -164,8 +164,10 @@ const FichaLogica = (() => {
       id: memberId || f.id || null,
       nome: String(f.nome || 'Meu personagem').slice(0, 80),
       retrato: {
-        tipo: ['gerador', 'foto'].includes(r.tipo) ? r.tipo : 'nenhum',
-        imagem: typeof r.imagem === 'string' ? r.imagem : '',
+        tipo: ['gerador', 'foto', 'imagem'].includes(r.tipo) ? r.tipo : 'nenhum',
+        imagem: typeof r.imagem === 'string' && r.imagem.length <= 900000 ? r.imagem : '',
+        origem: typeof r.origem === 'string' && r.origem.length <= 900000 ? r.origem : '',
+        ajuste: normalizarAjusteImagem(r.ajuste),
         config: r.config ? normalizarConfig(r.config) : null,
       },
       blocos,
@@ -953,13 +955,43 @@ const FichaLogica = (() => {
     return roll;
   }
 
+  /* ---- Minha imagem: importação própria do usuário (sem arte embutida) ---- */
+  const LIMITE_IMAGEM_BYTES = 12 * 1024 * 1024; // arquivo de entrada
+  const TIPOS_IMAGEM = ['image/png', 'image/jpeg', 'image/webp'];
+  function validarArquivoImagem(arquivo) {
+    if (!arquivo) return { ok: false, motivo: 'Nenhuma imagem escolhida.' };
+    if (!TIPOS_IMAGEM.includes(arquivo.type))
+      return { ok: false, motivo: 'Use uma imagem PNG, JPG ou WebP.' };
+    if (!(arquivo.size > 0)) return { ok: false, motivo: 'Essa imagem está vazia.' };
+    if (arquivo.size > LIMITE_IMAGEM_BYTES)
+      return { ok: false, motivo: 'Imagem grande demais: o limite é 12 MB. Ela é comprimida aqui antes de ir para a sala.' };
+    return { ok: true };
+  }
+  function normalizarAjusteImagem(a) {
+    const o = (a && typeof a === 'object') ? a : {};
+    return { zoom: clamp(num(o.zoom, 1), 0.5, 3),
+             x: clamp(num(o.x, 0), -100, 100), y: clamp(num(o.y, 0), -100, 100) };
+  }
+  /* Retângulo de desenho (cover + zoom + deslocamento) numa saída quadrada.
+     Fundo transparente da origem é preservado: nada é pintado atrás. */
+  function calcularRecorteImagem(largura, altura, ajuste, saida) {
+    const lado = Math.max(1, Math.round(num(saida, 512)));
+    const w0 = Math.max(1, num(largura, 1)), h0 = Math.max(1, num(altura, 1));
+    const aj = normalizarAjusteImagem(ajuste);
+    const escala = Math.max(lado / w0, lado / h0) * aj.zoom;
+    const w = w0 * escala, h = h0 * escala;
+    return { x: (lado - w) / 2 + (aj.x / 100) * (lado / 2),
+             y: (lado - h) / 2 + (aj.y / 100) * (lado / 2), w, h, lado };
+  }
+
   const svgParaDataUrl = (svg) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 
   return { uid, esc, clone, clamp, DADOS, TIPOS_BLOCO, SIMBOLOS, criarBloco, validarBloco,
     normalizarBloco, fichaEmBranco, modelos, normalizarFicha, serializarFicha, desserializarFicha,
     moverBloco, recursoDaMagia, podeUsarMagia, gastarRecurso, fichaParaServidor, converterRolagem,
     OPCOES, PALETAS, CONFIG_PADRAO, PRESETS, normalizarConfig, configAleatoria,
-    gerarSVGPersonagem, svgParaDataUrl };
+    gerarSVGPersonagem, svgParaDataUrl, LIMITE_IMAGEM_BYTES, TIPOS_IMAGEM,
+    validarArquivoImagem, normalizarAjusteImagem, calcularRecorteImagem };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = FichaLogica;
@@ -989,6 +1021,8 @@ if (typeof document !== 'undefined') {
   let suja = false, timerSalvar = null, ultimoEnviado = '';
   let buscaMagia = '', soFavoritas = false;
   let configGerador = L.normalizarConfig(null);
+  let modoGerador = 'desenho';   // desenho | imagem (Minha imagem)
+  let minhaImagem = null;        // {origem, nome, ajuste, img} já comprimida
   let registradoOnState = false, avisouSemApp = false;
   let gaveta = null;
 
@@ -1067,7 +1101,8 @@ if (typeof document !== 'undefined') {
     return { id: L.uid('token'), nome: f.nome, name: f.nome, ownerId: me.id, sheetId: me.id,
       x: 768, y: 468, size: 1,
       image: imagemDoRetrato(f), img: imagemDoRetrato(f),
-      retrato: f.retrato.config ? { tipo: 'gerador', config: L.clone(f.retrato.config) }
+      retrato: f.retrato.tipo === 'imagem' ? { tipo: 'imagem', ajuste: L.clone(f.retrato.ajuste) }
+        : f.retrato.config ? { tipo: 'gerador', config: L.clone(f.retrato.config) }
                                 : { tipo: f.retrato.tipo } };
   }
   async function colocarNaMesa() {
@@ -1105,7 +1140,7 @@ if (typeof document !== 'undefined') {
       const svg = el.querySelector('svg');
       if (svg) { svg.style.width = '100%'; svg.style.height = 'auto'; svg.style.display = 'block'; }
     } else if (token.image) {
-      el.innerHTML = '<img alt="" draggable="false" style="width:100%;height:100%;object-fit:cover;object-position:top">';
+      el.innerHTML = '<img alt="" draggable="false" style="width:100%;height:100%;object-fit:cover;object-position:center">';
       el.querySelector('img').src = token.image;
     }
   }
@@ -1117,9 +1152,12 @@ if (typeof document !== 'undefined') {
     fichaAlheia = { memberId, ficha: L.normalizarFicha(dele || L.fichaEmBranco(memberId, 'Personagem'), memberId) };
     abrir('ficha');
   }
-  function abrirGerador() {
+  function abrirGerador(modo) {
     fichaAlheia = null; carregarMinhaFicha();
     configGerador = L.normalizarConfig(ficha.retrato.config);
+    modoGerador = modo === 'imagem' ? 'imagem' : 'desenho';
+    if (modoGerador === 'imagem' && !minhaImagem && ficha.retrato.origem)
+      carregarMinhaImagem(ficha.retrato.origem, ficha.nome, ficha.retrato.ajuste);
     abrir('gerador');
   }
 
@@ -1206,8 +1244,8 @@ if (typeof document !== 'undefined') {
         '<div class="fch-acoes-topo">' +
           '<button type="button" class="fch-btn" data-acao="colocar-na-mesa" title="Criar o token deste personagem na cena ao vivo">⬤ Colocar na mesa</button>' +
           btnSimbolo('gerador', '✿', 'Gerador de personagem (corpo inteiro)') +
-          '<label class="fch-btn-simbolo fch-foto-label" title="Usar uma foto como retrato" aria-label="Usar uma foto como retrato">▣' +
-            '<input type="file" accept="image/*" data-campo="foto" hidden></label>' +
+          '<label class="fch-btn-simbolo fch-foto-label" title="Minha imagem: importar PNG, JPG ou WebP" aria-label="Minha imagem: importar PNG, JPG ou WebP">▣' +
+            '<input type="file" accept="image/png,image/jpeg,image/webp" data-campo="foto" hidden></label>' +
           btnSimbolo('modelos', '▦', 'Modelos de ficha') +
         '</div>') +
       (temMagia ?
@@ -1388,14 +1426,23 @@ if (typeof document !== 'undefined') {
     if (token) token.innerHTML = svg;
   }
 
+  const abasGerador = () => '<div class="fch-abas" role="tablist" aria-label="Modo do retrato">' +
+    '<button type="button" role="tab" aria-selected="' + (modoGerador === 'desenho') +
+      '" class="fch-aba' + (modoGerador === 'desenho' ? ' sel' : '') +
+      '" data-acao="modo-desenho" title="Desenhar o personagem no gerador">✿ Desenhar</button>' +
+    '<button type="button" role="tab" aria-selected="' + (modoGerador === 'imagem') +
+      '" class="fch-aba' + (modoGerador === 'imagem' ? ' sel' : '') +
+      '" data-acao="modo-imagem" title="Minha imagem: usar uma imagem do seu aparelho">▣ Minha imagem</button></div>';
+
   function renderGerador() {
+    if (modoGerador === 'imagem') return renderMinhaImagem();
     const gosma = configGerador.especie === 'gosma';
     const secoes = ['especie', 'pele', 'olhos', 'olhosCor', 'boca', 'sobrancelha', 'cabelo',
       'cabeloTras', 'cabeloCor', 'roupa', 'roupaCor', 'detalheCor', 'cabeca', 'capa', 'arma',
       'mao2', 'oculos', 'extras', 'corpo', 'pose', 'fundo']
       .filter((k) => !(gosma && ['corpo', 'cabelo', 'cabeloTras', 'cabeloCor', 'roupa', 'roupaCor',
         'sobrancelha'].includes(k)));
-    conteudo().innerHTML = cabecalhoSimples('Gerador de personagem') +
+    conteudo().innerHTML = cabecalhoSimples('Gerador de personagem') + abasGerador() +
       '<div class="fch-previas"><div class="fch-previa-grande" aria-label="Prévia do personagem"></div>' +
       '<div class="fch-previa-lado"><div class="fch-previa-token" title="Como fica no tamanho do token"></div>' +
       '<span class="fch-meta">tamanho do token</span>' +
@@ -1409,8 +1456,7 @@ if (typeof document !== 'undefined') {
         esc(ROTULOS[k]) + '</summary>' + controleGerador(k) + '</details>').join('') +
       '<div class="fch-gerador-rodape">' +
         '<button type="button" class="fch-btn fch-btn-primario" data-acao="salvar-retrato">Usar como retrato e token</button>' +
-        '<label class="fch-btn fch-foto-label-texto" title="Usar uma foto importada em vez do desenho">▣ Foto importada' +
-          '<input type="file" accept="image/*" data-campo="foto" hidden></label>' +
+        '<button type="button" class="fch-btn" data-acao="modo-imagem" title="Usar uma imagem do seu aparelho">▣ Minha imagem</button>' +
       '</div>';
     atualizarPreviaGerador();
   }
@@ -1455,23 +1501,163 @@ if (typeof document !== 'undefined') {
     }
   }
 
+  /* ---------- Minha imagem (importação própria) ---------- */
+  const CHAVE_MEUS_TOKENS = 'frontiers.meusTokens.v1';
+  function meusTokens() {
+    try { const l = JSON.parse(localStorage.getItem(CHAVE_MEUS_TOKENS) || '[]');
+      return Array.isArray(l) ? l.filter((t) => t && t.id && t.imagem) : []; }
+    catch (e) { return []; }
+  }
+  function gravarMeusTokens(lista) {
+    try { localStorage.setItem(CHAVE_MEUS_TOKENS, JSON.stringify(lista.slice(0, 24))); return true; }
+    catch (e) { toast('Sem espaço neste aparelho para guardar mais tokens. Apague algum de Meus tokens.'); return false; }
+  }
+  function comprimirOrigem(img, tipo) {
+    // Reduz no aparelho: máx. 1024px; WebP preserva transparência (PNG/WebP),
+    // JPG continua JPG. Diminui até caber sem pesar a sala.
+    const comAlpha = tipo === 'image/png' || tipo === 'image/webp';
+    for (const max of [1024, 768, 512]) {
+      const escala = Math.min(1, max / Math.max(img.width, img.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(img.width * escala));
+      canvas.height = Math.max(1, Math.round(img.height * escala));
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+      let url = canvas.toDataURL(comAlpha ? 'image/webp' : 'image/jpeg', 0.88);
+      if (comAlpha && !url.startsWith('data:image/webp')) url = canvas.toDataURL('image/png');
+      if (url.length <= 650000 || max === 512) return url;
+    }
+    return '';
+  }
+  function carregarMinhaImagem(origem, nome, ajuste) {
+    const img = new Image();
+    img.onload = () => {
+      minhaImagem = { origem, nome: nome || 'Minha imagem', img,
+        ajuste: L.normalizarAjusteImagem(ajuste) };
+      if (visao === 'gerador' && modoGerador === 'imagem') renderMinhaImagem();
+    };
+    img.onerror = () => toast('Não consegui ler essa imagem.');
+    img.src = origem;
+  }
   function importarFoto(arquivo) {
-    if (!arquivo) return;
+    const v = L.validarArquivoImagem(arquivo);
+    if (!v.ok) { if (arquivo) toast(v.motivo); return; }
     const url = URL.createObjectURL(arquivo);
     const img = new Image();
     img.onload = () => {
-      const max = 512, escala = Math.min(1, max / Math.max(img.width, img.height));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.round(img.width * escala); canvas.height = Math.round(img.height * escala);
-      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+      const origem = comprimirOrigem(img, arquivo.type);
       URL.revokeObjectURL(url);
-      ficha.retrato = { tipo: 'foto', imagem: canvas.toDataURL('image/jpeg', 0.85),
-        config: ficha.retrato.config || null };
-      salvar(); visao = 'ficha'; renderFicha();
-      toast('Foto virou o retrato do personagem.');
+      modoGerador = 'imagem';
+      carregarMinhaImagem(origem, arquivo.name.replace(/\.[^.]+$/, ''), null);
+      abrir('gerador');
     };
-    img.onerror = () => { URL.revokeObjectURL(url); toast('Não consegui ler essa foto.'); };
+    img.onerror = () => { URL.revokeObjectURL(url); toast('Não consegui ler essa imagem. Use PNG, JPG ou WebP.'); };
     img.src = url;
+  }
+  function desenharMinhaImagem(canvas) {
+    if (!canvas || !minhaImagem) return;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const r = L.calcularRecorteImagem(minhaImagem.img.width, minhaImagem.img.height,
+      minhaImagem.ajuste, canvas.width);
+    ctx.drawImage(minhaImagem.img, r.x, r.y, r.w, r.h);
+  }
+  function atualizarPreviaMinhaImagem() {
+    desenharMinhaImagem(conteudo().querySelector('.fch-minha-previa'));
+    desenharMinhaImagem(conteudo().querySelector('.fch-minha-token'));
+  }
+  function imagemRecortada() { // quadrada, fundo transparente preservado
+    if (!minhaImagem) return '';
+    for (const lado of [512, 384, 320]) {
+      const canvas = document.createElement('canvas');
+      canvas.width = lado; canvas.height = lado;
+      desenharMinhaImagem(canvas);
+      let url = canvas.toDataURL('image/webp', 0.9);
+      if (!url.startsWith('data:image/webp')) url = canvas.toDataURL('image/png');
+      if (url.length <= 480000 || lado === 320) return url;
+    }
+    return '';
+  }
+  function usarMinhaImagemComoRetrato() {
+    if (!minhaImagem) { toast('Escolha uma imagem primeiro.'); return false; }
+    ficha.retrato = { tipo: 'imagem', imagem: imagemRecortada(), origem: minhaImagem.origem,
+      ajuste: L.clone(minhaImagem.ajuste), config: ficha.retrato.config || null };
+    salvar();
+    return true;
+  }
+  function renderMinhaImagem() {
+    const tem = !!minhaImagem;
+    const aj = tem ? minhaImagem.ajuste : { zoom: 1, x: 0, y: 0 };
+    const controle = (chave, simbolo, rotulo, min, max, valor) =>
+      '<label class="fch-ajuste"><span title="' + rotulo + '">' + simbolo + ' ' + rotulo + '</span>' +
+      '<input type="range" min="' + min + '" max="' + max + '" step="1" value="' + valor +
+      '" data-ajuste="' + chave + '" aria-label="' + rotulo + '"' + (tem ? '' : ' disabled') + '></label>';
+    const salvos = meusTokens();
+    conteudo().innerHTML = cabecalhoSimples('Gerador de personagem') + abasGerador() +
+      '<p class="fch-meta">Sua imagem vira retrato e token. PNG com fundo transparente continua transparente. ' +
+      'Limite de 12 MB; ela é comprimida aqui no aparelho antes de ir para a sala.</p>' +
+      '<label class="fch-btn fch-btn-primario fch-foto-label-texto" title="Escolher PNG, JPG ou WebP do aparelho">▣ ' +
+        (tem ? 'Trocar imagem' : 'Escolher minha imagem') +
+        '<input type="file" accept="image/png,image/jpeg,image/webp" data-campo="foto" hidden></label>' +
+      (tem
+        ? '<div class="fch-previas"><div class="fch-previa-grande fch-minha-grande">' +
+            '<canvas class="fch-minha-previa" width="512" height="512" title="Arraste para posicionar" aria-label="Prévia da sua imagem. Arraste para posicionar."></canvas></div>' +
+          '<div class="fch-previa-lado"><div class="fch-previa-token"><canvas class="fch-minha-token" width="160" height="160"></canvas></div>' +
+          '<span class="fch-meta">tamanho do token</span></div></div>' +
+          controle('zoom', '◎', 'Zoom', 50, 300, Math.round(aj.zoom * 100)) +
+          controle('x', '↔', 'Mover para os lados', -100, 100, Math.round(aj.x)) +
+          controle('y', '↕', 'Mover para cima/baixo', -100, 100, Math.round(aj.y)) +
+          '<div class="fch-gerador-rodape">' +
+            '<button type="button" class="fch-btn fch-btn-primario" data-acao="usar-minha-imagem">Usar como retrato e token</button>' +
+            '<button type="button" class="fch-btn" data-acao="minha-imagem-mesa" title="Salvar o retrato e pôr o token na cena">⬤ Colocar na mesa</button>' +
+            btnSimbolo('salvar-meu-token', '☆', 'Salvar em Meus tokens (neste aparelho)') +
+            btnSimbolo('exportar-minha-imagem', '⬇', 'Exportar PNG') +
+          '</div>'
+        : '<div class="fch-previa-grande fch-minha-vazia"><span>▣</span><p class="fch-meta">Nenhuma imagem ainda.</p></div>') +
+      '<h3 class="fch-meus-titulo">☆ Meus tokens</h3>' +
+      (salvos.length
+        ? '<div class="fch-meus-tokens">' + salvos.map((t) =>
+            '<div class="fch-meu-token"><img alt="" src="' + t.imagem + '">' +
+            '<span title="' + esc(t.nome) + '">' + esc(t.nome) + '</span>' +
+            '<div class="fch-meu-acoes">' +
+              '<button type="button" class="fch-btn-simbolo" data-acao="usar-meu-token" data-id="' + t.id + '" title="Usar como retrato" aria-label="Usar como retrato">✓</button>' +
+              '<button type="button" class="fch-btn-simbolo" data-acao="meu-token-mesa" data-id="' + t.id + '" title="Colocar na mesa" aria-label="Colocar na mesa">⬤</button>' +
+              '<button type="button" class="fch-btn-simbolo" data-acao="apagar-meu-token" data-id="' + t.id + '" title="Apagar de Meus tokens" aria-label="Apagar de Meus tokens">✕</button>' +
+            '</div></div>').join('') + '</div>' +
+          '<p class="fch-meta">Meus tokens ficam guardados neste aparelho.</p>'
+        : '<p class="fch-meta">Nada salvo ainda. Monte ou importe e toque em ☆.</p>');
+    atualizarPreviaMinhaImagem();
+    const previa = conteudo().querySelector('.fch-minha-previa');
+    if (previa && minhaImagem) { // arrastar posiciona (mouse e toque)
+      let arrastando = null;
+      previa.addEventListener('pointerdown', (e) => {
+        arrastando = { x: e.clientX, y: e.clientY, aj: { ...minhaImagem.ajuste } };
+        previa.setPointerCapture(e.pointerId);
+      });
+      previa.addEventListener('pointermove', (e) => {
+        if (!arrastando) return;
+        const caixa = previa.getBoundingClientRect();
+        minhaImagem.ajuste.x = L.clamp(arrastando.aj.x + (e.clientX - arrastando.x) / caixa.width * 200, -100, 100);
+        minhaImagem.ajuste.y = L.clamp(arrastando.aj.y + (e.clientY - arrastando.y) / caixa.height * 200, -100, 100);
+        atualizarPreviaMinhaImagem();
+        conteudo().querySelectorAll('[data-ajuste]').forEach((el) => {
+          if (el.dataset.ajuste === 'x') el.value = Math.round(minhaImagem.ajuste.x);
+          if (el.dataset.ajuste === 'y') el.value = Math.round(minhaImagem.ajuste.y);
+        });
+      });
+      const soltar = () => { arrastando = null; };
+      previa.addEventListener('pointerup', soltar);
+      previa.addEventListener('pointercancel', soltar);
+    }
+  }
+  function aplicarMeuToken(id, paraMesa) {
+    const t = meusTokens().find((x) => x.id === id);
+    if (!t) return;
+    ficha.retrato = { tipo: 'imagem', imagem: t.imagem, origem: t.origem || '',
+      ajuste: L.normalizarAjusteImagem(t.ajuste), config: ficha.retrato.config || null };
+    salvar();
+    if (t.origem) carregarMinhaImagem(t.origem, t.nome, t.ajuste);
+    if (paraMesa) colocarNaMesa();
+    else { visao = 'ficha'; renderFicha(); toast('Retrato trocado para "' + t.nome + '".'); }
   }
 
   function exportarPNG() {
@@ -1521,6 +1707,33 @@ if (typeof document !== 'undefined') {
       case 'fechar': fechar(); break;
       case 'voltar': visao = 'ficha'; renderFicha(); break;
       case 'gerador': abrirGerador(); break;
+      case 'modo-desenho': modoGerador = 'desenho'; renderGerador(); break;
+      case 'modo-imagem': abrirGerador('imagem'); break;
+      case 'usar-minha-imagem':
+        if (usarMinhaImagemComoRetrato()) { visao = 'ficha'; renderFicha();
+          toast('Sua imagem virou o retrato. Use "Colocar na mesa" para criar o token.'); } break;
+      case 'minha-imagem-mesa':
+        if (usarMinhaImagemComoRetrato()) colocarNaMesa(); break;
+      case 'salvar-meu-token': {
+        if (!minhaImagem) break;
+        const lista = meusTokens();
+        lista.unshift({ id: L.uid('meu'), nome: (minhaImagem.nome || ficha.nome || 'Meu token').slice(0, 40),
+          imagem: imagemRecortada(), origem: minhaImagem.origem,
+          ajuste: L.clone(minhaImagem.ajuste), criadoEm: Date.now() });
+        if (gravarMeusTokens(lista)) { renderMinhaImagem(); toast('Salvo em Meus tokens, neste aparelho.'); }
+        break; }
+      case 'exportar-minha-imagem': {
+        if (!minhaImagem) break;
+        const canvas = document.createElement('canvas');
+        canvas.width = 512; canvas.height = 512; desenharMinhaImagem(canvas);
+        const a = document.createElement('a');
+        a.href = canvas.toDataURL('image/png');
+        a.download = (minhaImagem.nome || ficha.nome || 'meu-token').replace(/[^\wÀ-ÿ -]/g, '').trim() + '.png';
+        a.click(); toast('PNG exportado.'); break; }
+      case 'usar-meu-token': aplicarMeuToken(id, false); break;
+      case 'meu-token-mesa': aplicarMeuToken(id, true); break;
+      case 'apagar-meu-token':
+        gravarMeusTokens(meusTokens().filter((t) => t.id !== id)); renderMinhaImagem(); break;
       case 'adicionar': visao = 'adicionar'; renderAdicionar(); break;
       case 'modelos': visao = 'modelos'; renderModelos(); break;
       case 'colocar-na-mesa': colocarNaMesa(); break;
@@ -1570,6 +1783,12 @@ if (typeof document !== 'undefined') {
   }
 
   function aoDigitar(e) {
+    if (e.target.dataset.ajuste && minhaImagem) {
+      const chave = e.target.dataset.ajuste, valor = Number(e.target.value);
+      minhaImagem.ajuste[chave] = chave === 'zoom' ? valor / 100 : valor;
+      minhaImagem.ajuste = L.normalizarAjusteImagem(minhaImagem.ajuste);
+      atualizarPreviaMinhaImagem(); return;
+    }
     if (e.target.dataset.campo === 'nome') { ficha.nome = e.target.value; salvar(); }
     if (e.target.dataset.campo === 'busca-magia') { buscaMagia = e.target.value; aplicarFiltroMagia(); }
   }
@@ -1629,6 +1848,6 @@ if (typeof document !== 'undefined') {
     link.rel = 'stylesheet'; link.href = '/css/ficha.css';
     document.head.appendChild(link);
   }
-  window.FichaToken = { abrirFicha, abrirGerador, tokenDoPersonagem, abrirFichaDe, renderToken };
+  window.FichaToken = { abrirFicha, abrirGerador, tokenDoPersonagem, abrirFichaDe, renderToken, importarFoto };
   registrarOnState();
 }

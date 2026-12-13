@@ -180,4 +180,34 @@ teste('gerador chibi: config antiga (expressao/cabelo longo) continua válida', 
   assert.match(L.gerarSVGPersonagem({ expressao: 'bravo', cabelo: 'tranca' }), /<\/svg>$/);
 });
 
+teste('minha imagem: validação de tipo e tamanho com aviso claro', () => {
+  assert.equal(L.validarArquivoImagem({ type: 'image/png', size: 1000 }).ok, true);
+  assert.equal(L.validarArquivoImagem({ type: 'image/jpeg', size: 1000 }).ok, true);
+  assert.equal(L.validarArquivoImagem({ type: 'image/webp', size: 1000 }).ok, true);
+  assert.equal(L.validarArquivoImagem({ type: 'image/gif', size: 1000 }).ok, false);
+  assert.equal(L.validarArquivoImagem({ type: 'application/pdf', size: 1000 }).ok, false);
+  const grande = L.validarArquivoImagem({ type: 'image/png', size: L.LIMITE_IMAGEM_BYTES + 1 });
+  assert.equal(grande.ok, false);
+  assert.match(grande.motivo, /12 MB/);
+  assert.equal(L.validarArquivoImagem(null).ok, false);
+});
+
+teste('minha imagem: recorte cover + zoom + posição, ajuste normalizado', () => {
+  igual(L.normalizarAjusteImagem({ zoom: 99, x: -999, y: 'lixo' }), { zoom: 3, x: -100, y: 0 });
+  const quadrada = L.calcularRecorteImagem(800, 800, null, 512);
+  igual([quadrada.x, quadrada.y, quadrada.w, quadrada.h], [0, 0, 512, 512]);
+  const larga = L.calcularRecorteImagem(1600, 800, null, 512); // cover: altura manda
+  assert.equal(larga.h, 512); assert.equal(larga.w, 1024); assert.equal(larga.x, -256);
+  const zoom = L.calcularRecorteImagem(800, 800, { zoom: 2, x: 100, y: -100 }, 512);
+  assert.equal(zoom.w, 1024);
+  assert.equal(zoom.x, -256 + 256); assert.equal(zoom.y, -256 - 256);
+  const retrato = L.normalizarFicha({ retrato: { tipo: 'imagem', imagem: 'data:image/webp;base64,AA',
+    origem: 'data:image/png;base64,BB', ajuste: { zoom: 1.5, x: 10, y: -5 } } }, 'eu');
+  assert.equal(retrato.retrato.tipo, 'imagem');
+  igual(retrato.retrato.ajuste, { zoom: 1.5, x: 10, y: -5 });
+  assert.ok(retrato.retrato.origem.startsWith('data:image/png'));
+  const gigante = L.normalizarFicha({ retrato: { tipo: 'imagem', imagem: 'x'.repeat(900001) } }, 'eu');
+  assert.equal(gigante.retrato.imagem, '');
+});
+
 console.log('\n' + passaram + ' testes passaram.');
