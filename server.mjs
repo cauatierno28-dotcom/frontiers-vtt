@@ -195,6 +195,7 @@ function carregar() {
       for (const t of room.tokens) if (isObj(t)) {
         t.conditions = normalizarCondicoes(t.conditions);
         t.hp = normalizarVida(t.hp) ?? null;
+        t.light = normalizarLuz(t.light) ?? null;
       }
       room.handouts ||= []; room.sheets ||= {}; room.chat ||= [];
       room.rolls ||= []; room.processed ||= {}; room.areas ||= [];
@@ -608,6 +609,19 @@ function gravarVidaNaFicha(room, token) {
   return true;
 }
 
+// Luz da tocha no token: {on, radius} (raio em casas) ou null (sem luz).
+// Guardada no token, então camada secreta/cortina já filtram tudo.
+const RAIOS_LUZ = [2, 4, 6]; // pequeno / médio / grande
+
+function normalizarLuz(bruto) {
+  if (bruto === null || bruto === undefined) return null;
+  if (!isObj(bruto)) return undefined; // inválido (diferente de "sem luz")
+  const raioBruto = bruto.radius ?? bruto.raio ?? bruto.cells ?? bruto.casas;
+  const radius = raioBruto === undefined ? 4 : intIn(raioBruto, 1, 12);
+  if (radius === null) return undefined;
+  return { on: bruto.on !== false && bruto.ligada !== false, radius };
+}
+
 function aplicarAcao(room, member, type, payload) {
   // Retorna {resposta, evento, montar} — montar(member) filtra por pessoa.
   const mestre = ehMestre(member);
@@ -687,6 +701,10 @@ function aplicarAcao(room, member, type, payload) {
         if (normalizarVida(token.hp) === undefined) {
           throw bad("Vida do token deve ser {current: 0–max, max: 1–9999}.");
         }
+        if (normalizarLuz(token.light) === undefined) {
+          throw bad("Luz do token deve ser {on: true/false, radius: 1–12 casas}.");
+        }
+        token.light = normalizarLuz(token.light) ?? null;
         sincronizarVidaDoToken(room, token);
         // Imagem própria do usuário: só dataURL de imagem (ou URL) e com teto,
         // para um token não pesar a sala. Papel/camada já validados acima.
@@ -755,6 +773,7 @@ function aplicarAcao(room, member, type, payload) {
         campos.conditions = normalizarCondicoes(campos.conditions);
       }
       delete campos.hp; delete campos.vida; // vida só pela ação token.hp
+      delete campos.light; delete campos.luz; // luz só pela ação token.light
       Object.assign(existente, campos);
       return {
         resposta: { token: clone(existente), tokenId: id },
@@ -849,6 +868,41 @@ function aplicarAcao(room, member, type, payload) {
         montar: (m) => (tokenVisivel(m, room, token)
           ? { token: clone(token),
               ...(sheetLigada ? { sheet: sheetLigada, ownerId: ligada.ownerId } : {}) }
+          : cortinaPara(m) && token.layer !== "secreta" ? pingCortina() : null),
+      };
+    }
+
+    case "token.light": {
+      // Luz da tocha: {on} liga/desliga (sem `on`, alterna), {radius} em
+      // casas ajusta o raio. Só dono e mestre; token secreto nem existe
+      // para jogador. Alt+Z = mesma ação com o estado anterior.
+      const tokenId = str(payload.tokenId ?? payload.id, 80);
+      const token = tokenId ? room.tokens.find((t) => t.id === tokenId) : null;
+      if (!token) throw notFound("Token não encontrado.");
+      if (!mestre && token.layer === "secreta") {
+        throw forbidden("Token da camada secreta é só do mestre.");
+      }
+      if (!mestre && token.ownerId !== member.id) {
+        throw forbidden("Só o dono do token e o mestre mexem na luz dele.");
+      }
+      const bruto = isObj(payload.light) ? payload.light : payload;
+      const atual = normalizarLuz(token.light) ?? { on: false, radius: 4 };
+      const raioBruto = bruto.radius ?? bruto.raio ?? bruto.cells ?? bruto.casas;
+      const radius = raioBruto === undefined ? atual.radius : intIn(raioBruto, 1, 12);
+      if (radius === null) throw bad("Raio da luz deve ser 1–12 casas.");
+      const onBruto = bruto.on ?? bruto.ligada;
+      if (onBruto !== undefined && typeof onBruto !== "boolean") {
+        throw bad("Luz deve ser ligada ou desligada (on: true/false).");
+      }
+      // Ajustar só o raio não alterna; sem on e sem raio, alterna.
+      const on = onBruto !== undefined ? onBruto
+        : raioBruto !== undefined ? atual.on : !atual.on;
+      token.light = { on, radius };
+      return {
+        resposta: { token: clone(token), tokenId: token.id, light: clone(token.light) },
+        evento: type,
+        montar: (m) => (tokenVisivel(m, room, token)
+          ? { token: clone(token) }
           : cortinaPara(m) && token.layer !== "secreta" ? pingCortina() : null),
       };
     }

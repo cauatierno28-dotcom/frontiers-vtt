@@ -40,4 +40,19 @@ teste('ping: um símbolo só, marcador pulsante que some sozinho', () => {
   assert.ok(js.includes('longTimer') && js.includes('550'), 'segurar no mapa também aponta');
 });
 
+teste('tocha: um símbolo só, painel curto com tamanhos em casas', () => {
+  assert.ok(html.includes('id="tt-light"') && html.includes('id="light-panel"'));
+  assert.ok(html.includes('id="light-canvas"'));
+  assert.ok(js.includes('data-light-radius') && js.includes('token.light'));
+  assert.ok(js.includes('Pequena') && js.includes('Média') && js.includes('Grande'));
+});
+
+teste('tocha: círculo quente corta em parede, tremula e respeita reduced-motion', () => {
+  assert.ok(js.includes('function drawLight') && js.includes('visibilityPolygon(luz, segs, raio)'));
+  assert.ok(js.includes('destination-out') && js.includes('255,190,90'));
+  assert.ok(js.includes("matchMedia('(prefers-reduced-motion: reduce)')"));
+  assert.ok(css.includes('.token.lit') && css.includes('#light-canvas{z-index:4}'));
+  assert.ok(js.includes('S().curtain && !isMaster()'), 'cortina não vaza luz');
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');

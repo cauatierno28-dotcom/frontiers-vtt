@@ -29,6 +29,8 @@
   var undoStack = [], undoing = false; // só ações próprias; rolagem/chat nunca entram
   var conditionOpen = false, conditionSig = ''; // painel de condições do token selecionado
   var hpOpen = false, hpSig = '';               // painel da barra de vida
+  var lightOpen = false, lightSig = '';         // painel da luz da tocha
+  var lightRAF = null;                          // tremular da chama (só com luz ativa)
   var pingOn = false, pingDrag = false, pingLast = 0; // pointer efêmero
   var pingEls = {};                             // authorId -> marcador
   try { snap = localStorage.getItem('fvtt:snap') === '1'; } catch (e) {}
@@ -77,6 +79,15 @@
     if (!h || !(h.max > 0)) return null;
     return { current: Math.max(0, Math.min(+h.current || 0, +h.max)),
              max: +h.max, visible: h.visible !== false };
+  }
+  /* luz da tocha: mesmo dono/mestre das condições (servidor valida igual) */
+  function canLight(t) { return canCondition(t); }
+  function lightOf(t) {
+    var l = t && t.light;
+    if (!l || typeof l !== 'object') return null;
+    var radius = Math.round(+l.radius);
+    if (!(radius >= 1 && radius <= 12)) radius = 4;
+    return { on: l.on !== false, radius: radius };
   }
   /* ficha ligada tem barra "Vida"? então token e ficha são o mesmo número */
   function sheetLife(t) {
@@ -145,6 +156,7 @@
     $('#world').style.transform =
       'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.scale + ')';
     drawFog();
+    drawLight();
     if (typeof renderAreas === 'function') renderAreas();
   }
   function fitView() {
@@ -317,6 +329,90 @@
     ctx.globalCompositeOperation = 'source-over';
   }
 
+  /* ================= luz da tocha =================
+     Círculo quente ao redor do token, resto do mapa escurecido de leve.
+     Reaproveita o polígono de visão: parede e porta fechada cortam a luz.
+     Token secreto/cortina já vêm filtrados do servidor; aqui só desenha o
+     que a pessoa pode ver. Tremular sutil via rAF só com luz ativa. */
+  function luzesAtivas() {
+    if (S().curtain && !isMaster()) return [];
+    return (S().tokens || []).filter(function (t) {
+      var l = lightOf(t);
+      return l && l.on && (isMaster() || t.layer !== 'secret');
+    }).map(function (t) {
+      var pos = dragging && dragging.id === t.id
+        ? { x: dragging.x, y: dragging.y } : { x: t.x, y: t.y };
+      return { x: pos.x, y: pos.y, radius: lightOf(t).radius * grid().size, id: t.id };
+    });
+  }
+  function drawLight(t) {
+    var c = $('#light-canvas'); if (!c) return;
+    var stage = $('#stage'), r = stage.getBoundingClientRect();
+    var dpr = Math.min(window.devicePixelRatio || 1, 1.5); // leve no celular
+    if (c.width !== Math.round(r.width * dpr) || c.height !== Math.round(r.height * dpr)) {
+      c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr);
+    }
+    var ctx = c.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, r.width, r.height);
+    var luzes = luzesAtivas();
+    if (!luzes.length) {
+      if (lightRAF) { cancelAnimationFrame(lightRAF); lightRAF = null; }
+      return;
+    }
+    var agora = typeof t === 'number' ? t : performance.now();
+    var semMovimento = window.matchMedia &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var segs = walls().concat(doors().filter(function (d) { return !d.open; }));
+    // escurece o resto de leve (mestre vê um pouco mais)
+    ctx.fillStyle = isMaster() ? 'rgba(8,4,20,.30)' : 'rgba(6,3,18,.46)';
+    ctx.fillRect(0, 0, r.width, r.height);
+    luzes.forEach(function (luz, i) {
+      // tremular da chama: ±3% do raio, ritmo próprio por luz
+      var tremor = semMovimento ? 1
+        : 1 + Math.sin(agora / 140 + i * 1.7) * .018 +
+              Math.sin(agora / 57 + i * 3.1) * .012;
+      var raio = luz.radius * tremor;
+      var cx = view.x + luz.x * view.scale, cy = view.y + luz.y * view.scale;
+      var raioTela = raio * view.scale;
+      var poly = segs.length ? visibilityPolygon(luz, segs, raio) : null;
+      function caminho() {
+        ctx.beginPath();
+        if (poly) {
+          poly.forEach(function (p, j) {
+            var sx = view.x + p.x * view.scale, sy = view.y + p.y * view.scale;
+            if (j === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+          });
+          ctx.closePath();
+        } else {
+          ctx.arc(cx, cy, raioTela, 0, 7);
+        }
+      }
+      // abre o escuro onde a luz alcança
+      ctx.globalCompositeOperation = 'destination-out';
+      caminho();
+      var abre = ctx.createRadialGradient(cx, cy, raioTela * .12, cx, cy, raioTela);
+      abre.addColorStop(0, 'rgba(0,0,0,1)');
+      abre.addColorStop(.72, 'rgba(0,0,0,.92)');
+      abre.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = abre; ctx.fill();
+      // brilho quente por cima
+      ctx.globalCompositeOperation = 'source-over';
+      caminho();
+      var quente = ctx.createRadialGradient(cx, cy, 0, cx, cy, raioTela);
+      quente.addColorStop(0, 'rgba(255,190,90,.34)');
+      quente.addColorStop(.45, 'rgba(255,150,50,.17)');
+      quente.addColorStop(1, 'rgba(255,120,30,0)');
+      ctx.fillStyle = quente; ctx.fill();
+    });
+    ctx.globalCompositeOperation = 'source-over';
+    if (!semMovimento && !lightRAF && !document.hidden) {
+      lightRAF = requestAnimationFrame(function (tt) {
+        lightRAF = null; drawLight(tt);
+      });
+    }
+  }
+
   /* ================= clima ================= */
   var weatherKind = 'none', particles = [], weatherRAF = null, lastWeatherT = 0;
   function normWeather(w) {
@@ -412,16 +508,20 @@
       }
       el.classList.toggle('breathing',
         breathing && !caido && !(dragging && dragging.id === t.id));
+      var luz = lightOf(t);
+      el.classList.toggle('lit', !!(luz && luz.on));
       var sig = (t.name || '') + '|' + (t.image || '') + '|' + size + '|' +
         JSON.stringify(conds) + '|' + JSON.stringify(hp);
       if (el._sig !== sig) { el._sig = sig; fillToken(el, t, size); }
       var vidaTxt = hp && hp.visible ? ' — vida ' + hp.current + '/' + hp.max +
         (hp.current <= 0 ? ' (caído)' : '') : '';
-      el.setAttribute('aria-label', 'Token ' + (t.name || 'sem nome') + vidaTxt +
+      var luzTxt = luz && luz.on ? ' — tocha acesa (' + luz.radius + ' casas)' : '';
+      el.setAttribute('aria-label', 'Token ' + (t.name || 'sem nome') + vidaTxt + luzTxt +
         (conds.length ? ' — condições: ' +
           conds.map(function (c) { return c.nome; }).join(', ') : ''));
       el.title = (t.name || 'Token') +
-        (hp && hp.visible ? '\nVida: ' + hp.current + '/' + hp.max : '') + (conds.length
+        (hp && hp.visible ? '\nVida: ' + hp.current + '/' + hp.max : '') +
+        (luz && luz.on ? '\nTocha acesa: ' + luz.radius + ' casas' : '') + (conds.length
         ? '\nCondições: ' + conds.map(function (c) { return c.nome; }).join(', ') : '');
     });
     Object.keys(tokenEls).forEach(function (id) {
@@ -516,6 +616,7 @@
       dragging.x = x; dragging.y = y; dragging.moved = true;
       el.style.left = x + 'px'; el.style.top = y + 'px';
       drawFog();
+      drawLight();
       var now = Date.now();
       if (now - dragging.lastSent > 160) {
         dragging.lastSent = now;
@@ -549,7 +650,9 @@
   function select(id) {
     selectedId = id;
     var tools = $('#token-tools'), t = id ? currentToken(id) : null;
-    if (!t || isSpectator()) { tools.hidden = true; conditionOpen = false; hpOpen = false; }
+    if (!t || isSpectator()) {
+      tools.hidden = true; conditionOpen = false; hpOpen = false; lightOpen = false;
+    }
     else {
       tools.hidden = false;
       $('#token-tools-name').textContent = t.name || 'Token';
@@ -559,11 +662,16 @@
       $('#tt-bigger').hidden = $('#tt-smaller').hidden = !mine;
       $('#tt-conditions').hidden = !canCondition(t);
       $('#tt-hp').hidden = !canHp(t);
+      $('#tt-light').hidden = !canLight(t);
+      var luzSel = lightOf(t);
+      $('#tt-light').classList.toggle('active', !!(luzSel && luzSel.on));
       if (!canCondition(t)) conditionOpen = false;
       if (!canHp(t)) hpOpen = false;
+      if (!canLight(t)) lightOpen = false;
     }
     renderConditionPanel();
     renderHpPanel();
+    renderLightPanel();
     renderTokens();
   }
 
@@ -738,6 +846,66 @@
     var rem = $('#hp-remove');
     if (rem) rem.addEventListener('click', function () {
       ajustarVida({ remove: true }, 'remover barra de vida');
+    });
+  }
+
+  /* ================= luz da tocha no token ================= */
+  function ajustarLuz(payload, rotulo) {
+    var t = currentToken(selectedId);
+    if (!t || !canLight(t)) return;
+    var antes = lightOf(t); // null = nunca teve luz
+    App.act('token.light', Object.assign({ tokenId: t.id }, payload),
+      'Não consegui mexer na tocha.').then(function () {
+        registrarDesfazer(rotulo + ' de ' + (t.name || 'token'), function () {
+          return App.api('token.light', antes
+            ? { tokenId: t.id, on: antes.on, radius: antes.radius }
+            : { tokenId: t.id, on: false });
+        });
+      }).catch(function () {});
+  }
+  function renderLightPanel() {
+    var panel = $('#light-panel'); if (!panel) return;
+    var t = selectedId ? currentToken(selectedId) : null;
+    var btn = $('#tt-light');
+    if (btn) btn.setAttribute('aria-expanded',
+      lightOpen && canLight(t) ? 'true' : 'false');
+    if (!lightOpen || !canLight(t)) { panel.hidden = true; lightSig = ''; return; }
+    var luz = lightOf(t) || { on: false, radius: 4 };
+    var sig = t.id + '|' + JSON.stringify(luz);
+    panel.hidden = false;
+    if (sig === lightSig) return;
+    lightSig = sig;
+    var tamanhos = [
+      { radius: 2, nome: 'Pequena', label: 'Luz pequena (2 casas)' },
+      { radius: 4, nome: 'Média', label: 'Luz média (4 casas)' },
+      { radius: 6, nome: 'Grande', label: 'Luz grande (6 casas)' },
+    ];
+    panel.innerHTML =
+      '<div class="light-row"><span class="light-title">🔥 Tocha</span>' +
+      '<button type="button" class="btn' + (luz.on ? '' : ' primary') + '" id="light-toggle" ' +
+      'aria-pressed="' + luz.on + '">' +
+      (luz.on ? 'Apagar' : 'Acender') + '</button></div>' +
+      '<div class="light-sizes" role="group" aria-label="Tamanho da luz">' +
+      tamanhos.map(function (s) {
+        var on = luz.radius === s.radius;
+        return '<button type="button" class="light-size' + (on ? ' on' : '') +
+          '" data-light-radius="' + s.radius + '" aria-pressed="' + on +
+          '" aria-label="' + s.label + '" data-label="' + s.label + '">' +
+          s.nome + '<br><small>' + s.radius + ' casas</small></button>';
+      }).join('') + '</div>' +
+      '<p class="light-note">' + (luz.on
+        ? 'Acesa: ilumina ao redor e parede corta a luz.'
+        : 'Apagada. Acende pra iluminar ao redor do token.') + '</p>';
+    $('#light-toggle').addEventListener('click', function () {
+      ajustarLuz({ on: !luz.on, radius: luz.radius },
+        luz.on ? 'apagar a tocha' : 'acender a tocha');
+    });
+    $$('[data-light-radius]', panel).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var radius = +b.getAttribute('data-light-radius');
+        // escolher tamanho já acende: é o gesto natural de quem abre o painel
+        ajustarLuz({ on: true, radius: radius }, 'mudar o tamanho da luz');
+      });
     });
   }
 
@@ -1926,7 +2094,7 @@
         else openDrawer(null);
       }
     });
-    window.addEventListener('resize', function () { drawFog(); });
+    window.addEventListener('resize', function () { drawFog(); drawLight(); });
   }
 
   /* ================= montagem ================= */
@@ -1944,6 +2112,7 @@
     renderMusic();
     setWeather(normWeather(S().weather));
     drawFog();
+    drawLight();
     if (!fitted && (S().map || S().tokens)) { fitted = true; fitView(); }
     if (!$('#drawer-more').hidden) buildHub(false);
     if (!$('#drawer-initiative').hidden) renderInitiative(false);
@@ -2059,13 +2228,27 @@
     });
     $('#tt-conditions').addEventListener('click', function () {
       conditionOpen = !conditionOpen;
-      if (conditionOpen) { hpOpen = false; renderHpPanel(); }
+      if (conditionOpen) {
+        hpOpen = false; renderHpPanel();
+        lightOpen = false; renderLightPanel();
+      }
       renderConditionPanel();
     });
     $('#tt-hp').addEventListener('click', function () {
       hpOpen = !hpOpen;
-      if (hpOpen) { conditionOpen = false; renderConditionPanel(); }
+      if (hpOpen) {
+        conditionOpen = false; renderConditionPanel();
+        lightOpen = false; renderLightPanel();
+      }
       renderHpPanel();
+    });
+    $('#tt-light').addEventListener('click', function () {
+      lightOpen = !lightOpen;
+      if (lightOpen) {
+        conditionOpen = false; renderConditionPanel();
+        hpOpen = false; renderHpPanel();
+      }
+      renderLightPanel();
     });
     $('#tt-close').addEventListener('click', function () { select(null); });
 

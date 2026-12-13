@@ -111,8 +111,8 @@ label.check input{width:22px;height:22px;min-height:0;margin:0;accent-color:var(
 #map-canvas{position:absolute;left:0;top:0;display:block;border-radius:4px;
   box-shadow:0 0 0 1px rgba(139,92,246,.25),0 30px 80px rgba(0,0,0,.55)}
 #door-layer,#token-layer{position:absolute;left:0;top:0;width:100%;height:100%}
-#fog-canvas,#weather-canvas{position:absolute;inset:0;pointer-events:none}
-#weather-canvas{z-index:6}#fog-canvas{z-index:5}
+#light-canvas,#fog-canvas,#weather-canvas{position:absolute;inset:0;pointer-events:none}
+#weather-canvas{z-index:6}#fog-canvas{z-index:5}#light-canvas{z-index:4}
 #empty-map{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;z-index:2}
 #empty-map p{color:var(--muted);background:rgba(13,7,32,.72);border:1px dashed var(--line);
   padding:.9rem 1.3rem;border-radius:14px;max-width:86vw;text-align:center}
@@ -215,6 +215,27 @@ label.check input{width:22px;height:22px;min-height:0;margin:0;accent-color:var(
   animation:token-breathe var(--breath-dur,3.4s) ease-in-out var(--breath-delay,0s) infinite}
 .token.dragging .token-body,.token.down .token-body{animation:none}
 @media (prefers-reduced-motion:reduce){.token.breathing .token-body{animation:none}}
+
+/* luz da tocha: brilho quente no token; o círculo/escurecer é no canvas */
+.token.lit{border-color:#ffb45e;
+  box-shadow:0 0 18px 4px rgba(255,164,60,.55),0 10px 26px rgba(0,0,0,.55)}
+.token.lit.selected{box-shadow:0 0 0 3px var(--purple2),
+  0 0 22px 6px rgba(255,164,60,.6),0 12px 30px rgba(0,0,0,.6)}
+
+/* painel da luz da tocha do token selecionado */
+#light-panel{position:absolute;z-index:46;left:50%;transform:translateX(-50%);
+  bottom:calc(9.4rem + var(--safe-b));width:min(380px,94vw);
+  background:rgba(13,7,32,.96);border:1px solid var(--line);border-radius:18px;
+  padding:.65rem;box-shadow:var(--shadow)}
+#light-panel .light-row{display:flex;align-items:center;justify-content:center;gap:.55rem;flex-wrap:wrap}
+#light-panel .light-title{font-weight:800}
+#light-panel .light-sizes{display:flex;gap:.45rem;justify-content:center;margin-top:.55rem}
+#light-panel .light-size{position:relative;min-width:64px;min-height:48px;padding:.35rem .6rem;
+  border-radius:14px;border:1px solid var(--line);background:rgba(26,16,48,.75);
+  color:var(--ink);font-weight:700}
+#light-panel .light-size.on{border-color:#ffb45e;background:rgba(90,52,16,.75);
+  box-shadow:inset 0 0 0 1.5px rgba(255,180,94,.65)}
+#light-panel .light-note{margin:.5rem 0 0;text-align:center;color:var(--muted);font-size:.86rem}
 
 /* painel da barra de vida do token selecionado */
 #hp-panel{position:absolute;z-index:46;left:50%;transform:translateX(-50%);

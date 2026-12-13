@@ -791,6 +791,66 @@ async function main() {
       { tokenId: "tok-secreto", delta: -1 });
     check("jogador não mexe na vida de token secreto (403)",
       hpSecretaJogador.status === 403);
+    // --- luz da tocha no token --------------------------------------------------
+    const luzAcende = await acao(base, code, ana.memberId, "token.light",
+      { tokenId: "tok-ana", on: true, radius: 4 });
+    check("dona acende a tocha no próprio token (4 casas)",
+      luzAcende.status === 200 && luzAcende.json.light?.on === true &&
+      luzAcende.json.light?.radius === 4 &&
+      luzAcende.json.token.light?.on === true);
+    const evLuzBeto = await sseBeto.esperar((e) => e.event === "token.light" &&
+      e.data.token?.id === "tok-ana" && e.data.token?.light?.on === true);
+    check("luz sincroniza por SSE para outro jogador", !!evLuzBeto);
+    const luzRaio = await acao(base, code, ana.memberId, "token.light",
+      { tokenId: "tok-ana", radius: 6 });
+    check("ajustar só o raio mantém a tocha acesa (6 casas)",
+      luzRaio.status === 200 && luzRaio.json.light.on === true &&
+      luzRaio.json.light.radius === 6);
+    const luzAlheia = await acao(base, code, beto.memberId, "token.light",
+      { tokenId: "tok-ana", on: false });
+    check("jogador não mexe na luz de token alheio (403)", luzAlheia.status === 403);
+    const luzEspia = await acao(base, code, espia.memberId, "token.light",
+      { tokenId: "tok-ana", on: false });
+    check("espectador só vê a luz, não mexe (403)", luzEspia.status === 403);
+    const luzSemDono = await acao(base, code, ana.memberId, "token.light",
+      { tokenId: "tok-npc", on: true });
+    check("jogador não acende luz em token sem dono/NPC (403)",
+      luzSemDono.status === 403);
+    const luzMestre = await acao(base, code, mestre, "token.light",
+      { tokenId: "tok-npc", on: true, radius: 2 });
+    check("mestre acende tocha em NPC (2 casas)",
+      luzMestre.status === 200 && luzMestre.json.light.on === true &&
+      luzMestre.json.light.radius === 2);
+    const luzInvalida = await acao(base, code, ana.memberId, "token.light",
+      { tokenId: "tok-ana", radius: 99 });
+    check("raio de luz inválido é 400", luzInvalida.status === 400);
+    const luzMove = await acao(base, code, beto.memberId, "token.move",
+      { token: { id: "tok-beto", x: 22, y: 22, light: { on: true, radius: 6 } } });
+    st = await estado(base, code, beto.memberId);
+    check("token.move não acende luz pela porta genérica",
+      luzMove.status === 200 &&
+      !st.tokens.find((t) => t.id === "tok-beto")?.light?.on);
+    // Alt+Z no cliente = mesma ação com o estado anterior:
+    const luzDesfeita = await acao(base, code, ana.memberId, "token.light",
+      { tokenId: "tok-ana", on: false, radius: 4 });
+    check("voltar (Alt+Z) apaga a tocha restaurando o raio anterior",
+      luzDesfeita.status === 200 && luzDesfeita.json.light.on === false &&
+      luzDesfeita.json.light.radius === 4);
+    const luzReligada = await acao(base, code, ana.memberId, "token.light",
+      { tokenId: "tok-ana", on: true, radius: 6 });
+    check("religar a tocha grande (p/ persistência)",
+      luzReligada.status === 200 && luzReligada.json.light.on === true &&
+      luzReligada.json.light.radius === 6);
+    const luzSecreta = await acao(base, code, mestre, "token.light",
+      { tokenId: "tok-secreto", on: true, radius: 6 });
+    st = await estado(base, code, beto.memberId);
+    check("luz de token secreto não vaza para jogador",
+      luzSecreta.status === 200 && !st.tokens.some((t) => t.id === "tok-secreto"));
+    const luzSecretaJogador = await acao(base, code, ana.memberId, "token.light",
+      { tokenId: "tok-secreto", on: false });
+    check("jogador não mexe na luz de token secreto (403)",
+      luzSecretaJogador.status === 403);
+
     // ficha manda de novo: salvar Vida 8/20 reflete no token (p/ persistência)
     await acao(base, code, ana.memberId, "sheet.save", { sheet: {
       nome: "Ana, a maga", name: "Ana, a maga",
@@ -881,6 +941,10 @@ async function main() {
       stAna2.tokens.find((t) => t.id === "tok-ana")?.hp?.current === 8 &&
       stAna2.tokens.find((t) => t.id === "tok-ana")?.hp?.max === 20 &&
       !JSON.stringify(stAna2).includes('"current":33'));
+    check("luz da tocha sobrevive ao reinício (acesa, 6 casas) e secreta oculta",
+      stAna2.tokens.find((t) => t.id === "tok-ana")?.light?.on === true &&
+      stAna2.tokens.find((t) => t.id === "tok-ana")?.light?.radius === 6 &&
+      !stAna2.tokens.some((t) => t.id === "tok-secreto"));
     check("condições do token sobrevivem ao reinício",
       stAna2.tokens.find((t) => t.id === "tok-ana")?.conditions?.length === 3 &&
       !JSON.stringify(stAna2).includes("Emboscada pronta"));
