@@ -7,6 +7,7 @@
   "name": "frontiers-vtt",
   "private": true,
   "scripts": {
+    "build": "echo Frontiers VTT sem etapa de build",
     "dev": "node --watch server.mjs",
     "start": "node server.mjs",
     "test": "node tools/test-servidor.mjs && node tools/test-dados.mjs && node tools/test-ficha.mjs"
