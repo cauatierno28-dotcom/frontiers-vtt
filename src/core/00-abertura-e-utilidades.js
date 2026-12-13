@@ -7,9 +7,9 @@
    campanhas, imagens e fichas do app continuam onde estavam.
    Esta camada adiciona: rolagem oficial única com autoridade do
    anfitrião, bandeja com geometria corrigida, Minha mesa com
-   trackers individuais, token com foto própria, editor de
-   cenário na grade, narrativa dirigida, caderno com sigilo e
-   testes reproduzíveis. Sem nota fixa de qualidade.
+   trackers individuais, token com foto própria, mapa importado
+   com grids, caderno com sigilo e testes reproduzíveis.
+   Sem nota fixa de qualidade.
    ============================================================ */
 var $=function(s,r){return (r||document).querySelector(s)};
 var $$=function(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s))};

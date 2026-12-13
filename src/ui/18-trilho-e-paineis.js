@@ -35,7 +35,6 @@ document.addEventListener('click',function(e){
   var btn=e.target.closest&&e.target.closest('[data-act]');
   if(!btn)return;
   var act=btn.dataset.act,id=btn.dataset.id;
-  var sc=(SHEET.tab==='cenario'||SHEET.tab==='preparacao')?activeScenario():null;
   switch(act){
     case 'open-tray':/* Frente 13: uma gaveta por vez; tocar de novo fecha */
       if(TRAY.open){closeTray()}
@@ -373,17 +372,6 @@ document.addEventListener('click',function(e){
       toast(mus9.playing?'Música tocando para todo mundo'+(mus9.loop?' em loop infinito.':'.'):'Música pausada para todo mundo.');break}
     case 'music-loop':{var mus10=ensureMusic();mus10.loop=!mus10.loop;
       save();applyMusic(false);broadcastMusic();renderSheetBody();break}
-    /* Cenário (removido da navegação; código dormente) */
-    case 'board-mode':BOARD.mode=btn.dataset.mode;if(BOARD.mode==='jogar')BOARD.tool='mover';renderSheetBody();break;
-    case 'board-tool':BOARD.tool=btn.dataset.tool;renderSheetBody();break;
-    case 'board-terrain':BOARD.terrain=btn.dataset.terrain;if(BOARD.tool==='carimbo'||BOARD.tool==='mover')BOARD.tool='terreno';renderSheetBody();break;
-    case 'board-stamp':BOARD.stamp=btn.dataset.stamp;BOARD.tool='carimbo';renderSheetBody();break;
-    case 'board-undo':if(sc&&BOARD.undo.length){BOARD.redo.push(JSON.stringify({cells:sc.cells,walls:sc.walls,doors:sc.doors}));
-      var prev=JSON.parse(BOARD.undo.pop());sc.cells=prev.cells;sc.walls=prev.walls;sc.doors=prev.doors;save();refreshBoard()}break;
-    case 'board-redo':if(sc&&BOARD.redo.length){BOARD.undo.push(JSON.stringify({cells:sc.cells,walls:sc.walls,doors:sc.doors}));
-      var next=JSON.parse(BOARD.redo.pop());sc.cells=next.cells;sc.walls=next.walls;sc.doors=next.doors;save();refreshBoard()}break;
-    case 'ruler-fix':BOARD.tool='regua';BOARD.fixedRulerMode=true;toast('Trace a régua e solte: ela fica fixada por comando próprio.');renderSheetBody();break;
-    case 'snap-toggle':BOARD.snapOff=!BOARD.snapOff;renderSheetBody();break;
     case 'rail-map':closeSheet();if(TRAY.open)closeTray();closeReactPanel();setTimeout(syncRail,80);break;
     case 'curtain-toggle':setBoardCurtain(!curtainActive());renderDock();
       if(SHEET.open&&SHEET.tab==='mais')renderSheetBody();break;
@@ -393,28 +381,6 @@ document.addEventListener('click',function(e){
       if(target)target.click();
       else toast(btn.dataset.proxy+' não está disponível nesta área — volte para a Mesa.');
       setTimeout(syncRail,90);break}
-    case 'stamp-cat':BOARD.stampCat=btn.dataset.cat;renderSheetBody();break;
-    case 'brush':BOARD.brush=Number(btn.dataset.brush)||1;renderSheetBody();break;
-    case 'layer-toggle':BOARD.layers[btn.dataset.layer]=!BOARD.layers[btn.dataset.layer];renderSheetBody();break;
-    case 'stamp-rot':BOARD.stampRot=(BOARD.stampRot+45)%360;renderSheetBody();break;
-    case 'amb-light':if(sc){sc.ambience=sc.ambience||{light:'dia',weather:'nenhum'};sc.ambience.light=btn.dataset.light;save();renderSheetBody()}break;
-    case 'amb-weather':if(sc){sc.ambience=sc.ambience||{light:'dia',weather:'nenhum'};sc.ambience.weather=btn.dataset.weather;BOARD._wx=null;save();renderSheetBody()}break;
-    case 'gen-scenario':if(sc){
-      if(Object.keys(sc.cells).length&&!fxConfirmOnce('gerar-'+btn.dataset.theme,'Gerar substitui o desenho atual deste cenário (dá para desfazer).'))break;
-      generateScenario(sc,btn.dataset.theme);BOARD._wx=null;renderSheetBody();
-      toast('Cenário gerado: '+btn.textContent.trim()+'. Ajuste objetos, paredes e clima do seu jeito.')}break;
-    case 'slab-copy':if(sc){var code=encodeScenarioCode(sc);
-      if(navigator.clipboard&&navigator.clipboard.writeText){
-        navigator.clipboard.writeText(code).then(function(){toast('Código do cenário copiado — mande para a galera colar aqui.')},
-          function(){var ta=$('#fx-slab-input');if(ta){ta.value=code;ta.select()}toast('Copie o código da caixa abaixo.')});
-      }else{var ta2=$('#fx-slab-input');if(ta2){ta2.value=code;ta2.select()}toast('Copie o código da caixa abaixo.')}}break;
-    case 'slab-import':{var input=$('#fx-slab-input');
-      try{var imported=decodeScenarioCode(input?input.value:'');
-        S.scenarios.push(imported);S.activeScenarioId=imported.id;save();renderSheetBody();
-        toast('Cenário “'+imported.name+'” criado a partir do código.')}
-      catch(err){toast('Código inválido — confira se colou o código inteiro.')}break}
-    case 'area-shape':BOARD.areaShape=btn.dataset.shape;if(BOARD.area)BOARD.area.shape=BOARD.areaShape;renderSheetBody();break;
-    case 'area-clear':BOARD.area=null;refreshBoard();break;
     case 'weather-set':S.ambience.weather=btn.dataset.weather;save();applyAmbience(true);renderSheetBody();
       toast(isHost()?'Clima publicado para a mesa.':'Clima aplicado na sua tela.');break;
     case 'light-set':S.ambience.light=btn.dataset.light;save();applyAmbience(true);renderSheetBody();
@@ -424,84 +390,8 @@ document.addEventListener('click',function(e){
       renderSheetBody();break}
     case 'sound-stop':stopAllSounds();renderSheetBody();break;
     case 'emote':sendEmote(btn.dataset.symbol,btn.dataset.label);break;
-    case 'move-confirm':if(sc)confirmMove(sc);break;
-    case 'move-cancel':BOARD.preview=null;var mc=$('#fx-move-confirm');if(mc)mc.innerHTML='';setMoveStatus('Prévia descartada.');refreshBoard();break;
-    case 'scenario-new':{var ns=newScenario('Cenário '+(S.scenarios.length+1));S.scenarios.push(ns);S.activeScenarioId=ns.id;save();renderSheetBody();break}
-    case 'scenario-duplicate':if(sc){var dup=JSON.parse(JSON.stringify(sc));dup.id=uid('cenario');dup.name=sc.name+' (cópia)';dup.published=false;
-      S.scenarios.push(dup);S.activeScenarioId=dup.id;save();renderSheetBody()}break;
-    case 'scenario-publish':if(sc){sc.name=$('#sc-name').value;sc.atlasPath=$('#sc-atlas').value;sc.published=true;save();
-      if(sc.ambience){S.ambience=Object.assign({},sc.ambience);applyAmbience(true)}
-      if(isHost()){broadcastFiltered(function(){return{kind:'fx-scenario',scenario:sc}});toast('Cenário publicado para os amigos, herdando escala, paredes, luz e clima.')}
-      else toast('Salvo aqui. A publicação para a mesa é feita pelo mestre anfitrião.');
-      renderSheetBody()}break;
-    case 'scenario-png':{var canvas=$('#fx-board');if(canvas){var a=document.createElement('a');a.href=canvas.toDataURL('image/png');a.download=(sc?sc.name:'cenario')+'.png';a.click()}break}
-    case 'scenario-json':if(sc)exportDownload(sc.name+'.json',JSON.stringify(sc,null,2),'application/json');break;
-    case 'grid-apply':if(sc){sc.name=$('#sc-name').value;sc.atlasPath=$('#sc-atlas').value;
-      sc.cols=clamp(Number($('#gr-cols').value)||16,4,120);sc.rows=clamp(Number($('#gr-rows').value)||12,4,120);
-      sc.grid.type=$('#gr-type').value;sc.grid.cell=clamp(Number($('#gr-cell').value)||56,18,160);
-      sc.grid.originX=Number($('#gr-ox').value)||0;sc.grid.originY=Number($('#gr-oy').value)||0;
-      sc.grid.rotation=Number($('#gr-rot').value)||0;sc.grid.color=$('#gr-color').value;
-      sc.grid.width=Number($('#gr-width').value);sc.grid.opacity=Number($('#gr-opacity').value);
-      sc.grid.dash=$('#gr-dash').value;sc.grid.scale=Number($('#gr-scale').value)||1;sc.grid.unit=$('#gr-unit').value||'m';
-      sc.grid.diagonal=$('#gr-diagonal').value;S.board.budget=Number($('#gr-budget').value)||8;
-      save();renderSheetBody();toast('Grade aplicada.')}break;
-    case 'gr-toggle':if(sc){sc.grid[btn.dataset.key]=!sc.grid[btn.dataset.key];save();renderSheetBody()}break;
-    case 'cal-calc':{var px=Number($('#cal-px').value),houses=Number($('#cal-houses').value);
-      var el=$('#cal-result');if(el)el.textContent=houses?(px/houses)+' px por casa':'informe as casas';break}
-    case 'cal-apply':if(sc){var px2=Number($('#cal-px').value),h2=Number($('#cal-houses').value);
-      if(h2>0){sc._prevCell=sc.grid.cell;sc.grid.cell=Math.round(px2/h2);
-        sc.bgProfile={px:px2,houses:h2,cell:sc.grid.cell,secondAxisPx:Number($('#cal-px2').value)||null,at:Date.now()};
-        save();renderSheetBody();toast('Calibrado: '+sc.grid.cell+' px por casa. A grade se moveu sobre a arte; as peças mantiveram as casas.')}}break;
-    case 'cal-undo':if(sc&&sc._prevCell){sc.grid.cell=sc._prevCell;save();renderSheetBody()}break;
     case 'placed-lock':{var pl=S.board.placed.filter(function(x){return x.id===id})[0];if(pl){pl.locked=!pl.locked;save();broadcastBoard();renderSheetBody()}break}
     case 'placed-remove':S.board.placed=S.board.placed.filter(function(x){return x.id!==id});save();broadcastBoard();renderSheetBody();break;
-    /* Narrativa */
-    case 'card-new':{var cards=narrativeCards();var nc={id:uid('card'),type:'dialogo',title:'Novo cartão',bg:'',cast:[],line:'',caption:'',gmNotes:'',clockPublic:null,clockSecret:null,clue:null,ambient:'silencio',transition:'fade'};
-      cards.push(nc);SHEET.editingCard=nc.id;save();renderSheetBody();break}
-    case 'card-edit':SHEET.editingCard=id;renderSheetBody();setTimeout(function(){var el=$('#fx-card-editor');if(el)el.scrollIntoView({behavior:'smooth'})},60);break;
-    case 'card-edit-close':SHEET.editingCard=null;renderSheetBody();break;
-    case 'card-publish':{var card=narrativeCards().filter(function(c){return c.id===id})[0];if(card)publishCard(card);renderSheetBody();break}
-    case 'card-next':S.narrative.nextId=id;save();renderSheetBody();break;
-    case 'card-up':case 'card-down':{var list=narrativeCards();var idx=list.findIndex(function(c){return c.id===id});
-      var swap=act==='card-up'?idx-1:idx+1;
-      if(idx>=0&&swap>=0&&swap<list.length){var tmp=list[idx];list[idx]=list[swap];list[swap]=tmp;save();renderSheetBody()}break}
-    case 'card-delete':S.narrative.cards=narrativeCards().filter(function(c){return c.id!==id});save();renderSheetBody();break;
-    case 'card-save':{var card2=narrativeCards().filter(function(c){return c.id===id})[0];if(card2){
-      card2.title=$('#ce-title').value;card2.type=$('#ce-type').value;card2.bg=$('#ce-bg').value;card2.ambient=$('#ce-ambient').value;
-      card2.line=$('#ce-line').value;card2.caption=$('#ce-caption').value;card2.gmNotes=$('#ce-gm').value;card2.transition=$('#ce-transition').value;
-      var clockLabel=$('#ce-clock-label').value,clockValue=$('#ce-clock-value').value;
-      if(clockLabel&&clockValue.indexOf('/')>0){var parts=clockValue.split('/');card2.clockPublic={label:clockLabel,value:Number(parts[0])||0,max:Number(parts[1])||6}}
-      else card2.clockPublic=null;
-      var secret=$('#ce-secret').value.trim();
-      if(secret){var sm=secret.match(/^(.*?)\s+(\d+)\/(\d+)$/);if(sm)card2.clockSecret={label:sm[1],value:Number(sm[2]),max:Number(sm[3])}}
-      else card2.clockSecret=null;
-      var clueText=$('#ce-clue-text').value;
-      card2.clue=clueText?{text:clueText,toName:$('#ce-clue-to').value}:null;
-      save();SHEET.editingCard=null;renderSheetBody();toast('Cartão salvo na preparação privada.')}break}
-    case 'cast-add-token':{var card3=narrativeCards().filter(function(c){return c.id===id})[0];
-      var tk5=S.tokens.filter(function(x){return x.id===btn.dataset.token})[0];
-      if(card3&&tk5){card3.cast=card3.cast||[];card3.cast.push({tokenId:tk5.id,name:tk5.name,publicName:tk5.name,image:tk5.image,
-        position:'centro',expression:'',size:1,order:card3.cast.length+1,highlight:true,exit:''});save();renderSheetBody()}break}
-    case 'cast-add-npc':{var card4=narrativeCards().filter(function(c){return c.id===id})[0];
-      if(card4){card4.cast=card4.cast||[];card4.cast.push({tokenId:null,name:'NPC',publicName:'NPC',image:SUGGESTIONS[card4.cast.length%SUGGESTIONS.length],
-        position:'centro',expression:'',size:1,order:card4.cast.length+1,highlight:false,exit:''});save();renderSheetBody()}break}
-    case 'cast-remove':{var card5=narrativeCards().filter(function(c){return c.id===id})[0];
-      if(card5){card5.cast.splice(Number(btn.dataset.i),1);save();renderSheetBody()}break}
-    case 'stage-clear':clearStage();stopAmbient();renderSheetBody();break;
-    case 'stage-hide':{var live=$('#fx-stage-live');if(live)live.hidden=true;stopAmbient();break}
-    case 'stage-tv':if(S.narrative.stage)applyStage(S.narrative.stage,false);
-      else toast('Publique um cartão primeiro — a TV mostra só o conteúdo público, sem painel de controle.');break;
-    case 'stage-rehearse':{var next=narrativeCards().filter(function(c){return c.id===S.narrative.nextId})[0]||narrativeCards()[0];
-      if(next){applyStage(publicStagePayload(next),false);toast('Ensaio local: os jogadores não veem isto.')}break}
-    case 'stage-prev':case 'stage-next':{var list2=narrativeCards();var cur=list2.findIndex(function(c){return c.id===S.narrative.liveId});
-      var target=list2[cur+(act==='stage-next'?1:-1)];
-      if(target)publishCard(target);else toast('Não há cartão '+(act==='stage-next'?'seguinte':'anterior')+'.');break}
-    case 'stage-volume':S.settings.volume=S.settings.volume>=1?0:Math.round((S.settings.volume+0.25)*100)/100;save();
-      if(AMBIENT.node)AMBIENT.node.gain.gain.value=S.settings.volume*0.14;
-      toast('Volume local: '+Math.round(S.settings.volume*100)+'%');break;
-    case 'stage-legends':S.settings.legends=!S.settings.legends;save();applyStage(S.narrative.stage,false);break;
-    case 'stage-contrast':S.settings.highContrast=!S.settings.highContrast;save();applyStage(S.narrative.stage,false);break;
-    case 'stage-motion':S.settings.reducedMotion=!S.settings.reducedMotion;save();applyStage(S.narrative.stage,false);break;
     /* Caderno */
     case 'note-new':{var nn=newNote({});S.notes.push(nn);SHEET.editingNote=nn.id;save();renderSheetBody();break}
     case 'note-edit':SHEET.editingNote=id;renderSheetBody();setTimeout(function(){var el=$('#fx-note-editor');if(el)el.scrollIntoView({behavior:'smooth'})},60);break;
@@ -525,7 +415,7 @@ document.addEventListener('click',function(e){
       else toast('Sem conexão com a autoridade: o trecho não foi enviado e a nota continua privada aqui.');
       renderSheetBody()}break}
     case 'note-pin-map':{var n6=S.notes.filter(function(x){return x.id===id})[0];
-      if(n6){n6.pin={scenarioId:S.activeScenarioId,x:2,y:2};save();toast('Pin criado no mapa — sem revelar pista privada para os demais.')}break}
+      if(n6){n6.pin={x:2,y:2};save();toast('Pin criado no mapa — sem revelar pista privada para os demais.')}break}
     case 'note-version-restore':{var n7=S.notes.filter(function(x){return x.id===id})[0];
       if(n7){var v=n7.versions[Number(btn.dataset.i)];if(v){n7.versions.push({text:n7.text,at:Date.now()});n7.text=v.text;n7.updatedAt=Date.now();save();renderSheetBody()}}break}
     case 'notes-export-md':exportDownload('caderno-frontiers.md',
@@ -595,12 +485,11 @@ document.addEventListener('change',function(e){
   if(el.id==='fx-dice-volume'){S.dice.volume=Number(el.value);save()}
   if(el.id==='fx-tray-dock'){S.tray.dock=el.value;S.tray.userSet=true;save();renderTray()}
   if(el.id==='fx-tray-size'){S.tray.size=Number(el.value);save();renderTray()}
-  if(el.id==='fx-scenario-select'){S.activeScenarioId=el.value;save();renderSheetBody()}
   if(el.id==='fx-token-file'&&TOKEN_EDIT){
     processImageFile(el.files[0],function(dataUrl){TOKEN_EDIT.original=dataUrl;renderCropPreview();toast('Imagem carregada. Ajuste o corte e salve.')});
   }
   if(el.id==='fx-token-quick-file'){quickTokenFromFile(el.files[0]);el.value=''}
-  if(el.id==='fx-map-file'||el.id==='fx-map-import'){processMapFile(el.files[0]);el.value=''}
+  if(el.id==='fx-map-file'){processMapFile(el.files[0]);el.value=''}
   if(el.id==='fx-pdf-file'){addPdfFiles(el.files);el.value=''}
   if(el.id==='fx-overlay-file'&&el.files[0]){
     var ovFile=el.files[0];
@@ -627,8 +516,10 @@ document.addEventListener('change',function(e){
     var file=el.files[0];if(!file)return;
     file.text().then(function(text){
       try{var data=JSON.parse(text);if(!data||data.v!==2)throw new Error('formato');
-        if(!fxConfirmOnce('importar-camada','Importar substitui painéis, notas e cenários desta camada (a campanha do app não é tocada).'))return;
-        S=Object.assign(defaultState(),data);save();refreshAll();toast('Camada importada.');
+        if(!fxConfirmOnce('importar-camada','Importar substitui painéis e notas desta camada (a campanha do app não é tocada).'))return;
+        S=Object.assign(defaultState(),data);
+        ['prep','sceneToolsPublic','sharedNotebook','scenarios','activeScenarioId','narrative','library'].forEach(function(k){delete S[k]});
+        save();refreshAll();toast('Camada importada.');
       }catch(err){toast('Arquivo incompatível — nada foi importado.')}
     });
   }
@@ -673,8 +564,6 @@ document.addEventListener('input',function(e){
       clearTimeout(gridBroadcastTimer);gridBroadcastTimer=setTimeout(broadcastMap,250)}
   }
   if(e.target.id==='fx-note-search'){var list=$('#fx-note-list');if(list)list.innerHTML=noteListHtml(e.target.value)}
-  if(e.target.id==='fx-stamp-scale')BOARD.stampScale=Number(e.target.value)||1;
-  if(e.target.id==='fx-label-text')BOARD.labelText=e.target.value;
   if(e.target.dataset&&e.target.dataset.soundVol){
     var layer=SOUNDPAD.layers[e.target.dataset.soundVol];
     if(layer){layer.volume=Number(e.target.value);
@@ -714,16 +603,22 @@ document.addEventListener('keydown',function(e){
   if(e.key==='Escape'){
     if(document.getElementById('fx-nav-help')){fxNavHelpClose();return}
     if(TRAY.open&&!TRAY.animating){/* fechar bandeja não apaga jogada */}
-    if(BOARD.preview){BOARD.preview=null;refreshBoard()}
   }
 });
 
-/* ---------- navegação principal (Frente 13) ----------
+/* ---------- navegação principal (Frentes 13+14) ----------
    Cinco destinos, sempre os mesmos, no PC e no celular:
    Mapa · Ficha · Dados · Chat · Mais.
-   Todo o resto mora agrupado e nomeado dentro de Mais
-   (tabMaisHub), uma gaveta por vez. Nada de trilho com 15
-   botões, barra de 11 abas nem painel duplicado do núcleo. */
+   Frente 14 (pedido do Cauã): navegação e ferramentas só com
+   SÍMBOLOS, sem texto ao lado — passar o mouse (ou focar pelo
+   teclado) mostra o nome num tooltip próprio, rápido, na
+   sensação do Owlbear; no celular o toque normal age na hora
+   (o nome aparece junto, sem bloquear) e o toque longo só
+   mostra o nome, sem disparar a ação. Todo o resto mora
+   agrupado dentro de Mais (tabMaisHub), uma gaveta por vez.
+   Ícones: desenho próprio, um estilo só (SVG inline,
+   currentColor, traço 1.8, viewBox 24). Mapa completo em
+   docs/FRENTE-14-ICONES.md. */
 var RAIL_ICONS={
   mapa:'<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Z"/><path d="M9 4v14M15 6v14"/>',
   dados:'<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><circle cx="8.2" cy="8.2" r="1.5" fill="currentColor" stroke="none"/><circle cx="15.8" cy="8.2" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="8.2" cy="15.8" r="1.5" fill="currentColor" stroke="none"/><circle cx="15.8" cy="15.8" r="1.5" fill="currentColor" stroke="none"/>',
@@ -740,22 +635,58 @@ var RAIL_ICONS={
   mais:'<circle cx="5" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.7" fill="currentColor" stroke="none"/>',
   imersao:'<path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/><circle cx="12" cy="12" r="3.2"/>',
   olho:'<path d="M3 12s3.2-5.5 9-5.5S21 12 21 12s-3.2 5.5-9 5.5S3 12 3 12Z"/><circle cx="12" cy="12" r="3"/>',
-  olhoCortado:'<path d="M3 12s3.2-5.5 9-5.5S21 12 21 12s-3.2 5.5-9 5.5S3 12 3 12Z"/><circle cx="12" cy="12" r="3"/><path d="m4 4 16 16"/>'
+  olhoCortado:'<path d="M3 12s3.2-5.5 9-5.5S21 12 21 12s-3.2 5.5-9 5.5S3 12 3 12Z"/><circle cx="12" cy="12" r="3"/><path d="m4 4 16 16"/>',
+  sessao:'<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19.5c.9-3 3-4.5 5.5-4.5s4.6 1.5 5.5 4.5"/><circle cx="17" cy="9.5" r="2.6"/><path d="M16.2 15.2c2.2.2 3.7 1.6 4.3 4"/>',
+  macros:'<path d="M13 2.5 5 13.5h5L9.5 21.5 19 10h-5.5L13 2.5Z"/>',
+  aparencia:'<circle cx="12" cy="12" r="8.5"/><circle cx="8.6" cy="9.6" r="1.3" fill="currentColor" stroke="none"/><circle cx="12.4" cy="7.6" r="1.3" fill="currentColor" stroke="none"/><circle cx="15.8" cy="10.8" r="1.3" fill="currentColor" stroke="none"/><path d="M12 20.5c-.8-2 .6-3.4 2.4-3.6 1.7-.2 2.6-1 2.6-2.4"/>',
+  conta:'<circle cx="12" cy="12" r="8.8"/><circle cx="12" cy="10" r="3"/><path d="M6.2 18.6c1.4-2.4 3.4-3.6 5.8-3.6s4.4 1.2 5.8 3.6"/>',
+  ajuda:'<circle cx="12" cy="12" r="8.8"/><path d="M9.6 9.4c.3-1.4 1.3-2.1 2.5-2.1 1.3 0 2.3.9 2.3 2 0 1.6-2.3 1.7-2.3 3.2"/><circle cx="12" cy="16.8" r="1.1" fill="currentColor" stroke="none"/>',
+  testes:'<path d="M10 3h4M10.5 3v5.2L5.8 17a2.4 2.4 0 0 0 2.1 3.6h8.2a2.4 2.4 0 0 0 2.1-3.6L13.5 8.2V3"/><path d="M8 14.5h8"/>',
+  magias:'<path d="m5 19 9.5-9.5"/><path d="M15.5 3.5l.9 2.3 2.3.9-2.3.9-.9 2.3-.9-2.3-2.3-.9 2.3-.9.9-2.3Z"/><path d="M19.5 13.5l.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6.6-1.6Z"/><path d="M6.5 5.5l.5 1.3 1.3.5-1.3.5-.5 1.3-.5-1.3-1.3-.5 1.3-.5.5-1.3Z"/>',
+  convite:'<path d="M10.5 13.5a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 1 0-6.4-6.4l-1.5 1.5"/><path d="M13.5 10.5a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 1 0 6.4 6.4l1.5-1.5"/>',
+  salvar:'<path d="M5 3.5h11L20.5 8v12.5h-15.5Z"/><path d="M8 3.5v5h8v-5"/><rect x="8" y="13.5" width="8" height="7" rx="1"/>',
+  sair:'<path d="M14 4h5v16h-5"/><path d="M3.5 12h11M11 7.5 15.5 12 11 16.5"/>',
+  voltar:'<path d="M20 12H5M10.5 6 4.5 12l6 6"/>',
+  fechar:'<path d="m6 6 12 12M18 6 6 18"/>',
+  enquadrar:'<path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"/>',
+  novoToken:'<circle cx="10" cy="8.5" r="3.4"/><path d="M4 20c.9-3.2 3.1-4.8 6-4.8 1.3 0 2.5.3 3.5 1"/><path d="M18.5 14v6M15.5 17h6"/>',
+  nevoa:'<path d="M7 18a4 4 0 1 1 .6-7.96A5.5 5.5 0 0 1 18.3 12 3.5 3.5 0 0 1 17.5 18Z"/><path d="M6 21h12"/>',
+  mover:'<path d="M12 3v18M3 12h18"/><path d="m8.5 6.5 3.5-3.5 3.5 3.5M8.5 17.5l3.5 3.5 3.5-3.5M6.5 8.5 3 12l3.5 3.5M17.5 8.5 21 12l-3.5 3.5"/>',
+  regua:'<rect x="2.8" y="9" width="18.4" height="6.5" rx="1.2" transform="rotate(-18 12 12)"/><path d="m7.2 10.4 1 2.2M11 9.2l1 2.2M14.8 8l1 2.2"/>',
+  area:'<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8" stroke-dasharray="3.2 3.2"/>',
+  pin:'<path d="M12 21s-6.5-5.6-6.5-10.5a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21Z"/><circle cx="12" cy="10.5" r="2.4"/>',
+  circulo:'<circle cx="12" cy="12" r="8.5"/>',
+  cone:'<path d="M12 20 4.5 6.5a10 10 0 0 1 15 0L12 20Z"/>',
+  linha:'<path d="M4 20 20 4"/><circle cx="4" cy="20" r="1.6" fill="currentColor" stroke="none"/><circle cx="20" cy="4" r="1.6" fill="currentColor" stroke="none"/>',
+  limpar:'<path d="m5 5 14 14M19 5 5 19"/><circle cx="12" cy="12" r="9.5"/>',
+  cadeado:'<rect x="5.5" y="10.5" width="13" height="9.5" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/><circle cx="12" cy="15.2" r="1.4" fill="currentColor" stroke="none"/>',
+  cadeadoAberto:'<rect x="5.5" y="10.5" width="13" height="9.5" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 6.8-1.2"/><circle cx="12" cy="15.2" r="1.4" fill="currentColor" stroke="none"/>',
+  apagar:'<path d="M4.5 6.5h15M9.5 6V4h5v2M6.5 6.5l1 13.5h9l1-13.5"/><path d="M10 10.5v6M14 10.5v6"/>',
+  reivindicar:'<path d="M7 11.5V20h10v-8.5"/><path d="M12 3.5v9M8 8.5l4-4 4 4"/>'
 };
-function railIcon(name){
-  return '<svg class="fx-rail-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(RAIL_ICONS[name]||RAIL_ICONS.mais)+'</svg>';
+/* ícone único do site: mesmo traço em todo botão-símbolo */
+function fxIcon(name,cls){
+  return '<svg class="fx-ico'+(cls?' '+cls:'')+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+(RAIL_ICONS[name]||RAIL_ICONS.mais)+'</svg>';
+}
+function railIcon(name){return fxIcon(name,'fx-rail-ico')}
+/* atributos do tooltip próprio: nome curto (+ descrição opcional).
+   Sem title nativo: ele demora e não combina com a mesa. */
+function fxTipAttrs(name,desc){
+  return ' data-fx-tip="'+esc(name)+'"'+(desc?' data-fx-tip-desc="'+esc(desc)+'"':'');
 }
 function railBtn(act,icon,label,opts){
   opts=opts||{};
-  return '<button type="button" class="fx-rail-btn'+(opts.cls?' '+opts.cls:'')+'" data-act="'+act+'"' +
+  return '<button type="button" class="fx-rail-btn fx-icon-btn'+(opts.cls?' '+opts.cls:'')+'" data-act="'+act+'"' +
     (opts.nav?' data-nav="'+opts.nav+'"':'')+
     (opts.tab?' data-tab="'+opts.tab+'"':'')+(opts.proxy?' data-proxy="'+opts.proxy+'"':'')+
-    ' aria-label="'+esc(opts.aria||label)+'" title="'+esc(opts.aria||label)+'">'+
-    railIcon(icon)+'<span class="fx-rail-label">'+label+'</span>'+
-    (opts.badge?'<span class="fx-rail-badge">'+esc(opts.badge)+'</span>':'')+'</button>';
+    ' aria-label="'+esc(opts.aria||label)+'"'+fxTipAttrs(label,opts.tipDesc)+'>'+
+    railIcon(icon)+
+    (opts.badge?'<span class="fx-rail-badge" aria-hidden="true">'+esc(opts.badge)+'</span>':'')+
+    (opts.badgeIcon?'<span class="fx-rail-badge fx-rail-badge-ico" aria-hidden="true">'+fxIcon(opts.badgeIcon)+'</span>':'')+
+    '</button>';
 }
 /* destinos secundários: quem está neles acende o "Mais" */
-var FX_NAV_MAIS_TABS=['mais','tokens','mapa','imersao','preparacao','caderno',
+var FX_NAV_MAIS_TABS=['mais','tokens','mapa','imersao','caderno',
   'plugins','sessao','testes','macros','aparencia','pdf','magias'];
 var FX_NAV_MAIS_PANELS=['Combate','Fichas','Cenas','Mais'];
 function renderDock(){
@@ -774,7 +705,8 @@ function renderDock(){
     railBtn('rail-proxy','chat','Chat',{nav:'chat',proxy:'Chat',
       aria:'Chat — mensagens da mesa e recado só para o mestre'})+
     railBtn('nav-mais','mais','Mais',{nav:'mais',
-      badge:(isHost()&&curtainActive())?'oculto':'',
+      badgeIcon:(isHost()&&curtainActive())?'olhoCortado':'',
+      tipDesc:(isHost()&&curtainActive())?'Tabuleiro oculto dos jogadores':'',
       aria:'Mais — combate, cenas, tokens, caderno, configurações e o resto'+
         ((isHost()&&curtainActive())?' · tabuleiro oculto dos jogadores':'')});
   syncRail();
@@ -831,20 +763,144 @@ function syncRail(){
   if(S.ambience&&S.ambience.weather&&S.ambience.weather!=='nenhum'&&!landing)startWeatherLoop();
   syncCurtainFromBridge();
 }
-/* ---------- Mais: tudo o resto, agrupado e nomeado ---------- */
-function fxHubBtn(act,attrs,title,desc,cls){
-  return '<button type="button" class="fx-hub-btn'+(cls?' '+cls:'')+'" data-act="'+act+'" '+attrs+'>'+
-    '<strong>'+title+'</strong><span>'+desc+'</span></button>';
+/* ---------- tooltip dos símbolos (Frente 14) ----------
+   Um balão só, reaproveitado. Mouse: aparece rápido (80ms) ao
+   passar por cima. Teclado: aparece no foco. Celular: toque
+   normal AGE na hora e o nome aparece junto por um instante,
+   sem bloquear nem exigir segundo toque; toque longo (450ms)
+   só mostra o nome e segura o clique daquela vez, para ler
+   antes de agir. O balão nunca recebe toque (pointer-events
+   none) e some ao rolar, apertar Esc ou sair do botão. */
+var FX_TIP={el:null,forEl:null,timer:0,hideTimer:0,longTimer:0,suppressEl:null,suppressAt:0,lastPointer:''};
+function fxTipEl(){
+  if(FX_TIP.el&&FX_TIP.el.isConnected)return FX_TIP.el;
+  var el=document.createElement('div');
+  el.id='fx-tip';el.className='fx-tip';el.setAttribute('role','tooltip');
+  el.hidden=true;document.body.appendChild(el);
+  FX_TIP.el=el;return el;
+}
+function fxTipShow(btn){
+  if(!btn||!btn.dataset||!btn.dataset.fxTip)return;
+  clearTimeout(FX_TIP.timer);clearTimeout(FX_TIP.hideTimer);
+  var el=fxTipEl();
+  if(FX_TIP.forEl&&FX_TIP.forEl!==btn)FX_TIP.forEl.removeAttribute('aria-describedby');
+  FX_TIP.forEl=btn;
+  el.innerHTML='<strong>'+esc(btn.dataset.fxTip)+'</strong>'+
+    (btn.dataset.fxTipDesc?'<span>'+esc(btn.dataset.fxTipDesc)+'</span>':'');
+  el.hidden=false;
+  btn.setAttribute('aria-describedby','fx-tip');
+  /* posição: trilho da direita → balão à esquerda; barra de baixo
+     e ferramentas sobre o mapa → acima; resto → abaixo se couber,
+     senão acima. Sempre preso dentro da tela. */
+  var r=btn.getBoundingClientRect(),vw=window.innerWidth,vh=window.innerHeight;
+  var w=el.offsetWidth,h=el.offsetHeight,gap=10,x,y,side;
+  var inDock=!!(btn.closest&&btn.closest('#fx-dock'));
+  if(inDock&&vw>767){side='left';x=r.left-w-gap;y=r.top+r.height/2-h/2}
+  else if(r.bottom+h+gap>vh-8||inDock){side='top';x=r.left+r.width/2-w/2;y=r.top-h-gap}
+  else{side='bottom';x=r.left+r.width/2-w/2;y=r.bottom+gap}
+  x=Math.max(8,Math.min(x,vw-w-8));
+  y=Math.max(8,Math.min(y,vh-h-8));
+  el.dataset.side=side;
+  el.style.left=x+'px';el.style.top=y+'px';
+  el.classList.add('show');
+}
+function fxTipHide(){
+  clearTimeout(FX_TIP.timer);clearTimeout(FX_TIP.hideTimer);
+  if(FX_TIP.forEl)FX_TIP.forEl.removeAttribute('aria-describedby');
+  FX_TIP.forEl=null;
+  if(FX_TIP.el){FX_TIP.el.classList.remove('show');FX_TIP.el.hidden=true}
+}
+function fxTipBtn(e){
+  return e.target&&e.target.closest?e.target.closest('[data-fx-tip]'):null;
+}
+document.addEventListener('mouseover',function(e){
+  var btn=fxTipBtn(e);if(!btn||btn===FX_TIP.forEl)return;
+  clearTimeout(FX_TIP.timer);
+  FX_TIP.timer=setTimeout(function(){fxTipShow(btn)},80);
+});
+document.addEventListener('mouseout',function(e){
+  var btn=fxTipBtn(e);if(!btn)return;
+  if(e.relatedTarget&&btn.contains(e.relatedTarget))return;
+  if(document.activeElement===btn)return; /* foco de teclado segura */
+  fxTipHide();
+});
+document.addEventListener('focusin',function(e){
+  var btn=fxTipBtn(e);if(!btn)return;
+  /* só foco de teclado mostra: foco programático ao abrir gaveta
+     (celular) ou depois do toque não pode piscar o balão */
+  var keyboard=true;
+  try{keyboard=btn.matches(':focus-visible')}catch(err){keyboard=true}
+  if(keyboard)fxTipShow(btn);
+});
+document.addEventListener('focusout',function(e){
+  var btn=fxTipBtn(e);if(btn&&btn===FX_TIP.forEl)fxTipHide();
+});
+document.addEventListener('pointerdown',function(e){
+  var btn=fxTipBtn(e);if(!btn)return;
+  FX_TIP.lastPointer=e.pointerType||'';
+  if(e.pointerType==='mouse'){fxTipHide();return}
+  /* toque: nome aparece junto, a ação NÃO espera */
+  fxTipShow(btn);
+  clearTimeout(FX_TIP.longTimer);
+  FX_TIP.longTimer=setTimeout(function(){
+    /* toque longo: só o nome, sem disparar a ação ao soltar */
+    FX_TIP.suppressEl=btn;FX_TIP.suppressAt=Date.now();
+    fxTipShow(btn);
+  },450);
+},{passive:true});
+document.addEventListener('pointerup',function(e){
+  clearTimeout(FX_TIP.longTimer);
+  if(e.pointerType!=='mouse'&&FX_TIP.forEl){
+    clearTimeout(FX_TIP.hideTimer);
+    FX_TIP.hideTimer=setTimeout(fxTipHide,1400);
+  }
+},{passive:true});
+document.addEventListener('pointercancel',function(){
+  clearTimeout(FX_TIP.longTimer);fxTipHide();
+},{passive:true});
+/* clique logo depois do toque longo é segurado uma única vez */
+document.addEventListener('click',function(e){
+  if(FX_TIP.suppressEl&&Date.now()-FX_TIP.suppressAt<900){
+    var btn=fxTipBtn(e);
+    if(btn===FX_TIP.suppressEl){
+      FX_TIP.suppressEl=null;
+      e.preventDefault();e.stopPropagation();
+      clearTimeout(FX_TIP.hideTimer);
+      FX_TIP.hideTimer=setTimeout(fxTipHide,1600);
+      return;
+    }
+  }
+  FX_TIP.suppressEl=null;
+  /* mouse: já agiu, balão sai. Toque: nome fica um instante
+     junto da ação (some pelo temporizador do pointerup). */
+  if(e.detail>0&&FX_TIP.lastPointer==='mouse')fxTipHide();
+},true);
+document.addEventListener('contextmenu',function(e){
+  if(fxTipBtn(e))e.preventDefault(); /* toque longo não abre menu */
+});
+document.addEventListener('scroll',function(){fxTipHide()},{capture:true,passive:true});
+document.addEventListener('keydown',function(e){
+  if(e.key==='Escape')fxTipHide();
+});
+
+/* ---------- Mais: tudo o resto, agrupado em símbolos ---------- */
+/* botão do hub: só o símbolo; nome e descrição moram no
+   tooltip (mouse/foco/toque) e no aria-label */
+function fxHubBtn(act,attrs,icon,title,desc,cls){
+  return '<button type="button" class="fx-hub-btn fx-icon-btn'+(cls?' '+cls:'')+
+    '" data-act="'+act+'" '+attrs+
+    ' aria-label="'+esc(title+' — '+desc)+'"'+fxTipAttrs(title,desc)+'>'+
+    fxIcon(icon)+'</button>';
 }
 function tabMaisHub(){
   if(playerSeesCurtain()){
     return '<div class="fx-card"><h3>O mestre está preparando a próxima cena</h3>'+
       '<p class="fx-muted">O tabuleiro está oculto, sem spoiler. Enquanto isso, isto continua aberto:</p>'+
       '<div class="fx-hub-grid">'+
-      fxHubBtn('open-sheet','data-tab="minha-mesa"','Ficha','Sua ficha livre, só na sua tela')+
-      fxHubBtn('open-tray','','Dados','Rolar e ver o registro da mesa')+
-      fxHubBtn('open-sheet','data-tab="caderno"','Caderno','Suas notas e pistas')+
-      fxHubBtn('fx-help','','Ajuda rápida ?','Onde fica cada coisa, em 6 linhas')+
+      fxHubBtn('open-sheet','data-tab="minha-mesa"','fichas','Ficha','Sua ficha livre, só na sua tela')+
+      fxHubBtn('open-tray','','dados','Dados','Rolar e ver o registro da mesa')+
+      fxHubBtn('open-sheet','data-tab="caderno"','caderno','Caderno','Suas notas e pistas')+
+      fxHubBtn('fx-help','','ajuda','Ajuda rápida','Onde fica cada coisa, em 6 linhas')+
       '</div></div>';
   }
   var host=isHost();
@@ -852,50 +908,47 @@ function tabMaisHub(){
   if(host){
     html+='<div class="fx-card"><h3>Mestre</h3><div class="fx-hub-grid">'+
       fxHubBtn('curtain-toggle','',
+        curtainActive()?'olho':'olhoCortado',
         curtainActive()?'Mostrar tabuleiro':'Ocultar tabuleiro',
         curtainActive()?'Os jogadores voltam a ver a cena de uma vez'
           :'Esconde o tabuleiro inteiro para preparar a próxima sala sem spoiler',
-        'fx-hub-primary')+
-      fxHubBtn('open-sheet','data-tab="preparacao"','Preparação do mestre',
-        'Editor, atlas, encontros e caderno secreto — nada vaza até publicar')+
-      fxHubBtn('rail-proxy','data-proxy="Cenas"','Cenas',
+        'fx-hub-primary'+(curtainActive()?' fx-hub-on':''))+
+      fxHubBtn('rail-proxy','data-proxy="Cenas"','cenas','Cenas',
         'Rascunho × ao vivo: trocar a cena que os jogadores veem')+
-      fxHubBtn('open-sheet','data-tab="mapa"','Mapa e grids',
+      fxHubBtn('open-sheet','data-tab="mapa"','grids','Mapa e grids',
         'Foto do mapa, linhas do grid que aparecem e somem, peças da cena')+
       '</div></div>';
   }
   html+='<div class="fx-card"><h3>Mesa</h3><div class="fx-hub-grid">'+
-    fxHubBtn('rail-proxy','data-proxy="Combate"','Combate','Iniciativa oficial, turnos e rodada')+
-    fxHubBtn('rail-proxy','data-proxy="Fichas"','Fichas das peças',
+    fxHubBtn('rail-proxy','data-proxy="Combate"','combate','Combate','Iniciativa oficial, turnos e rodada')+
+    fxHubBtn('rail-proxy','data-proxy="Fichas"','fichas','Fichas das peças',
       'Nome, PV e atributos compartilhados de cada peça do mapa')+
-    (host?'':fxHubBtn('rail-proxy','data-proxy="Cenas"','Cena ao vivo',
+    (host?'':fxHubBtn('rail-proxy','data-proxy="Cenas"','cenas','Cena ao vivo',
       'Qual cena o mestre está mostrando agora'))+
-    fxHubBtn('rail-proxy','data-proxy="Mais"','Quadro, missões e campanha',
+    fxHubBtn('rail-proxy','data-proxy="Mais"','quadro','Quadro, missões e campanha',
       'Avisos do mestre, missões, presença, convite, mesa pública e backup')+
-    fxHubBtn('open-sheet','data-tab="sessao"','Sessão e presença',
+    fxHubBtn('open-sheet','data-tab="sessao"','sessao','Sessão e presença',
       'Quem está na mesa, papéis, sussurro e exportar sua camada')+
     '</div></div>'+
     '<div class="fx-card"><h3>Meu personagem</h3><div class="fx-hub-grid">'+
-    fxHubBtn('open-sheet','data-tab="tokens"','Tokens','Foto ou personagem de corpo inteiro vira peça do mapa')+
-    fxHubBtn('open-sheet','data-tab="caderno"','Caderno','Notas e pistas, privadas ou compartilhadas')+
-    fxHubBtn('open-sheet','data-tab="macros"','Macros de dados',
+    fxHubBtn('open-sheet','data-tab="tokens"','tokens','Tokens','Foto ou personagem de corpo inteiro vira peça do mapa')+
+    fxHubBtn('open-sheet','data-tab="caderno"','caderno','Caderno','Notas e pistas, privadas ou compartilhadas')+
+    fxHubBtn('open-sheet','data-tab="macros"','macros','Macros de dados',
       'Rolagens salvas com nome — pelo mesmo registro oficial')+
-    (host?'':fxHubBtn('open-sheet','data-tab="preparacao"','Ferramentas da cena',
-      'Só o que o mestre revelou para você'))+
     '</div></div>'+
     '<div class="fx-card"><h3>Configurações</h3><div class="fx-hub-grid">'+
-    fxHubBtn('open-sheet','data-tab="imersao"','Imersão',
+    fxHubBtn('open-sheet','data-tab="imersao"','imersao','Imersão',
       'Luz, clima, paredes, portas e documentos da cena')+
-    fxHubBtn('open-sheet','data-tab="plugins"','Plugins',
+    fxHubBtn('open-sheet','data-tab="plugins"','plugins','Plugins',
       'Ferramentas que ligam e desligam: calendário, PDF, música e mais')+
-    fxHubBtn('open-sheet','data-tab="aparencia"','Aparência',
+    fxHubBtn('open-sheet','data-tab="aparencia"','aparencia','Aparência',
       'Tema, cor, tamanho da fonte e densidade da tela')+
-    fxHubBtn('nav-conta','','Conta e minhas mesas',
+    fxHubBtn('nav-conta','','conta','Conta e minhas mesas',
       'Entrar, suas mesas salvas e continuar de outro aparelho')+
-    fxHubBtn('fx-help','','Ajuda rápida ?','Onde fica cada coisa, em 6 linhas')+
+    fxHubBtn('fx-help','','ajuda','Ajuda rápida','Onde fica cada coisa, em 6 linhas')+
     '</div></div>'+
     '<div class="fx-card"><h3>Avançado</h3><div class="fx-hub-grid">'+
-    fxHubBtn('open-sheet','data-tab="testes"','Testes de aceitação',
+    fxHubBtn('open-sheet','data-tab="testes"','testes','Testes de aceitação',
       'Conferências do próprio site — não precisa para jogar')+
     '</div></div>';
   return html;
@@ -908,13 +961,14 @@ function fxNavHelpOpen(){
   wrap.innerHTML='<div class="fx-nav-help-card" role="dialog" aria-modal="true" aria-label="Ajuda rápida">'+
     '<div class="fx-row" style="justify-content:space-between;align-items:center">'+
     '<h2 style="margin:0">Onde fica cada coisa</h2>'+
-    '<button type="button" class="fx-x" data-act="fx-help-close" aria-label="Fechar ajuda">×</button></div>'+
+    '<button type="button" class="fx-x fx-icon-btn" data-act="fx-help-close" aria-label="Fechar ajuda"'+fxTipAttrs('Fechar')+'>'+fxIcon('fechar')+'</button></div>'+
     '<ul class="fx-nav-help-list">'+
-    '<li><strong>Mapa</strong> — o tabuleiro; tocar fecha qualquer painel.</li>'+
-    '<li><strong>Ficha</strong> — a sua, livre e só sua; o <b>+</b> adiciona blocos.</li>'+
-    '<li><strong>Dados</strong> — toque no dado, depois em <b>Rolar</b>; fica registrado.</li>'+
-    '<li><strong>Chat</strong> — mensagens da mesa; “Só para o mestre” é reservado.</li>'+
-    '<li><strong>Mais</strong> — combate, cenas, tokens, caderno e configurações.</li>'+
+    '<li>'+fxIcon('mapa','fx-help-ico')+' <strong>Mapa</strong> — o tabuleiro; tocar fecha qualquer painel.</li>'+
+    '<li>'+fxIcon('fichas','fx-help-ico')+' <strong>Ficha</strong> — a sua, livre e só sua; o <b>+</b> adiciona blocos.</li>'+
+    '<li>'+fxIcon('dados','fx-help-ico')+' <strong>Dados</strong> — toque no dado, depois em <b>Rolar</b>; fica registrado.</li>'+
+    '<li>'+fxIcon('chat','fx-help-ico')+' <strong>Chat</strong> — mensagens da mesa; “Só para o mestre” é reservado.</li>'+
+    '<li>'+fxIcon('mais','fx-help-ico')+' <strong>Mais</strong> — combate, cenas, tokens, caderno e configurações.</li>'+
+    '<li>Os botões são só símbolos: passe o mouse (ou segure o dedo) para ver o nome. Toque normal age na hora.</li>'+
     '<li>Uma gaveta por vez: abrir outra fecha a anterior. <b>Esc</b> fecha.</li>'+
     '</ul></div>';
   wrap.addEventListener('click',function(e){if(e.target===wrap)fxNavHelpClose()});
@@ -959,9 +1013,6 @@ function init(){
   var tray=document.createElement('section');tray.id='fx-tray';tray.hidden=true;
   tray.setAttribute('role','dialog');tray.setAttribute('aria-label','Bandeja de dados oficiais');
   document.body.appendChild(tray);
-  var live=document.createElement('section');live.id='fx-stage-live';live.hidden=true;
-  live.setAttribute('aria-label','Narrativa ao vivo');
-  document.body.appendChild(live);
   ensureMap();
   renderCurtain();
   repairStackedLayouts();
@@ -981,8 +1032,7 @@ function init(){
 }
 /* Os dois sistemas antigos de dados foram removidos do pacote:
    existe um só, a bandeja oficial desta camada. Aqui sobra só
-   esconder Cenário/Narrativa da navegação e trocar a nota fixa
-   pelo relatório de testes honesto. */
+   trocar a nota fixa pelo relatório de testes honesto. */
 var legacyDiceSeen={};
 function observeLegacy(){
   var evalDone=false;
@@ -991,12 +1041,6 @@ function observeLegacy(){
       if(btn.closest('#fx-sheet,#fx-tray,#fx-dock,#fx-widgets'))return;
       var text=(btn.textContent||'').trim();
       var aria=btn.getAttribute('aria-label')||'';
-      if(text==='Scene'||text==='Scenes'||text==='Narrativa'||
-               /narrativa cinematográfica|controles da scene|editor de mapas/i.test(aria)||
-               /^editor de mapas/i.test(text)){
-        /* cenário e narrativa removidos da navegação (dados preservados) */
-        btn.style.display='none';btn.setAttribute('aria-hidden','true');
-      }
     });
     /* notas fixas e cartão de avaliação só existem na tela inicial */
     if(!evalDone&&document.querySelector('input[aria-label="Código da mesa"]')){
@@ -1037,5 +1081,5 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 else init();
 
 /* A camada Plus continua nos módulos 19+; o fechamento do escopo
-   fica no último módulo (Frente 6), para nuvem/contas/facilidade/
-   preparação enxergarem o mesmo estado da mesa. */
+   fica no último módulo, para nuvem/contas/facilidade enxergarem
+   o mesmo estado da mesa. */

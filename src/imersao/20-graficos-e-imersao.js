@@ -325,7 +325,7 @@ function renderImmReader(){
   var page=clamp(IMM.page,0,doc.pages.length-1);IMM.page=page;
   var el=document.createElement('div');el.id='fx-doc-reader';el.className='fx-doc-reader';
   el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');el.setAttribute('aria-label',doc.title);
-  el.innerHTML='<div class="fx-doc-book '+esc(doc.kind)+'"><button class="fx-x" data-act="imm-doc-close" aria-label="Fechar documento">×</button>'+
+  el.innerHTML='<div class="fx-doc-book '+esc(doc.kind)+'"><button type="button" class="fx-x fx-icon-btn" data-act="imm-doc-close" aria-label="Fechar documento" data-fx-tip="Fechar documento">'+fxIcon('fechar')+'</button>'+
     '<div class="fx-doc-kicker">'+esc(doc.kind)+'</div><h2>'+esc(doc.title)+'</h2>'+
     '<div class="fx-doc-page">'+esc(doc.pages[page]).replace(/\n/g,'<br>')+'</div>'+
     '<div class="fx-row" style="justify-content:space-between"><button class="fx-btn" data-act="imm-doc-prev" '+(page===0?'disabled':'')+'>← Anterior</button>'+

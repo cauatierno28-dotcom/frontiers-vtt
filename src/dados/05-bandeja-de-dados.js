@@ -27,6 +27,12 @@ function rollFromApp(formula,opts){
     :(opts.audience==='cega'?'cega':'publica');
   openTray({formula:formula,character:opts.character||'',reason:opts.reason||'',
     origin:opts.origin||'mesa',audience:audience,opportunityId:null});
+  /* rolagem automática da ficha/macro: sem pílula ROLAR (já vai rolar),
+     mas o ↻ do topo fica disponível para rerrolar a mesma fórmula */
+  TRAY.showRollPill=false;
+  TRAY.lastRequest={formula:formula,character:opts.character||'',reason:opts.reason||'',
+    audience:audience,origin:opts.origin||'mesa'};
+  renderTray();
   var req={requestId:uid('pedido'),formula:formula,character:opts.character||'',
     reason:opts.reason||'',audience:audience,origin:opts.origin||'mesa',
     rule:opts.rule||'Mesa livre'};
@@ -62,7 +68,7 @@ function annulRoll(recId,reason){
    ============================================================ */
 var TRAY={open:false,counts:{20:1},modifier:0,explode:false,mode:null,audience:'publica',character:'',reason:'',origin:'bandeja',showSettings:false,showHistory:false,
   opportunityId:null,queue:[],animating:false,skip:false,status:'',statusKind:'',sim:false,three:null,
-  lastRequest:null,overlayFormula:null,throwVec:null,currentRec:null};
+  lastRequest:null,overlayFormula:null,throwVec:null,currentRec:null,showPlus:false,showRollPill:true};
 /* Vantagem/desvantagem (Frente 13): vale para a seleção 1d20 e vira a
    fórmula oficial 2d20kh1 / 2d20kl1 — o servidor sorteia os dois dados,
    descarta um e registra os dois; nada é decidido no aparelho. Se a
@@ -110,6 +116,7 @@ function openTray(prefill){
     if(prefill.audience)TRAY.audience=prefill.audience;
     if(prefill.opportunityId!==undefined)TRAY.opportunityId=prefill.opportunityId;
     if(prefill.settings)TRAY.showSettings=true;
+    if(prefill.opportunityId)TRAY.showRollPill=true;
   }
   /* bandeja acompanha a tela: gaveta embaixo no celular, lateral no PC,
      a menos que a pessoa tenha escolhido a posição nos ajustes */
@@ -130,24 +137,37 @@ function dieShapeSvg(sides){
     20:'12,2 20.5,7 20.5,17 12,22 3.5,17 3.5,7',100:'12,2 20,9 16,21 8,21 4,9'}[sides];
   return '<svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="'+pts+'"/></svg>';
 }
+/* Frente 14 (vídeo do Owlbear): dado padrão é grafite quase preto com
+   número branco. A cor cobre antiga era o PADRÃO salvo de quem nunca
+   escolheu; quem escolheu outra cor nos ajustes mantém a sua. */
+function diceColor(){return (!S.dice.color||S.dice.color==='#9a5a28')?'#262a31':S.dice.color}
+function diceInk(){return (!S.dice.ink||S.dice.ink==='#f2ead8')?'#ffffff':S.dice.ink}
+function diceFont(){return (!S.dice.font||S.dice.font==='Cinzel')?'Georgia':S.dice.font}
 function restingDiceHtml(){
   var pieces=[];
-  DICE_SIDES.forEach(function(s){
+  if(trayModeActive())pieces=[20,20]; /* vantagem/desvantagem: os dois dados na prévia */
+  if(!pieces.length)DICE_SIDES.forEach(function(s){
     var n=TRAY.counts[s]||0;
     for(var i=0;i<Math.min(n,8);i++)pieces.push(s);
   });
   if(!pieces.length)return '';
   return '<div class="fx-rest-dice" aria-hidden="true">'+pieces.map(function(s){
-    return '<span class="fx-rest-die" style="--die:'+esc(S.dice.color||'#9a5a28')+'">'+dieShapeSvg(s)+'<em>d'+s+'</em></span>';
+    var label=s===100?'100':String(s);
+    return '<span class="fx-rest-die" style="--die:'+esc(diceColor())+'">'+dieShapeSvg(s)+
+      '<em style="font-size:'+(label.length>2?17:label.length>1?22:27)+'px">'+label+'</em></span>';
   }).join('')+'</div>';
 }
 function renderTray(){
   var el=$('#fx-tray');if(!el)return;
-  /* Frente 13: o palco (canvas 3D + dados parados + total grande) é
-     PRESERVADO entre renders — tocar num dado da coluna não apaga a
-     rolagem anterior nem recria o contexto WebGL. */
+  /* Frente 13/14: o palco (canvas 3D + total) é PRESERVADO entre
+     renders — tocar num dado da coluna não recria o contexto WebGL.
+     Frente 14 (vídeo): coluna de ícones à ESQUERDA, bandeja alta e
+     quase vazia — dentro dela só ↻ (rerrolar), total no topo, ×
+     (limpar) e a pílula ROLAR flutuante no centro quando há seleção
+     ainda não rolada. Modificador/vantagem/explosivo moram no
+     popup do +/− da coluna, como no vídeo. */
   var oldStage=el.querySelector('#fx-stage');
-  el.className='dock-'+S.tray.dock+' fx13';
+  el.className='dock-'+S.tray.dock+' fx13 fx14';
   if(S.tray.dock!=='bottom')el.style.width='min('+Math.max(S.tray.size,520)+'px,100vw)';else el.style.width='';
   var formula=trayFormula();
   var mode=trayModeActive();
@@ -156,52 +176,71 @@ function renderTray(){
   var offline=!isHost()&&NET.status!=='conectado';
   var diceColors=['#20262e','#9a5a28','#c0392b','#2f7d5b','#2b5fc7','#7d3ff2','#e8b64c','#f2ead8'];
   var aud=AUDIENCE_META[TRAY.audience]||AUDIENCE_META.publica;
+  var hasSelection=!!opp||Object.keys(TRAY.counts).some(function(k){return TRAY.counts[k]>0});
+  var formulaKey=opp?opp.formula:formula;
+  if(TRAY._formulaSeen!=null&&TRAY._formulaSeen!==formulaKey&&!TRAY.animating){
+    TRAY.showRollPill=true;TRAY._selectionChanged=true;
+  }
+  TRAY._formulaSeen=formulaKey;
+  if(TRAY._wasEmpty&&hasSelection&&!TRAY.animating){TRAY.showRollPill=true;TRAY._selectionChanged=true}
+  TRAY._wasEmpty=!hasSelection;
+  var showPill=hasSelection&&TRAY.showRollPill&&!TRAY.animating;
   el.innerHTML=
-  '<div class="fx-tray-top"><div class="fx-row" style="justify-content:space-between;align-items:center;gap:8px">'+
-    '<div class="fx-formula">'+esc(opp?opp.formula:formula)+
-      (opp?'<span class="fx-tray-reason">Teste do mestre: '+esc(opp.label)+(opp.cost?' · custo '+esc(opp.cost):'')+'</span>'
-        :(TRAY.reason?'<span class="fx-tray-reason">'+esc(TRAY.reason)+(TRAY.character?' · '+esc(TRAY.character):'')+'</span>':''))+
-    '</div>'+
-    '<span class="fx13-topbtns">'+
-      '<button type="button" class="fx13-eye aud-'+esc(TRAY.audience)+'" data-act="fx13-eye" aria-label="'+esc(aud.title)+'" title="'+esc(aud.title)+'">'+eyeSvg(TRAY.audience)+'<span>'+esc(aud.short)+'</span></button>'+
-      '<button type="button" class="fx-icon-btn" data-act="tray-history" aria-pressed="'+(!!TRAY.showHistory)+'" aria-label="Histórico de rolagens" title="Histórico oficial">↺</button>'+
-      '<button type="button" class="fx-icon-btn" data-act="tray-settings" aria-pressed="'+(!!TRAY.showSettings)+'" aria-label="Cor e ajustes dos dados" title="Ajustes">⚙</button>'+
-      '<button class="fx-x" data-act="tray-close" aria-label="Fechar dados">×</button>'+
-    '</span></div>'+
-    (offline?'<div class="fx-pill warn" style="margin-top:4px">Sem conexão com o mestre — rolagem oficial indisponível</div>':'')+
-    '<span id="fx-tray-status" class="fx-pill '+esc(TRAY.statusKind)+'" style="'+(TRAY.status?'':'display:none')+'">'+esc(TRAY.status)+'</span>'+
-  '</div>'+
   '<div class="fx13-main">'+
-    '<div class="fx-stage" id="fx-stage" aria-label="Mesa dos dados">'+
-      '<div class="fx-total-overlay" id="fx-total-overlay" aria-hidden="true"></div>'+
-      restingDiceHtml()+
-      '<div class="fx-stage-hint" id="fx-stage-hint">O dado já vem pronto ('+esc(opp?opp.formula:formula)+') — toque em Rolar</div></div>'+
     '<div class="fx13-rail" role="group" aria-label="Escolher dados: toque para adicionar">'+
+      '<button type="button" class="fx14-railbtn fx14-close" data-act="tray-close" data-tip="Fechar dados" aria-label="Fechar dados">×</button>'+
       DICE_SIDES.map(function(s){
         var n=TRAY.counts[s]||0;
         return '<span class="fx-die-wrap">'+
-          '<button type="button" class="fx-die-tile'+(n?' on':'')+'" data-act="die-add" data-sides="'+s+'" aria-label="Adicionar d'+s+(n?' (já tem '+n+')':'')+'">'+
-            dieShapeSvg(s)+'<span>d'+s+'</span>'+(n?'<span class="fx-die-count">×'+n+'</span>':'')+'</button>'+
-          (n?'<button type="button" class="fx-die-minus" data-act="die-remove" data-sides="'+s+'" aria-label="Tirar um d'+s+'">−</button>':'')+
+          '<button type="button" class="fx-die-tile'+(n?' on':'')+'" data-act="die-add" data-sides="'+s+'" data-tip="Adicionar d'+s+'" aria-label="Adicionar d'+s+(n?' (já tem '+n+')':'')+'">'+
+            dieShapeSvg(s)+'<span class="fx14-die-num">'+(s===100?'%':s)+'</span></button>'+
+          (n?'<button type="button" class="fx-die-minus fx14-badge" data-act="die-remove" data-sides="'+s+'" data-tip="Tirar um d'+s+'" aria-label="Tirar um d'+s+'">'+n+'</button>':'')+
           '</span>';
       }).join('')+
+      '<span class="fx14-rail-sep"></span>'+
+      '<button type="button" class="fx13-eye aud-'+esc(TRAY.audience)+'" data-act="fx13-eye" data-tip="'+esc(aud.short)+' — '+esc(aud.label)+'" aria-label="'+esc(aud.title)+'">'+eyeSvg(TRAY.audience)+'</button>'+
+      '<button type="button" class="fx14-railbtn fx14-plusbtn'+(TRAY.modifier||mode||TRAY.explode?' on':'')+'" data-act="fx14-plus" data-tip="Bônus, vantagem e desvantagem" aria-expanded="'+(!!TRAY.showPlus)+'" aria-label="Bônus, vantagem e desvantagem">+/−'+
+        (TRAY.modifier?'<span class="fx14-badge fx14-badge-static">'+(TRAY.modifier>0?'+':'')+TRAY.modifier+'</span>':'')+'</button>'+
+      '<button type="button" class="fx14-railbtn" data-act="tray-history" data-tip="Histórico de rolagens" aria-pressed="'+(!!TRAY.showHistory)+'" aria-label="Histórico de rolagens">↺</button>'+
+      '<button type="button" class="fx14-railbtn" data-act="tray-settings" data-tip="Cor e ajustes dos dados" aria-pressed="'+(!!TRAY.showSettings)+'" aria-label="Cor e ajustes dos dados">⚙</button>'+
+    '</div>'+
+    '<div class="fx14-stagewrap">'+
+      '<div class="fx-stage" id="fx-stage" aria-label="Mesa dos dados">'+
+        '<div class="fx-total-overlay" id="fx-total-overlay" aria-hidden="true"></div>'+
+        restingDiceHtml()+
+        '<div class="fx-stage-hint" id="fx-stage-hint"></div></div>'+
+      '<div class="fx14-stagehead">'+
+        (TRAY.lastRequest&&!opp?'<button type="button" class="fx14-headbtn fx13-reroll" data-act="fx13-reroll" data-tip="Rerrolar '+esc(TRAY.lastRequest.formula)+' (nova rolagem oficial)" aria-label="Rerrolar '+esc(TRAY.lastRequest.formula)+' de novo">↻</button>':'<span class="fx14-headspacer"></span>')+
+        '<button type="button" class="fx14-headbtn fx14-clear" data-act="fx14-clear" data-tip="Limpar dados e resultado" aria-label="Limpar dados e resultado">×</button>'+
+      '</div>'+
+      (offline?'<div class="fx-pill warn fx14-offline">Sem conexão com o mestre — rolagem oficial indisponível</div>':'')+
+      '<span id="fx-tray-status" class="fx-pill fx14-status '+esc(TRAY.statusKind)+'" style="'+(TRAY.status?'':'display:none')+'">'+esc(TRAY.status)+'</span>'+
+      (showPill?'<button type="button" class="fx14-rollpill" data-act="roll" data-tip="Rolar '+esc(formulaKey)+'" aria-label="Rolar '+esc(formulaKey)+'">ROLAR <span aria-hidden="true">→</span></button>':'')+
+      '<div class="fx14-formula">'+(hasSelection?esc(formulaKey):'')+
+        (opp?'<span class="fx-tray-reason">Teste do mestre: '+esc(opp.label)+(opp.cost?' · custo '+esc(opp.cost):'')+'</span>'
+          :(TRAY.reason?'<span class="fx-tray-reason">'+esc(TRAY.reason)+(TRAY.character?' · '+esc(TRAY.character):'')+'</span>':''))+
+      '</div>'+
+      (TRAY.showPlus?
+      '<div class="fx14-pluspop" role="group" aria-label="Bônus, vantagem e desvantagem">'+
+        '<div class="fx14-plusrow"><span class="fx14-pluslabel" aria-hidden="true">+/−</span>'+
+          '<span class="fx-mod-stepper" role="group" aria-label="Bônus">'+
+            '<button type="button" data-act="mod-dec" data-tip="Bônus −1" aria-label="Bônus menos 1">−</button>'+
+            '<span>'+(TRAY.modifier>0?'+':'')+TRAY.modifier+'</span>'+
+            '<button type="button" data-act="mod-inc" data-tip="Bônus +1" aria-label="Bônus mais 1">+</button></span></div>'+
+        '<div class="fx14-plusrow fx14-advrow">'+
+          '<button type="button" class="fx-chip fx13-mode'+(mode==='desvantagem'?' on':'')+'" data-act="fx13-dis" data-tip="Desvantagem: 2d20, fica o menor" aria-pressed="'+(mode==='desvantagem')+'" aria-label="Desvantagem: rola 2d20 e fica o menor (os dois ficam no registro)">DIS</button>'+
+          '<button type="button" class="fx-chip fx13-mode'+(mode==='vantagem'?' on':'')+'" data-act="fx13-adv" data-tip="Vantagem: 2d20, fica o maior" aria-pressed="'+(mode==='vantagem')+'" aria-label="Vantagem: rola 2d20 e fica o maior (os dois ficam no registro)">ADV</button></div>'+
+        '<div class="fx14-plusrow">'+
+          '<button type="button" class="fx-chip fx14-symbtn" data-act="explode" data-tip="Dado explosivo: tirou o máximo, rola de novo e soma" aria-pressed="'+TRAY.explode+'" aria-label="Dado explosivo">!</button>'+
+          '<button type="button" class="fx-chip fx14-symbtn" data-act="dice-clear" data-tip="Limpar seleção" aria-label="Limpar seleção">⌫</button></div>'+
+      '</div>':'')+
     '</div>'+
   '</div>'+
   '<div class="fx-receipt" id="fx-receipt" aria-live="polite">'+receiptHtml(S.lastReceipt)+'</div>'+
-  '<div class="fx-tray-actions">'+
-    '<span class="fx-mod-stepper" role="group" aria-label="Bônus">'+
-      '<button type="button" data-act="mod-dec" aria-label="Bônus menos 1">−</button>'+
-      '<span>'+(TRAY.modifier>0?'+':'')+TRAY.modifier+'</span>'+
-      '<button type="button" data-act="mod-inc" aria-label="Bônus mais 1">+</button></span>'+
-    '<button type="button" class="fx-chip fx13-mode'+(mode==='vantagem'?' on':'')+'" data-act="fx13-adv" aria-pressed="'+(mode==='vantagem')+'" title="Vantagem: rola 2d20 e fica o maior (os dois ficam no registro)">Vantagem</button>'+
-    '<button type="button" class="fx-chip fx13-mode'+(mode==='desvantagem'?' on':'')+'" data-act="fx13-dis" aria-pressed="'+(mode==='desvantagem')+'" title="Desvantagem: rola 2d20 e fica o menor (os dois ficam no registro)">Desvantagem</button>'+
-    '<button type="button" class="fx-chip" data-act="explode" aria-pressed="'+TRAY.explode+'" title="Dado explosivo: tirou o máximo, rola de novo e soma">Explosivo !</button>'+
-    '<button type="button" class="fx-chip" data-act="dice-clear">Limpar</button>'+
-  '</div>'+
-  (opps.length&&!opp?'<div class="fx-row" style="padding:0 14px 10px;flex-wrap:wrap">'+opps.map(function(o){
+  (opps.length&&!opp?'<div class="fx14-opps">'+opps.map(function(o){
       return '<button class="fx-btn small primary" data-act="opp-use" data-id="'+o.id+'">Teste do mestre: '+esc(o.label)+' · '+esc(o.formula)+'</button>'}).join('')+'</div>':'')+
   (TRAY.showSettings?
-    '<div class="fx-tray-panel">'+
+    '<div class="fx-tray-panel fx14-panel">'+
       '<div class="fx-field">Cor do meu conjunto<div class="fx-sympick">'+
         diceColors.map(function(c){
           return '<button type="button" class="fx-colorpick" data-act="dice-color-pick" data-color="'+c+'" aria-pressed="'+(S.dice.color===c)+'" aria-label="Dados na cor '+c+'" style="background:'+c+'"></button>';
@@ -225,25 +264,28 @@ function renderTray(){
       '<p class="fx-muted" style="margin:8px 0 0">Cada número tem a mesma chance: no d20, 5% para cada face. Sem memória, sem piedade — repetiu, foi sorte mesmo.</p>'+
     '</div>':'')+
   (TRAY.showHistory?
-    '<div class="fx-tray-panel">'+
+    '<div class="fx-tray-panel fx14-panel">'+
       '<label class="fx-field">Buscar no histórico<input id="fx-roll-search" placeholder="nome, motivo, fórmula…"></label>'+
       '<div id="fx-roll-history" style="margin-top:8px">'+rollHistoryHtml('')+'</div>'+
-    '</div>':'')+
-  '<div class="fx-rollbar">'+
-    (TRAY.lastRequest&&!opp?'<button type="button" class="fx-btn fx13-reroll" data-act="fx13-reroll" aria-label="Rerrolar '+esc(TRAY.lastRequest.formula)+' de novo" title="Rerrolar a última fórmula (nova rolagem oficial, a anterior continua no histórico)">↻</button>':'')+
-    '<button class="fx-btn primary fx-roll-main" data-act="roll">Rolar '+esc(opp?opp.formula:formula)+'</button></div>';
+    '</div>':'');
   /* devolve o palco preservado no lugar do palco novo vazio */
   if(oldStage){
     var fresh=el.querySelector('#fx-stage');
     if(fresh&&fresh!==oldStage)fresh.replaceWith(oldStage);
-    var hint=oldStage.querySelector('#fx-stage-hint');
-    if(hint&&!TRAY.animating)hint.textContent='O dado já vem pronto ('+(opp?opp.formula:formula)+') — toque em Rolar';
-    var rest=oldStage.querySelector('.fx-rest-dice');
-    if(rest&&!oldStage.querySelector('canvas'))rest.outerHTML=restingDiceHtml();
-    /* total grande some se a seleção mudou depois da rolagem */
-    if(!TRAY.animating&&TRAY.overlayFormula&&TRAY.overlayFormula!==formula){
-      var ov=oldStage.querySelector('#fx-total-overlay');
-      if(ov){ov.textContent='';ov.classList.remove('show')}TRAY.overlayFormula=null;
+    if(TRAY._selectionChanged&&!TRAY.animating){
+      /* seleção nova (vídeo): dado pousado e total saem, entra a prévia
+         do dado escolhido esperando a pílula ROLAR */
+      TRAY._selectionChanged=false;
+      $$('canvas',oldStage).forEach(function(c){c.remove()});
+      var ov0=oldStage.querySelector('#fx-total-overlay');
+      if(ov0){ov0.textContent='';ov0.classList.remove('show')}TRAY.overlayFormula=null;
+      var rest0=oldStage.querySelector('.fx-rest-dice');
+      if(rest0)rest0.outerHTML=restingDiceHtml();
+      else oldStage.insertAdjacentHTML('beforeend',restingDiceHtml());
+    }else{
+      var rest=oldStage.querySelector('.fx-rest-dice');
+      if(rest&&!oldStage.querySelector('canvas'))rest.outerHTML=restingDiceHtml();
+      else if(!rest&&!oldStage.querySelector('canvas'))oldStage.insertAdjacentHTML('beforeend',restingDiceHtml());
     }
   }
   bindStage();bindTrayActions(el);
@@ -256,13 +298,15 @@ function renderTray(){
    que sobrevive aos renders. Espectador não rola nem muda o olho. */
 function bindTrayActions(el){
   if(el.dataset.fx13Bound)return;el.dataset.fx13Bound='1';
+  bindTrayTips(el);
   el.addEventListener('click',function(e){
-    var btn=e.target.closest&&e.target.closest('[data-act^="fx13-"]');
+    var btn=e.target.closest&&e.target.closest('[data-act^="fx13-"] ,[data-act^="fx14-"]');
     if(!btn)return;
+    var act=btn.dataset.act;
+    if(act==='fx14-plus'){TRAY.showPlus=!TRAY.showPlus;renderTray();return}
     if(typeof isSpectator==='function'&&isSpectator()){
       toast('Você está como espectador: dá para assistir e ler, sem rolar nem mexer na mesa.');return;
     }
-    var act=btn.dataset.act;
     if(TRAY.opportunityId&&(act==='fx13-eye'||act==='fx13-adv'||act==='fx13-dis')){
       toast('Teste do mestre: fórmula e sigilo já vêm definidos. Role ou feche a bandeja.');return;
     }
@@ -276,14 +320,81 @@ function bindTrayActions(el){
       renderTray();
     }else if(act==='fx13-reroll'){
       rerollLast();
+    }else if(act==='fx14-clear'){
+      /* × do topo da bandeja (vídeo): limpa seleção, total e dado
+         pousado em 1 toque; a bandeja continua aberta */
+      if(TRAY.animating)return;
+      TRAY.counts={};TRAY.modifier=0;TRAY.mode=null;TRAY.explode=false;
+      TRAY.opportunityId=null;TRAY.lastRequest=null;TRAY.showPlus=false;
+      TRAY.showRollPill=false;TRAY._formulaSeen=null;TRAY.overlayFormula=null;
+      var stage=$('#fx-stage');
+      if(stage){$$('canvas',stage).forEach(function(c){c.remove()});
+        var ov=stage.querySelector('#fx-total-overlay');
+        if(ov){ov.textContent='';ov.classList.remove('show')}}
+      setTrayStatus('','');
+      renderTray();
     }
   });
 }
+/* Símbolos com nome (adendo Frente 14, igual ao Owlbear): botão é só
+   ícone; o nome aparece ao passar o mouse, ao focar pelo teclado e
+   no toque longo no celular (sem disparar a ação). aria-label leva
+   o mesmo nome para leitor de tela. */
+function bindTrayTips(el){
+  var tip=document.createElement('div');
+  tip.className='fx14-tip';tip.setAttribute('role','tooltip');tip.hidden=true;
+  el.appendChild(tip);
+  var timer=null,hideTimer=null,suppressUntil=0;
+  function show(btn){
+    var text=btn&&btn.getAttribute('data-tip');if(!text)return;
+    tip.textContent=text;tip.hidden=false;
+    var r=btn.getBoundingClientRect();
+    tip.style.left='0px';tip.style.top='0px';
+    var tw=tip.offsetWidth,th=tip.offsetHeight;
+    var x=r.left+r.width/2-tw/2,y=r.top-th-9;
+    if(y<6)y=r.bottom+9;
+    x=Math.max(6,Math.min(window.innerWidth-tw-6,x));
+    tip.style.left=x+'px';tip.style.top=y+'px';
+  }
+  function hide(){tip.hidden=true}
+  function laterHide(ms){clearTimeout(hideTimer);hideTimer=setTimeout(hide,ms)}
+  el.addEventListener('pointerover',function(e){
+    if(e.pointerType!=='mouse')return;
+    var btn=e.target.closest&&e.target.closest('[data-tip]');
+    if(btn)show(btn);
+  });
+  el.addEventListener('pointerout',function(e){
+    if(e.pointerType==='mouse')hide();
+  });
+  el.addEventListener('focusin',function(e){
+    var btn=e.target.closest&&e.target.closest('[data-tip]');
+    if(btn)show(btn);
+  });
+  el.addEventListener('focusout',hide);
+  el.addEventListener('pointerdown',function(e){
+    if(e.pointerType==='mouse')return;
+    var btn=e.target.closest&&e.target.closest('[data-tip]');
+    if(!btn)return;
+    clearTimeout(timer);
+    timer=setTimeout(function(){
+      show(btn);
+      suppressUntil=Date.now()+700; /* toque longo só mostra o nome */
+      laterHide(1400);
+    },420);
+  });
+  ['pointerup','pointercancel','pointerleave'].forEach(function(ev){
+    el.addEventListener(ev,function(){clearTimeout(timer)});
+  });
+  el.addEventListener('click',function(e){
+    if(Date.now()<suppressUntil){e.preventDefault();e.stopPropagation();suppressUntil=0}
+  },true);
+}
+
 function rerollLast(){
   /* 1 toque = mesma fórmula/olho de novo, como NOVA rolagem oficial
      (requestId novo; a anterior continua no histórico). */
   var last=TRAY.lastRequest;if(!last||TRAY.animating||TRAY.pendingRoll)return;
-  TRAY.pendingRoll=true;
+  TRAY.pendingRoll=true;TRAY.showPlus=false;TRAY.showRollPill=false;
   var req={requestId:uid('pedido'),formula:last.formula,character:last.character||'',
     reason:last.reason||'',audience:last.audience||TRAY.audience,
     origin:last.origin||'bandeja',opportunityId:null,rule:'Mesa livre'};
@@ -308,6 +419,7 @@ function receiptHtml(rec){
 function showReceipt(rec){
   var el=$('#fx-receipt');
   if(el){
+    el.classList.toggle('fx14-show',!!(rec&&(rec.receiptOnly||rec.annulmentOf)));
     /* Enquanto os dados ainda estão rolando, o recibo NÃO mostra o total:
        comparar total pronto com dado em movimento foi o que fez parecer
        "6 em cima, resultado 12". O total aparece quando tudo para. */
@@ -342,17 +454,17 @@ function doRoll(throwVec){
   if(!opp)TRAY.lastRequest={formula:req.formula,character:req.character,reason:req.reason,
     audience:req.audience,origin:req.origin};
   setTrayStatus('','');
-  var btn=$('[data-act="roll"]');if(btn)btn.disabled=true;
+  TRAY.showRollPill=false;TRAY.showPlus=false;
+  var btn=$('[data-act="roll"]');if(btn){btn.disabled=true;btn.classList.add('fx14-hide')}
   requestOfficialRoll(req).then(function(rec){
     TRAY.pendingRoll=false;
     TRAY.opportunityId=null;setTrayStatus('','');autoLog('Rolagem '+rec.id+': '+rec.formula+' = '+rec.total+(rec.reason?' ('+rec.reason+')':''));
     if(throwVec)TRAY.throwVec=throwVec;
     showReceipt(rec);
-    var b2=$('[data-act="roll"]');if(b2)b2.disabled=false;
   }).catch(function(err){
-    TRAY.pendingRoll=false;
+    TRAY.pendingRoll=false;TRAY.showRollPill=true;
     setTrayStatus(err.message,'bad');toast(err.message);
-    var b=$('[data-act="roll"]');if(b)b.disabled=false;
+    renderTray();
   });
 }
 function doSimulation(){
@@ -362,6 +474,7 @@ function doSimulation(){
     reason:'Simulação sem valor na mesa',origin:'treino',formula:formulaText(parsed),modifier:parsed.modifier,
     faces:resolved.faces,total:resolved.total,audience:'publica',simulation:true};
   S.simRolls.push(rec);S.simRolls=S.simRolls.slice(-20);S.lastReceipt=rec;save();
+  TRAY.showRollPill=true;
   queueAnimation(rec);showReceipt(rec);
   setTrayStatus('Treino — não vale na mesa.','warn');
 }
@@ -402,7 +515,9 @@ function nextAnimation(){
   var stage=$('#fx-stage');
   if(!stage){TRAY.animating=false;return}
   var hint=$('#fx-stage-hint');if(hint)hint.textContent=rec.simulation?'Treino — não vale na mesa':'';
-  var overlay=$('#fx-total-overlay');if(overlay){overlay.textContent='';overlay.classList.remove('show')}
+  var pill=$('.fx14-rollpill');if(pill)pill.classList.add('fx14-hide');
+  var overlay=$('#fx-total-overlay');
+  if(overlay&&overlay.classList.contains('show'))overlay.classList.add('fx14-rolling');
   var mark=stage.querySelector('.fx-simmark');if(mark)mark.remove();
   if(rec.simulation){var m=document.createElement('div');m.className='fx-simmark';m.textContent='SIMULAÇÃO SEM VALOR NA MESA';stage.appendChild(m)}
   var reduced=S.dice.reduced||S.settings.reducedMotion||window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -414,9 +529,12 @@ function nextAnimation(){
     if(ov&&rec.total!=null){
       var facesTxt=(rec.faces||[]).map(function(f){
         return (f.display||f.chain.join('→'))+(f.discarded?' (fora)':'')}).join(' + ');
+      var explain=rec.modifier||(rec.faces||[]).length>1||
+        (rec.faces||[]).some(function(f){return f.discarded||f.chain.length>1});
       ov.innerHTML='<span class="fx13-total-num">'+esc(rec.total)+'</span>'+
-        '<span class="fx13-total-sub">'+esc(rec.formula)+' · '+esc(facesTxt)+
-        (rec.modifier?' · bônus '+(rec.modifier>0?'+':'')+rec.modifier:'')+'</span>';
+        (explain?'<span class="fx13-total-sub">'+esc(rec.formula)+' · '+esc(facesTxt)+
+        (rec.modifier?' · bônus '+(rec.modifier>0?'+':'')+rec.modifier:'')+'</span>':'');
+      ov.classList.remove('fx14-rolling');
       ov.classList.add('show');TRAY.overlayFormula=trayFormula();
     }
     renderTray();
@@ -494,7 +612,7 @@ function animate2d(stage,pieces,rec,done){
   canvas.width=W*dpr;canvas.height=H*dpr;
   var ctx=canvas.getContext('2d');ctx.scale(dpr,dpr);
   var cols=Math.ceil(Math.sqrt(pieces.length*(W/H))),rows=Math.ceil(pieces.length/cols);
-  var cell=Math.min(W/(cols+0.4),H/(rows+0.4),92);
+  var cell=Math.min(W/(cols+0.4),H/(rows+0.4),118);
   var bodies=pieces.map(function(p,i){
     var tx=W/2+(i%cols-(cols-1)/2)*cell,ty=H/2+(Math.floor(i/cols)-(rows-1)/2)*cell;
     return{p:p,x:tx+(Math.random()-0.5)*60,y:-30-Math.random()*80,tx:tx,ty:ty,
@@ -547,12 +665,12 @@ function animate2d(stage,pieces,rec,done){
       ctx.globalAlpha=S.dice.opacity*(b.p.discarded?0.42:1);
       shapePath(b.p.sides,b.r);
       var grad=ctx.createLinearGradient(-b.r,-b.r,b.r,b.r);
-      grad.addColorStop(0,shade(S.dice.color,34));grad.addColorStop(0.55,S.dice.color);grad.addColorStop(1,shade(S.dice.color,-38));
+      grad.addColorStop(0,shade(diceColor(),40));grad.addColorStop(0.55,diceColor());grad.addColorStop(1,shade(diceColor(),-34));
       ctx.fillStyle=grad;ctx.fill();
       ctx.strokeStyle='rgba(0,0,0,0.55)';ctx.lineWidth=2;ctx.stroke();
       ctx.globalAlpha=1;
-      ctx.fillStyle=S.dice.ink;ctx.textAlign='center';ctx.textBaseline='middle';
-      ctx.font='900 '+(b.p.label.length>1?b.r*0.72:b.r*0.95)+'px '+S.dice.font+',Georgia,serif';
+      ctx.fillStyle=diceInk();ctx.textAlign='center';ctx.textBaseline='middle';
+      ctx.font='700 '+(b.p.label.length>1?b.r*0.68:b.r*0.9)+'px '+diceFont()+',Georgia,serif';
       if(S.dice.outline){ctx.strokeStyle='rgba(0,0,0,0.65)';ctx.lineWidth=3;ctx.strokeText(b.p.label,0,1)}
       ctx.fillText(b.p.label,0,1);
       if(b.p.label==='6'||b.p.label==='9'){ctx.fillRect(-b.r*0.3,b.r*0.48,b.r*0.6,3)}
@@ -573,7 +691,7 @@ var DICE_TEXTURE_CACHE={};
 function diceTextureCell(){return window.innerWidth<760?160:256}
 function diceTexture(def,tens){
   var cell=diceTextureCell(),half=cell/2,k=cell/256;
-  var cacheKey=[def.sides,tens?'tens':'units',S.dice.color,S.dice.material,S.dice.ink,S.dice.font,S.dice.outline,cell].join('|');
+  var cacheKey=[def.sides,tens?'tens':'units',diceColor(),S.dice.material,diceInk(),diceFont(),S.dice.outline,cell].join('|');
   if(DICE_TEXTURE_CACHE[cacheKey])return DICE_TEXTURE_CACHE[cacheKey];
   var c=document.createElement('canvas');c.width=cell*5;c.height=cell*4;
   var ctx=c.getContext('2d');
@@ -581,16 +699,20 @@ function diceTexture(def,tens){
     var px=(i%5)*cell,py=Math.floor(i/5)*cell;
     /* corpo escuro com luz no alto e borda funda: volume sem pesar */
     var grad=ctx.createRadialGradient(px+half*0.78,py+half*0.62,cell*0.08,px+half,py+half,cell*0.78);
-    grad.addColorStop(0,shade(S.dice.color,38));grad.addColorStop(0.5,S.dice.color);grad.addColorStop(1,shade(S.dice.color,-58));
+    grad.addColorStop(0,shade(diceColor(),42));grad.addColorStop(0.5,diceColor());grad.addColorStop(1,shade(diceColor(),-34));
     ctx.fillStyle=grad;ctx.fillRect(px,py,cell,cell);
     var sheen=ctx.createLinearGradient(px,py,px+cell,py+cell);
     sheen.addColorStop(0,'rgba(255,255,255,0.16)');sheen.addColorStop(0.42,'rgba(255,255,255,0)');
     sheen.addColorStop(1,'rgba(0,0,0,0.30)');
     ctx.fillStyle=sheen;ctx.fillRect(px,py,cell,cell);
+    /* marmoreio sutil sempre (pedra grafite do vídeo), sem custo por quadro:
+       a textura é gerada uma vez e fica em cache */
+    for(var km=0;km<46;km++){ctx.fillStyle=km%3?'rgba(255,255,255,0.055)':'rgba(0,0,0,0.16)';
+      ctx.beginPath();ctx.arc(px+Math.random()*cell,py+Math.random()*cell,(1.5+Math.random()*9)*k,0,6.29);ctx.fill()}
     if(S.dice.material==='glitter'){for(var k=0;k<110;k++){ctx.fillStyle='rgba(255,255,255,'+(0.25+Math.random()*0.7)+')';ctx.fillRect(px+Math.random()*cell,py+Math.random()*cell,2.4*k,2.4*k)}}
     if(S.dice.material==='pedra'){for(var k2=0;k2<70;k2++){ctx.fillStyle=Math.random()>0.5?'rgba(255,255,255,0.13)':'rgba(0,0,0,0.2)';ctx.beginPath();ctx.arc(px+Math.random()*cell,py+Math.random()*cell,(2+Math.random()*14)*k,0,6.29);ctx.fill()}}
     if(S.dice.material==='metal'){var mg=ctx.createLinearGradient(px,py,px+cell,py+cell);mg.addColorStop(0,'rgba(255,255,255,0.34)');mg.addColorStop(0.5,'rgba(255,255,255,0)');mg.addColorStop(1,'rgba(0,0,0,0.28)');ctx.fillStyle=mg;ctx.fillRect(px,py,cell,cell)}
-    ctx.fillStyle=S.dice.ink;ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillStyle=diceInk();ctx.textAlign='center';ctx.textBaseline='middle';
     if(def.sides===4){
       /* Mesmo número nas três faces junto ao vértice de leitura, desenhado
          na direção REAL de cada vértice no UV da face (a mesma base u/w da
@@ -603,16 +725,16 @@ function diceTexture(def,tens){
         ctx.save();
         ctx.translate(px+half+dx*64*k,py+half+dy*64*k);
         ctx.rotate(Math.atan2(dy,dx)+Math.PI/2);
-        ctx.font='900 '+Math.round(62*k)+'px '+S.dice.font+',Georgia,serif';
+        ctx.font='700 '+Math.round(58*k)+'px '+diceFont()+',Georgia,serif';
         if(S.dice.outline){ctx.strokeStyle='rgba(0,0,0,0.6)';ctx.lineWidth=5*k;ctx.strokeText(String(vi+1),0,0)}
         ctx.fillText(String(vi+1),0,0);
         ctx.restore();
       });
     }else{
       var label=faceLabel(def.sides===10?10:def.sides,face.value,tens);
-      ctx.font='900 '+Math.round((label.length>1?104:138)*k)+'px '+S.dice.font+',Georgia,serif';
+      ctx.font='700 '+Math.round((label.length>1?94:122)*k)+'px '+diceFont()+',Georgia,serif';
       /* contorno sempre: número legível em dado escuro ou claro */
-      ctx.strokeStyle='rgba(0,0,0,0.72)';ctx.lineWidth=7*k;ctx.strokeText(label,px+half,py+half+2*k);
+      ctx.strokeStyle='rgba(0,0,0,0.55)';ctx.lineWidth=5*k;ctx.strokeText(label,px+half,py+half+2*k);
       ctx.fillText(label,px+half,py+half+2*k);
       if(label==='6'||label==='9')ctx.fillRect(px+half-30*k,py+half+58*k,60*k,8*k);
     }
@@ -790,6 +912,38 @@ function quatSlerpInPlace(q,target,k){
   var n=Math.hypot(q[0],q[1],q[2],q[3])||1;
   for(var j=0;j<4;j++)q[j]/=n;
 }
+function quatYaw(q,yaw){
+  /* gira a orientação final em torno do eixo vertical: a face de cima
+     continua sendo o resultado, só o número pousa virado como um dado
+     de verdade (no vídeo ele quase nunca pousa "direitinho") */
+  var s=Math.sin(yaw/2),c=Math.cos(yaw/2);
+  return[c*q[0]+s*q[2],c*q[1]+s*q[3],c*q[2]-s*q[0],c*q[3]-s*q[1]];
+}
+function dieScaleFor(count){
+  return count<=1?0.92:count===2?0.85:count<=4?0.78:count<=8?0.66:count<=16?0.55:0.46;
+}
+function diceTrayBounds(){return{x:2.35,z:6.2}} /* bandeja alta e estreita (vídeo) */
+function diceThrow(rng,bounds,index,count,throwVec){
+  /* Arremesso que ATRAVESSA a bandeja (vídeo): sai da metade de baixo
+     com força para a parede do fundo, quica nela e volta rolando;
+     pousa onde parar, sem grade. O gesto de arrastar só enviesa a
+     direção — resultado continua sendo o do registro oficial. */
+  var spread=count>1?((index%4)-1.5)/1.5:0;
+  var row=count>4?Math.floor(index/4)%3:0;
+  var startX=Math.max(-bounds.x,Math.min(bounds.x,spread*bounds.x*0.62+(rng()-0.5)*1.1));
+  var startZ=bounds.z*(0.42+row*0.16)+(rng()-0.5)*0.9;
+  var power=count>8?0.78:1;
+  var vx=((rng()-0.5)*4.6-spread*1.4)*power;
+  var vz=-(6.1+rng()*2.4)*power;
+  if(throwVec){
+    vx+=Math.max(-260,Math.min(260,throwVec.x))/95;
+    vz+=Math.max(-260,Math.min(260,throwVec.y))/95;
+  }
+  return{p:[startX,2.5+rng()*1.5,startZ],
+    v:[vx,3.0+rng()*1.6,vz],
+    w:[(rng()-0.5)*17,(rng()-0.5)*11,(rng()-0.5)*17],
+    delay:index*0.045};
+}
 /* corpo: {p,v,q,w(vel. angular),restY,tx,tz,targetQ,radius,settled,settleT,delay}
    opts: {bounds:{x,z},rng,allowUnsettle} · devolve impactos p/ som */
 function stepDicePhysics(bodies,dt,opts){
@@ -815,7 +969,7 @@ function stepDicePhysics(bodies,dt,opts){
       if(b.v[1]<-1.25){
         /* quique: perde energia, atrito tangencial, giro muda no impacto */
         impacts.push(Math.min(1,Math.abs(b.v[1])/8));
-        b.v[1]*=-0.38;b.v[0]*=0.72;b.v[2]*=0.72;
+        b.v[1]*=-0.44;b.v[0]*=0.8;b.v[2]*=0.8;
         b.w[0]=b.w[0]*0.55+(rng()-0.5)*7+b.v[2]*1.4;
         b.w[1]*=0.5;
         b.w[2]=b.w[2]*0.55+(rng()-0.5)*7-b.v[0]*1.4;
@@ -823,19 +977,21 @@ function stepDicePhysics(bodies,dt,opts){
       }else{
         /* rolando no feltro: atrito freia e o giro vira rolamento */
         b.v[1]=0;
-        var fr=Math.pow(0.06,dt);b.v[0]*=fr;b.v[2]*=fr;
+        var fr=Math.pow(0.13,dt);b.v[0]*=fr;b.v[2]*=fr; /* feltro liso: rola longe */
         var rollX=b.v[2]/Math.max(b.radius,0.2),rollZ=-b.v[0]/Math.max(b.radius,0.2);
         var mix=1-Math.pow(0.001,dt);
         b.w[0]+=(rollX-b.w[0])*mix;b.w[2]+=(rollZ-b.w[2])*mix;
         b.w[1]*=Math.pow(0.02,dt);
         var speed=Math.hypot(b.v[0],b.v[2]),spin=Math.hypot(b.w[0],b.w[1],b.w[2]);
-        if(speed<2.1&&spin<8.5){
-          /* pouso: converge para a face do registro, sem salto */
+        if(speed<2.7&&spin<10.5){
+          /* pouso LIVRE (vídeo): para onde a física parou — tx/tz
+             acompanham o dado; só a orientação converge para a face
+             do registro, sem salto e sem deslizar para uma grade */
+          b.tx=Math.max(-bounds.x,Math.min(bounds.x,b.p[0]));
+          b.tz=Math.max(-bounds.z,Math.min(bounds.z,b.p[2]));
           b.settleT+=dt;
           var firm=1-Math.pow(b.settleT>0.4?0.00001:0.0008,dt);
           quatSlerpInPlace(b.q,b.targetQ,firm);
-          var pull=1-Math.pow(0.008,dt);
-          b.p[0]+=(b.tx-b.p[0])*pull;b.p[2]+=(b.tz-b.p[2])*pull;
           b.w[0]*=0.8;b.w[1]*=0.8;b.w[2]*=0.8;
           if(quatAngleTo(b.q,b.targetQ)<0.03&&Math.hypot(b.tx-b.p[0],b.tz-b.p[2])<0.09&&speed<0.35){
             b.settled=true;
@@ -847,10 +1003,10 @@ function stepDicePhysics(bodies,dt,opts){
       }
     }
     /* paredes da bandeja */
-    if(b.p[0]<-bounds.x){b.p[0]=-bounds.x;if(b.v[0]<0){impacts.push(Math.min(1,Math.abs(b.v[0])/7));b.v[0]*=-0.55;b.w[1]+=(rng()-0.5)*5;b.w[2]*=0.6}}
-    if(b.p[0]>bounds.x){b.p[0]=bounds.x;if(b.v[0]>0){impacts.push(Math.min(1,Math.abs(b.v[0])/7));b.v[0]*=-0.55;b.w[1]+=(rng()-0.5)*5;b.w[2]*=0.6}}
-    if(b.p[2]<-bounds.z){b.p[2]=-bounds.z;if(b.v[2]<0){impacts.push(Math.min(1,Math.abs(b.v[2])/7));b.v[2]*=-0.55;b.w[1]+=(rng()-0.5)*5;b.w[0]*=0.6}}
-    if(b.p[2]>bounds.z){b.p[2]=bounds.z;if(b.v[2]>0){impacts.push(Math.min(1,Math.abs(b.v[2])/7));b.v[2]*=-0.55;b.w[1]+=(rng()-0.5)*5;b.w[0]*=0.6}}
+    if(b.p[0]<-bounds.x){b.p[0]=-bounds.x;if(b.v[0]<0){impacts.push(Math.min(1,Math.abs(b.v[0])/7));b.v[0]*=-0.62;b.w[1]+=(rng()-0.5)*5;b.w[2]*=0.6}}
+    if(b.p[0]>bounds.x){b.p[0]=bounds.x;if(b.v[0]>0){impacts.push(Math.min(1,Math.abs(b.v[0])/7));b.v[0]*=-0.62;b.w[1]+=(rng()-0.5)*5;b.w[2]*=0.6}}
+    if(b.p[2]<-bounds.z){b.p[2]=-bounds.z;if(b.v[2]<0){impacts.push(Math.min(1,Math.abs(b.v[2])/7));b.v[2]*=-0.62;b.w[1]+=(rng()-0.5)*5;b.w[0]*=0.6}}
+    if(b.p[2]>bounds.z){b.p[2]=bounds.z;if(b.v[2]>0){impacts.push(Math.min(1,Math.abs(b.v[2])/7));b.v[2]*=-0.62;b.w[1]+=(rng()-0.5)*5;b.w[0]*=0.6}}
   }
   /* colisão dado–dado: impulso com restituição + separação posicional */
   for(var i=0;i<bodies.length;i++)for(var j=i+1;j<bodies.length;j++){
@@ -862,8 +1018,10 @@ function stepDicePhysics(bodies,dt,opts){
     if(d2>=min*min||d2<1e-8)continue;
     var dist=Math.sqrt(d2),nx=dx/dist,ny=dy/dist,nz=dz/dist;
     var overlap=(min-dist)/2;
-    if(!a.settled){a.p[0]-=nx*overlap;a.p[2]-=nz*overlap}
-    if(!c.settled){c.p[0]+=nx*overlap;c.p[2]+=nz*overlap}
+    var pushA=a.settled?0:(c.settled?overlap*2:overlap);
+    var pushC=c.settled?0:(a.settled?overlap*2:overlap);
+    if(pushA){a.p[0]-=nx*pushA;a.p[2]-=nz*pushA}
+    if(pushC){c.p[0]+=nx*pushC;c.p[2]+=nz*pushC}
     var rvn=(c.v[0]-a.v[0])*nx+(c.v[1]-a.v[1])*ny+(c.v[2]-a.v[2])*nz;
     if(rvn<0){
       var imp=-rvn*0.72; /* restituição ~0,44 no par */
@@ -902,46 +1060,52 @@ function animate3d(stage,pieces,rec,done){
   var W=stage.clientWidth||360,H=stage.clientHeight||280;
   renderer.setSize(W,H);
   var scene=new THREE.Scene();
-  var camera=new THREE.PerspectiveCamera(42,W/H,0.1,80);
-  camera.position.set(0,10.8,7.3);camera.lookAt(0,0,-0.25);
-  scene.add(new THREE.HemisphereLight(0xfff2d8,0x14301f,0.8));
-  var sun=new THREE.DirectionalLight(0xffffff,2.1);
-  sun.position.set(4.5,10,5);sun.castShadow=true;
+  /* câmera quase de cima, levemente inclinada (vídeo): vê-se a face de
+     cima inteira e um fio das laterais; distância pela proporção do
+     palco para o dado ocupar ~1/4 da largura da bandeja */
+  var camera=new THREE.PerspectiveCamera(40,W/H,0.1,90);
+  var visibleH=Math.max(11,Math.min(16.5,6.6/Math.max(W/H,0.3)));
+  var camDist=visibleH/(2*Math.tan(20*Math.PI/180));
+  camera.position.set(0,camDist*0.94,camDist*0.34);camera.lookAt(0,0,0.15);
+  scene.add(new THREE.HemisphereLight(0xf4f0e6,0x1a1512,0.55));
+  var sun=new THREE.DirectionalLight(0xffffff,2.4);
+  sun.position.set(-5,12,4);sun.castShadow=true;
   var shadowSize=mobile?512:1024;
   sun.shadow.mapSize.set(shadowSize,shadowSize);
-  sun.shadow.camera.left=-9;sun.shadow.camera.right=9;
-  sun.shadow.camera.top=9;sun.shadow.camera.bottom=-9;sun.shadow.radius=4;
+  sun.shadow.camera.left=-6;sun.shadow.camera.right=6;
+  sun.shadow.camera.top=10;sun.shadow.camera.bottom=-10;sun.shadow.radius=4;
   scene.add(sun);
-  var rim=new THREE.DirectionalLight(0xbfd8ff,0.55);
-  rim.position.set(-6,4,-7);scene.add(rim);
+  var rim=new THREE.DirectionalLight(0xcfd8ff,0.7);
+  rim.position.set(6,5,-8);scene.add(rim);
   var disposables=[];
-  var floorGeo=new THREE.PlaneGeometry(16,12),floorMat=new THREE.ShadowMaterial({opacity:0.42});
+  var floorGeo=new THREE.PlaneGeometry(10,18),floorMat=new THREE.ShadowMaterial({opacity:0.45});
   disposables.push(floorGeo,floorMat);
   var floor=new THREE.Mesh(floorGeo,floorMat);
   floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;scene.add(floor);
-  /* bordas reais da bandeja */
-  var wallMat=new THREE.MeshStandardMaterial({color:0x4a3421,roughness:0.85});
+  /* só a beirada de madeira do fundo e da frente (vídeo); as paredes
+     laterais existem na física, sem caixa visível em volta */
+  var wallMat=new THREE.MeshStandardMaterial({color:0x3a2718,roughness:0.9});
   disposables.push(wallMat);
-  [[0,-5.4,16,0.7],[0,5.4,16,0.7],[-7.4,0,0.7,11.5],[7.4,0,0.7,11.5]].forEach(function(w){
-    var g=new THREE.BoxGeometry(w[2],0.55,w[3]);disposables.push(g);
+  [[0,-7.35],[0,7.35]].forEach(function(w){
+    var g=new THREE.BoxGeometry(7.6,0.4,0.55);disposables.push(g);
     var wall=new THREE.Mesh(g,wallMat);
-    wall.position.set(w[0],0.27,w[1]);wall.castShadow=true;wall.receiveShadow=true;scene.add(wall);
+    wall.position.set(w[0],0.2,w[1]);wall.castShadow=true;wall.receiveShadow=true;scene.add(wall);
   });
-  var bounds={x:6.1,z:4.1};
-  var cols=Math.ceil(Math.sqrt(pieces.length*1.35)),rows=Math.ceil(pieces.length/cols);
-  var spacing=Math.min(2.7,cols>1?10.6/(cols-1):2.7,rows>1?6.9/(rows-1):2.7);
-  var dieScale=clamp(spacing/2.55,0.5,1);
+  var bounds=diceTrayBounds();
+  var cols=Math.max(1,Math.ceil(Math.sqrt(pieces.length*0.42))),rows=Math.ceil(pieces.length/cols);
+  var spacing=2.1;
+  var dieScale=dieScaleFor(pieces.length);
   var throwVec=TRAY.throwVec||{x:120,y:-80};TRAY.throwVec=null;
   /* material compartilhado por tipo de peça nesta rolagem */
-  var matCache={},edgeMat=new THREE.LineBasicMaterial({color:0x000000,transparent:true,opacity:0.38});
+  var matCache={},edgeMat=new THREE.LineBasicMaterial({color:0x000000,transparent:true,opacity:0.16});
   disposables.push(edgeMat);
   function materialFor(p,def){
     var key=[p.sides,p.tens?'t':'u',p.discarded?'d':'k',p.crit?'c':p.fumble?'f':'-'].join('|');
     if(matCache[key])return matCache[key];
     var glassy=S.dice.material==='vidro'||S.dice.material==='gelatina';
     var params={map:diceTexture(def,p.tens),
-      roughness:S.dice.material==='fosco'?0.78:0.3,
-      metalness:S.dice.material==='metal'?0.85:0.08,
+      roughness:S.dice.material==='fosco'?0.78:0.22,
+      metalness:S.dice.material==='metal'?0.85:0.18,
       flatShading:true,
       color:p.discarded?0x8f8f8f:0xffffff,
       transparent:!!p.discarded||S.dice.opacity<1||glassy,
@@ -959,23 +1123,18 @@ function animate3d(stage,pieces,rec,done){
     mesh.add(new THREE.LineSegments(solidEdges(def),edgeMat));
     scene.add(mesh);
     var tx=(i%cols-(cols-1)/2)*spacing,tz=(Math.floor(i/cols)-(rows-1)/2)*spacing;
-    var targetQ=quatFromBasis(targetBasis(def,p));
-    /* arremesso da borda de baixo para dentro da bandeja, um dado
-       logo atrás do outro — trajetória muda, resultado não */
-    var startX=clamp(tx*0.55+(Math.random()-0.5)*1.6,-bounds.x,bounds.x);
+    /* face de cima = resultado, com giro vertical livre (vídeo) */
+    var targetQ=quatYaw(quatFromBasis(targetBasis(def,p)),Math.random()*Math.PI*2);
+    var th=diceThrow(Math.random,bounds,i,pieces.length,throwVec);
     return{p:p,def:def,mesh:mesh,tx:tx,tz:tz,
-      pos:new THREE.Vector3(startX,2.6+Math.random()*1.4,bounds.z-0.4),
+      pos:new THREE.Vector3(th.p[0],th.p[1],th.p[2]),
       quat:new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random()*6,Math.random()*6,Math.random()*6)),
       target:new THREE.Quaternion(targetQ[0],targetQ[1],targetQ[2],targetQ[3]),
       restY:restingFace(def,p).support*dieScale,settled:false,
-      phys:{p:[startX,2.6+Math.random()*1.4,bounds.z-0.4],
-        v:[clamp(throwVec.x,-260,260)/110+(tx-startX)*0.55+(Math.random()-0.5)*1.6,
-           2.4+Math.random()*1.2,
-           clamp(throwVec.y,-260,260)/130-4.6-Math.random()*1.4],
-        q:[0,0,0,1],
-        w:[(Math.random()-0.5)*16,(Math.random()-0.5)*10,(Math.random()-0.5)*16],
+      phys:{p:th.p.slice(),v:th.v.slice(),
+        q:[0,0,0,1],w:th.w.slice(),
         restY:restingFace(def,p).support*dieScale,tx:tx,tz:tz,
-        targetQ:targetQ,radius:dieScale,settled:false,settleT:0,delay:i*0.045}};
+        targetQ:targetQ,radius:dieScale,settled:false,settleT:0,delay:th.delay}};
   });
   bodies.forEach(function(b){
     b.phys.q=[b.quat.x,b.quat.y,b.quat.z,b.quat.w];
@@ -988,7 +1147,7 @@ function animate3d(stage,pieces,rec,done){
     bodies.forEach(function(b){
       b.pos.set(b.phys.p[0],b.phys.p[1],b.phys.p[2]);
       b.quat.set(b.phys.q[0],b.phys.q[1],b.phys.q[2],b.phys.q[3]);
-      b.settled=b.phys.settled;
+      b.settled=b.phys.settled;b.tx=b.phys.tx;b.tz=b.phys.tz;
       b.mesh.position.copy(b.pos);b.mesh.quaternion.copy(b.quat);
       b.mesh.visible=b.phys.delay<=0;
     });
@@ -998,6 +1157,8 @@ function animate3d(stage,pieces,rec,done){
     /* garantia final: nenhum dado termina fora da orientação do registro */
     bodies.forEach(function(b){
       b.settled=true;b.phys.settled=true;b.phys.delay=0;
+      if(b.phys.p){b.tx=Math.max(-bounds.x,Math.min(bounds.x,b.phys.p[0]));
+        b.tz=Math.max(-bounds.z,Math.min(bounds.z,b.phys.p[2]))}
       b.quat.copy(b.target);b.pos.set(b.tx,b.restY,b.tz);
       b.phys.q=[b.target.x,b.target.y,b.target.z,b.target.w];
       b.phys.p=[b.tx,b.restY,b.tz];
@@ -1020,6 +1181,9 @@ function animate3d(stage,pieces,rec,done){
       /* assentamento guiado final: converge rápido e suave para o alvo */
       bodies.forEach(function(b){
         var ph=b.phys;if(ph.settled)return;ph.delay=0;
+        if(!ph._guided){ph._guided=true;
+          ph.tx=Math.max(-bounds.x,Math.min(bounds.x,ph.p[0]));
+          ph.tz=Math.max(-bounds.z,Math.min(bounds.z,ph.p[2]))}
         var k=1-Math.pow(0.00001,dt);
         quatSlerpInPlace(ph.q,ph.targetQ,k);
         ph.p[0]+=(ph.tx-ph.p[0])*k;ph.p[2]+=(ph.tz-ph.p[2])*k;

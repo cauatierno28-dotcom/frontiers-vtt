@@ -21,8 +21,8 @@ function homeFeatureCards(){
      'Manhã, tarde e noite mudando a luz da mesa inteira, com chuva, névoa e neve animados, leves no celular e desligáveis.'],
     ['assets/art/cena-ritual.webp','Documentos que folheiam',
      'Livro com capa, carta e pergaminho como pista, entregues para a mesa toda ou só para uma pessoa. O que é secreto nem viaja para o aparelho do jogador.'],
-    ['assets/art/map-porto.webp','Preparação do mestre',
-     'Editor de mapas, atlas de lugares, biblioteca que reaproveita tudo entre campanhas, encontros prontos e ferramentas de cena, tudo secreto até revelar.']
+    ['assets/art/map-porto.webp','Mapa do mestre, grid do seu jeito',
+     'Importe a foto do mapa, monte grids customizáveis sobre ela e mostre ou esconda as linhas para a mesa toda. Ocultou o tabuleiro? Ninguém toma spoiler da próxima sala.']
   ];
   return cards.map(function(c){
     return '<article class="home-feature"><img src="'+c[0]+'" alt="" loading="lazy">'+
@@ -44,7 +44,7 @@ function homeFaq(){
     ['Preciso de um sistema para jogar?',
      'Não. A mesa nasce livre, sem sistema e sem regra imposta: a ficha começa em branco com o + e o grupo monta do jeito dele. Se um dia quiserem um sistema, ele é opção escondida na criação da sala.'],
     ['O que é uma mesa pública aberta?',
-     'Uma mesa que o mestre abriu para qualquer pessoa entrar pela lista da página inicial, como jogador ou espectador, até o limite de vagas. Mesa privada continua privada por padrão, e o mestre fecha ou expulsa quando quiser. Segredo continua segredo: preparação, cena oculta e tabuleiro oculto não aparecem para quem entra.']
+     'Uma mesa que o mestre abriu para qualquer pessoa entrar pela lista da página inicial, como jogador ou espectador, até o limite de vagas. Mesa privada continua privada por padrão, e o mestre fecha ou expulsa quando quiser. Segredo continua segredo: cena oculta, token oculto e tabuleiro oculto não aparecem para quem entra.']
   ];
   return items.map(function(i){
     return '<details class="home-faq"><summary>'+i[0]+'</summary><p>'+i[1]+'</p></details>';
@@ -52,11 +52,11 @@ function homeFaq(){
 }
 function homeChangelog(){
   var items=[
+    ['Frente 14','Limpeza: tela mais limpa, navegação única Mapa · Ficha · Dados · Chat · Mais e atualização que chega de verdade no celular, sem versão velha presa no cache.'],
     ['Frente 10','Beleza e acabamento: artes do site viajando junto do código, direção de arte refinada e mesa com cara profissional.'],
     ['Frente 9','Mesas livres sem sistema como padrão e mesas públicas abertas com vagas, expulsão e fechamento pelo mestre.'],
     ['Frente 8','Página inicial nova e demonstração jogável sem cadastro, com guia do que tocar primeiro.'],
     ['Frente 7','Núcleo da mesa reconstruído em código próprio: abertura 55% mais leve e campanhas antigas abrindo do mesmo jeito.'],
-    ['Frente 6','Preparação do mestre: editor de mapas, atlas, biblioteca entre campanhas, encontros e cadeado com senha.'],
     ['Frente 5','Facilidade: gavetas sem empilhar, ajuda em cada janela, temas por pessoa, macros e app instalável.'],
     ['Frente 4','Contas de usuário, minhas mesas, convite por link com papel e recuperação de senha.'],
     ['Frente 3','Imersão: paredes e visão dinâmica, hora do dia, clima, documentos que folheiam, objetos com luz e som.'],

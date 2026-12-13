@@ -62,8 +62,8 @@ check('direção de arte presente (vidro, cobre, roxo do Ryn, movimento reduzido
 check('URLs de arte do CSS apontam para ../assets', css02.includes('url(../assets/art/') && !css02.includes('url(assets/'));
 const bundle = await readFile(path.join(root,'dist/js/frontiers-plus.js'),'utf8');
 check('vitrine com selos e novidade da Frente 10', bundle.includes('home-badges') && bundle.includes('Frente 10'));
-check('service worker v13 com o pacote de css na casca',
-  (await readFile(path.join(root,'dist/sw.js'),'utf8')).includes('frontiers-v13') &&
+check('service worker v14 com o pacote de css na casca',
+  (await readFile(path.join(root,'dist/sw.js'),'utf8')).includes('frontiers-v14') &&
   (await readFile(path.join(root,'dist/sw.js'),'utf8')).includes('css/frontiers.css'));
 
 // 3) servidor servindo página, css e arte

@@ -56,3 +56,121 @@ button[aria-label^="Cena "] span,button[aria-label^="Cena "] div{white-space:now
 @media(min-width:761px){
   #fx-tray.fx13.dock-right,#fx-tray.fx13.dock-left{width:min(520px,100vw)}
 }
+
+/* ============================================================
+   Frente 14 — rolagem como no vídeo do Owlbear que o Cauã mandou:
+   bandeja alta e quase vazia sobre a mesa, coluna de ícones à
+   esquerda (dado com número dentro, selo de contagem, olho, +/−),
+   dentro da bandeja só ↻ · total · × no topo e a pílula ROLAR
+   roxa flutuando no centro. Sem cabeçalho, sem recibo, sem barra
+   de botões embaixo. Seletores #fx-tray.fx13.fx14 vencem as
+   camadas de CSS seguintes.
+   ============================================================ */
+#fx-tray.fx13.fx14{background:transparent;border:none;box-shadow:none;overflow:visible;
+  padding:10px 10px max(10px,env(safe-area-inset-bottom,0px))}
+#fx-tray.fx13.fx14.dock-bottom{height:min(94dvh,880px)}
+#fx-tray.fx13.fx14.dock-right,#fx-tray.fx13.fx14.dock-left{padding:12px}
+#fx-tray.fx13.fx14 .fx13-main{display:flex;gap:10px;flex:1;min-height:0;padding:0}
+#fx-tray.fx13.fx14 .fx13-rail{width:54px;flex:none;display:flex;flex-direction:column;align-items:center;
+  gap:3px;padding:10px 5px;border-radius:27px;background:rgba(23,29,43,.94);
+  box-shadow:0 14px 34px rgba(0,0,0,.5);overflow-y:auto;scrollbar-width:none}
+#fx-tray.fx13.fx14 .fx13-rail::-webkit-scrollbar{display:none}
+#fx-tray.fx13.fx14 .fx13-rail .fx-die-wrap{position:relative;flex:1 1 44px;min-height:42px;max-height:54px;width:44px;display:flex}
+#fx-tray.fx13.fx14 .fx13-rail .fx-die-tile{flex:1;position:relative;display:grid;place-items:center;
+  padding:0;border:none;border-radius:14px;background:transparent;color:#aeb6c4;cursor:pointer}
+#fx-tray.fx13.fx14 .fx13-rail .fx-die-tile svg{width:35px;height:35px;fill:#272d39;stroke:#59627379;stroke-width:1.2}
+#fx-tray.fx13.fx14 .fx13-rail .fx-die-tile.on{color:#fff;background:rgba(255,255,255,.06)}
+#fx-tray.fx13.fx14 .fx13-rail .fx-die-tile.on svg{fill:#3c4454;stroke:#aeb6c4}
+#fx-tray.fx13.fx14 .fx14-die-num{position:absolute;inset:0;display:grid;place-items:center;
+  font-size:11.5px;font-weight:750;pointer-events:none}
+#fx-tray.fx13.fx14 .fx14-badge{position:absolute;top:-1px;right:-1px;z-index:2;min-width:19px;height:19px;
+  padding:0 4px;border:none;border-radius:999px;background:#e9e6f7;color:#241d3d;
+  font-size:11px;font-weight:850;line-height:19px;text-align:center;cursor:pointer;
+  box-shadow:0 3px 8px rgba(0,0,0,.45)}
+#fx-tray.fx13.fx14 .fx14-badge-static{pointer-events:none}
+#fx-tray.fx13.fx14 .fx14-rail-sep{width:24px;height:1px;background:rgba(255,255,255,.15);margin:5px 0;flex:none}
+#fx-tray.fx13.fx14 .fx14-railbtn{position:relative;flex:none;width:43px;height:43px;border:none;border-radius:999px;
+  background:transparent;color:#c7cdd9;font-size:16px;cursor:pointer;display:grid;place-items:center}
+#fx-tray.fx13.fx14 .fx14-railbtn:active{transform:scale(.93)}
+#fx-tray.fx13.fx14 .fx14-railbtn.on{background:rgba(167,139,250,.28);color:#fff}
+#fx-tray.fx13.fx14 .fx14-plusbtn{font-size:13.5px;font-weight:800;letter-spacing:.01em}
+#fx-tray.fx13.fx14 .fx14-close{color:#8f97a6;font-size:19px}
+#fx-tray.fx13.fx14 .fx13-eye{flex:none;flex-direction:column;gap:0;min-height:47px;padding:4px 2px;
+  border:none;background:transparent;border-radius:14px}
+#fx-tray.fx13.fx14 .fx13-eye svg{width:21px;height:21px}
+#fx-tray.fx13.fx14 .fx13-eye span{font-size:8.5px;font-weight:750;line-height:1.15}
+#fx-tray.fx13.fx14 .fx14-stagewrap{flex:1;min-width:0;position:relative;display:flex}
+#fx-tray.fx13.fx14 .fx-stage{flex:1;min-width:0;min-height:0;margin:0;border-radius:16px;
+  border:1px solid rgba(255,255,255,.07);border-top:7px solid #2e1f13;border-bottom:7px solid #2e1f13;
+  outline:none;background:radial-gradient(125% 92% at 50% 36%,#221c17 0%,#171210 55%,#100d0b 100%);
+  box-shadow:inset 0 22px 38px rgba(0,0,0,.6),inset 0 -30px 46px rgba(0,0,0,.65),0 18px 44px rgba(0,0,0,.55)}
+#fx-tray.fx13.fx14 .fx14-stagehead{position:absolute;top:9px;left:10px;right:10px;z-index:4;
+  display:flex;justify-content:space-between;align-items:center;pointer-events:none}
+#fx-tray.fx13.fx14 .fx14-headbtn{pointer-events:auto;width:42px;height:42px;border:none;border-radius:999px;
+  background:transparent;color:#f4f4f4;font-size:21px;line-height:1;cursor:pointer;
+  text-shadow:0 2px 9px rgba(0,0,0,.8)}
+#fx-tray.fx13.fx14 .fx14-headbtn:active{transform:scale(.92)}
+#fx-tray.fx13.fx14 .fx14-headspacer{width:42px;height:42px}
+#fx-tray.fx13.fx14 .fx-total-overlay{top:13px;left:50%;transform:translateX(-50%);
+  font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#fff;letter-spacing:0}
+#fx-tray.fx13.fx14 .fx-total-overlay.show{transform:translateX(-50%)}
+#fx-tray.fx13.fx14 .fx-total-overlay.fx14-rolling{opacity:.45}
+#fx-tray.fx13.fx14 .fx13-total-num{font-size:37px;font-weight:600;line-height:1.05;
+  text-shadow:0 2px 12px rgba(0,0,0,.75)}
+#fx-tray.fx13.fx14 .fx13-total-sub{font-size:11.5px;font-weight:650;color:rgba(244,240,230,.92);
+  background:rgba(0,0,0,.5);margin-top:3px}
+#fx-tray.fx13.fx14 .fx14-rollpill{position:absolute;left:50%;top:54%;transform:translate(-50%,-50%);z-index:5;
+  border:none;border-radius:999px;background:#b39df2;color:#211740;cursor:pointer;
+  font:inherit;font-size:15px;font-weight:850;letter-spacing:.05em;padding:14px 28px;
+  box-shadow:0 12px 28px rgba(0,0,0,.55)}
+#fx-tray.fx13.fx14 .fx14-rollpill:active{transform:translate(-50%,-50%) scale(.95)}
+#fx-tray.fx13.fx14 .fx14-rollpill.fx14-hide{display:none}
+#fx-tray.fx13.fx14 .fx14-formula{position:absolute;left:13px;bottom:11px;z-index:4;max-width:88%;
+  color:rgba(244,240,230,.78);font-size:12.5px;font-weight:700;text-shadow:0 1px 7px rgba(0,0,0,.85);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+#fx-tray.fx13.fx14 .fx14-formula .fx-tray-reason{margin-left:7px;font-size:11.5px;color:rgba(244,240,230,.55)}
+#fx-tray.fx13.fx14 .fx14-status,#fx-tray.fx13.fx14 .fx14-offline{position:absolute;top:56px;left:50%;
+  transform:translateX(-50%);z-index:6;white-space:nowrap;max-width:94%}
+#fx-tray.fx13.fx14 .fx-stage .fx-stage-hint:empty{display:none}
+#fx-tray.fx13.fx14 .fx14-pluspop{position:absolute;left:10px;bottom:42px;z-index:7;min-width:238px;
+  display:flex;flex-direction:column;gap:11px;padding:14px;border-radius:17px;
+  background:rgba(33,40,56,.97);box-shadow:0 18px 42px rgba(0,0,0,.6);color:#eef0f5}
+#fx-tray.fx13.fx14 .fx14-plusrow{display:flex;align-items:center;gap:8px}
+#fx-tray.fx13.fx14 .fx14-pluslabel{color:#aeb6c4;font-weight:800;font-size:13px}
+#fx-tray.fx13.fx14 .fx14-advrow .fx-chip{flex:1}
+#fx-tray.fx13.fx14 .fx-receipt{display:none}
+#fx-tray.fx13.fx14 .fx-receipt.fx14-show{display:flex;margin:8px 0 0}
+#fx-tray.fx13.fx14 .fx14-opps{position:absolute;left:78px;right:14px;bottom:52px;z-index:6;
+  display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+#fx-tray.fx13.fx14 .fx14-panel{position:absolute;right:10px;bottom:10px;z-index:8;margin:0;
+  width:min(372px,calc(100% - 86px));max-height:80%;overflow:auto;
+  background:rgba(20,26,22,.98);box-shadow:0 20px 46px rgba(0,0,0,.65)}
+#fx-tray.fx13.fx14 .fx-rest-dice{gap:18px;padding:70px 22px 44px}
+#fx-tray.fx13.fx14 .fx-rest-die{position:relative}
+#fx-tray.fx13.fx14 .fx-rest-die svg{width:86px;height:86px;fill:var(--die);
+  stroke:rgba(255,255,255,.38);stroke-width:1.1;filter:drop-shadow(0 13px 15px rgba(0,0,0,.6))}
+#fx-tray.fx13.fx14 .fx-rest-die em{position:absolute;inset:0;display:grid;place-items:center;
+  color:#fff;font-weight:700;text-shadow:0 1px 5px rgba(0,0,0,.7)}
+@media(max-width:760px){
+  #fx-tray.fx13.fx14 .fx13-rail{width:52px}
+  #fx-tray.fx13.fx14 .fx13-total-num{font-size:34px}
+  #fx-tray.fx13.fx14 .fx-rest-die svg{width:72px;height:72px}
+  #fx-tray.fx13.fx14 .fx14-rollpill{padding:13px 25px}
+}
+
+/* Adendo Frente 14: só símbolos; nome no hover/foco/toque longo.
+   Alvos de toque ≥44px. ROLAR mantém texto (ação principal). */
+#fx-tray.fx13.fx14 .fx13-rail{width:56px}
+#fx-tray.fx13.fx14 .fx13-rail .fx-die-wrap{width:46px;min-height:44px}
+#fx-tray.fx13.fx14 .fx14-railbtn{width:45px;height:45px}
+#fx-tray.fx13.fx14 .fx13-eye{min-height:45px;width:45px}
+#fx-tray.fx13.fx14 .fx13-eye svg{width:23px;height:23px}
+#fx-tray.fx13.fx14 .fx14-headbtn{width:45px;height:45px}
+#fx-tray.fx13.fx14 .fx14-headspacer{width:45px;height:45px}
+#fx-tray.fx13.fx14 .fx14-symbtn{flex:1;font-size:17px;font-weight:850;min-height:44px}
+#fx-tray.fx13.fx14 .fx14-advrow .fx-chip{min-height:44px;font-weight:850;letter-spacing:.06em}
+#fx-tray.fx13.fx14 .fx14-tip{position:fixed;z-index:2147483010;pointer-events:none;
+  background:rgba(18,22,32,.96);color:#f2f3f7;font-size:12.5px;font-weight:650;
+  padding:6px 11px;border-radius:9px;box-shadow:0 8px 22px rgba(0,0,0,.55);
+  white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis}
+#fx-tray.fx13.fx14 .fx14-tip[hidden]{display:none}

@@ -8,7 +8,7 @@
    pessoas e vagas; qualquer pessoa entra como jogador ou
    espectador. Privada continua o padrão: só abre se o mestre
    abrir, e ele fecha ou expulsa quando quiser. Sigilo, cortina
-   e preparação secreta valem igual para quem entra pelo público.
+   e segredo valem igual para quem entra pelo público.
    ============================================================ */
 var PUBLIC_TABLES={loaded:false,rooms:[],error:''};
 function publicTablesHtml(){
@@ -79,7 +79,7 @@ function publicGmHtml(){
   var others=presence.filter(function(p){return p.playerId!==ME.playerId&&p.role!=='mestre'});
   return '<h3>Mesa pública</h3>'+
     '<p class="fx-muted">'+(pub.open
-      ? 'Aberta ao público: '+pub.entrants+' de '+pub.maxPlayers+' vagas públicas ocupadas. Segredo continua segredo: preparação, cena oculta e tabuleiro oculto não aparecem para quem entra.'
+      ? 'Aberta ao público: '+pub.entrants+' de '+pub.maxPlayers+' vagas públicas ocupadas. Segredo continua segredo: cena oculta e tabuleiro oculto não aparecem para quem entra.'
       : 'Privada (padrão): só entra quem tem o código ou o convite. Abrir coloca esta mesa na lista da página inicial.')+'</p>'+
     '<label class="fx-field">Descrição pública<input id="public-desc" maxlength="240" value="'+esc(pub.description||'')+'" placeholder="Ex.: mesa livre de sexta, iniciantes bem-vindos"></label>'+
     '<label class="fx-field">Limite de vagas públicas<input type="number" id="public-max" min="1" max="50" value="'+pub.maxPlayers+'"></label>'+

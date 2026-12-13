@@ -278,8 +278,8 @@ function widgetHtml(panel){
   return '<section class="fx-widget'+(layout.collapsed?' collapsed':'')+'" data-widget="'+panel.id+'" '+
     'style="left:'+layout.x+'px;top:'+layout.y+'px;width:'+(layout.w||260)+'px'+(layout.h?';height:'+layout.h+'px':'')+'" aria-label="'+esc(panel.title)+'">'+
     '<div class="fx-whead" data-drag="'+panel.id+'"><span aria-hidden="true">⠿</span><strong>'+(t?'':esc(panel.title))+'</strong>'+
-    '<button data-act="panel-collapse" data-id="'+panel.id+'" aria-label="Recolher painel">'+(layout.collapsed?'▸':'▾')+'</button>'+
-    '<button data-act="panel-hide" data-id="'+panel.id+'" aria-label="Remover da minha tela (não apaga)">×</button></div>'+
+    '<button type="button" class="fx-icon-btn" data-act="panel-collapse" data-id="'+panel.id+'" aria-label="'+(layout.collapsed?'Expandir':'Recolher')+' painel '+esc(panel.title)+'" data-fx-tip="'+(layout.collapsed?'Expandir painel':'Recolher painel')+'"><span aria-hidden="true">'+(layout.collapsed?'▸':'▾')+'</span></button>'+
+    '<button type="button" class="fx-icon-btn" data-act="panel-hide" data-id="'+panel.id+'" aria-label="Remover '+esc(panel.title)+' da minha tela (não apaga)" data-fx-tip="Tirar da minha tela" data-fx-tip-desc="Não apaga o bloco"><span aria-hidden="true">×</span></button></div>'+
     '<div class="fx-wbody">'+body+'</div></section>';
 }
 var SYMBOL_PICK=['♥','🜂','◆','★','✦','⬟','⬢','●','☠','⚔','♜','⚡','❄','☾','☀','♣','¤','♟','✚','⚜','♠','♦','◎','☯'];
@@ -295,7 +295,7 @@ function blockHead(t,canEdit){
   var vis=t.visibility&&t.visibility!=='privado'
     ?'<span class="fx-pill copper" style="font-size:10.5px;padding:1px 7px">'+({ 'grupo-numero':'grupo vê','grupo-resumo':'grupo: resumo','mestre':'eu + mestre'}[t.visibility]||t.visibility)+'</span>':'';
   return '<div class="fx-block-head"><strong>'+esc(t.title)+'</strong>'+vis+
-    (canEdit?'<button type="button" class="fx-dots" data-act="tracker-edit" data-id="'+t.id+'" aria-label="Editar '+esc(t.title)+' (nome, símbolo, cor e valores)">•••</button>':'')+'</div>';
+    (canEdit?'<button type="button" class="fx-dots" data-act="tracker-edit" data-id="'+t.id+'" aria-label="Editar '+esc(t.title)+' (nome, símbolo, cor e valores)" data-fx-tip="Editar bloco"><span aria-hidden="true">•••</span></button>':'')+'</div>';
 }
 function trackerHtml(t,panel){
   var sharedEntry=S.shared[t.id];
@@ -319,7 +319,7 @@ function trackerHtml(t,panel){
       (bonus?'<span class="fx-pill copper">'+(bonus>0?'+':'')+bonus+'</span>':'')+
       '</button>';
     return '<div class="fx-block fx-block-attr">'+body+
-      (canEdit?'<button type="button" class="fx-dots fx-dots-abs" data-act="tracker-edit" data-id="'+t.id+'" aria-label="Editar atributo '+esc(t.title)+'">•••</button>':'')+'</div>';
+      (canEdit?'<button type="button" class="fx-dots fx-dots-abs" data-act="tracker-edit" data-id="'+t.id+'" aria-label="Editar atributo '+esc(t.title)+'" data-fx-tip="Editar atributo"><span aria-hidden="true">•••</span></button>':'')+'</div>';
   }
   if(style==='barra'){
     body='<div class="fx-barwrap" data-bar="'+t.id+'" role="slider" tabindex="0" aria-label="'+esc(t.title)+': '+t.value+' de '+t.max+'. Arraste ou toque para ajustar." aria-valuemin="'+t.min+'" aria-valuemax="'+t.max+'" aria-valuenow="'+t.value+'">'+

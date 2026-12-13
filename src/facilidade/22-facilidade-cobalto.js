@@ -187,8 +187,10 @@ if(typeof document!=='undefined'){
     var head=document.querySelector('#fx-sheet .fx-head');
     if(!head||head.querySelector('.fx5-help-btn'))return;
     var btn=document.createElement('button');
-    btn.type='button';btn.className='fx5-help-btn';
-    btn.textContent='?';btn.setAttribute('aria-label','Ajuda desta janela');
+    btn.type='button';btn.className='fx5-help-btn fx-icon-btn';
+    btn.innerHTML=typeof fxIcon==='function'?fxIcon('ajuda'):'?';
+    btn.setAttribute('aria-label','Ajuda desta janela');
+    btn.dataset.fxTip='Ajuda desta janela';
     btn.setAttribute('aria-expanded','false');
     btn.addEventListener('click',function(){
       var body=document.getElementById('fx-sheet-body');
@@ -419,9 +421,18 @@ if(typeof document!=='undefined'){
     if(SHEET.open&&SHEET.tab==='aparencia')renderSheetBody();
   });
   if('serviceWorker' in navigator&&location.protocol.indexOf('http')===0){
-    idle(function(){
-      navigator.serviceWorker.register('/sw.js').catch(function(){});
-    },5000);
+    /* Frente 14: atualização forçada — registra já, pede checagem de
+       versão nova e recarrega uma única vez quando o controlador
+       troca (nunca em loop, nunca na primeira instalação). */
+    var hadController=!!navigator.serviceWorker.controller;
+    var reloading=false;
+    navigator.serviceWorker.addEventListener('controllerchange',function(){
+      if(!hadController||reloading)return;
+      reloading=true;location.reload();
+    });
+    navigator.serviceWorker.register('/sw.js').then(function(reg){
+      if(reg&&reg.update)reg.update().catch(function(){});
+    }).catch(function(){});
   }
 })();
 }

@@ -26,7 +26,7 @@ vm.createContext(ctx);
 vm.runInContext(pure + '\n' + [
   'FX13_OPTIONS', 'FX13_DEFAULT', 'FX13_PRESETS', 'fx13Normalize', 'fx13Shade',
   'fx13Rng', 'fx13Random', 'fx13PlacePlan', 'fx13BuildToken',
-  'fx13LibraryPayload', 'fx13Svg',
+  'fx13Svg',
 ].map((n) => `this.${n}=${n};`).join(''), ctx);
 
 /* ---------- catálogo de opções ---------- */
@@ -122,7 +122,7 @@ check('presets são configs válidas com nome',
     p.nome && JSON.stringify(ctx.fx13Normalize(p.config)) ===
     JSON.stringify(p.config)));
 
-/* ---------- token salvo / biblioteca ---------- */
+/* ---------- token salvo ---------- */
 const token = ctx.fx13BuildToken({ roupa: 'armadura', corDetalhe: '#b87333' },
   '  Lyra da Mata  ', 'data:image/png;base64,AAA',
   { id: 'token-1', ownerId: 'eu', ownerName: 'Cauã', hp: 33, maxHp: 40 });
@@ -134,12 +134,6 @@ check('token nasce no formato do acervo (S.tokens), com visual editável guardad
 check('nome vazio vira nome padrão e nome gigante é cortado',
   ctx.fx13BuildToken({}, '   ', null, {}).name === 'Meu personagem' &&
   ctx.fx13BuildToken({}, 'x'.repeat(90), null, {}).name.length === 60);
-const payload = ctx.fx13LibraryPayload(token);
-check('biblioteca recebe kind token com o token inteiro (visual volta ao aplicar)',
-  payload.kind === 'token' && payload.name === token.name &&
-  payload.data.token.gerador.roupa === 'armadura' &&
-  JSON.stringify(payload).length < 3 * 1024 * 1024);
-
 /* ---------- papel ---------- */
 check('espectador não coloca peça; jogador pede; mestre coloca direto',
   ctx.fx13PlacePlan('espectador').allowed === false &&
@@ -150,9 +144,9 @@ check('espectador não coloca peça; jogador pede; mestre coloca direto',
 check('cena usa o caminho existente placePhotoToken (destino nomeado + validação)',
   src.includes('placePhotoToken(tk)') && src.includes('fx13PlacePlan(fx13Role())') &&
   src.includes('sessionRole()'));
-check('biblioteca usa a API existente da conta, exigindo login',
-  src.includes("accountApi('POST', '/api/me/library', fx13LibraryPayload(tk))") &&
-  src.includes('ACCOUNT.user'));
+check('biblioteca da conta fora (Frente 14): sem botão nem API morta',
+  !src.includes('/api/me/library') && !src.includes('fx13LibraryPayload') &&
+  !src.includes('Guardar na biblioteca'));
 check('salva no acervo existente sem duplicar (upsert por id)',
   src.includes('S.tokens.findIndex') && src.includes('FX13_UI.tokenId = token.id'));
 check('fluxo de foto preservado: módulo não mexe em TOKEN_EDIT nem no recorte',

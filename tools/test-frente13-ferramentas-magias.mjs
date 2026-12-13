@@ -2,8 +2,8 @@
 // 1. Parte pura das magias: modelo em branco, exemplos genéricos
 //    editáveis, pode-usar (sem saldo não gasta nem rola), cartão do
 //    chat cabendo em 500 caracteres e cega sem total/fórmula.
-// 2. Bundle inteiro em VM com stubs de DOM: geradores de cenário,
-//    painéis da ficha (+), plugins liga/desliga, contadores sem
+// 2. Bundle inteiro em VM com stubs de DOM: editor/preparação fora
+//    (Frente 14), painéis da ficha (+), plugins liga/desliga, contadores sem
 //    duplicar, Ambiente por plugin, Outliner sem botão morto,
 //    Imersão só 2D com portas/portais p/ jogador, biblioteca.
 // 3. Servidor de verdade (HTTP/SSE): sigilo de magias/trackers por
@@ -164,18 +164,9 @@ const probe = (name, code) => {
   ctx.__r = false; ctx.__extra = '';
 };
 
-probe('geradores de cenário: masmorra/taverna/floresta/vila/caverna sem quebrar', `
-  __r=['masmorra','taverna','floresta','vila','caverna'].every(function(theme){
-    var sc=newScenario('x');generateScenario(sc,theme);
-    return Object.keys(sc.cells).length>50;
-  });`);
-probe('ferramentas do editor: terreno/carimbo/parede/porta/rótulo/balde/borracha', `
-  var sc=activeScenario();
-  ['terreno','carimbo','parede','porta','rotulo','balde'].forEach(function(tool){
-    BOARD.tool=tool;BOARD.labelText='Porto';
-    applyTool(sc,{x:3,y:3,fx:3.1,fy:3.1},{});
-  });
-  __r=Object.keys(sc.walls).length>0&&!!sc.doors['3,3:W'];`);
+probe('editor de cenário e preparação fora do bundle (Frente 14)', `
+  __r=typeof generateScenario==='undefined'&&typeof tabCenario==='undefined'&&
+      typeof tabPreparacao==='undefined'&&typeof BOARD==='undefined';`);
 probe('todos os painéis da ficha (+) renderizam, inclusive magias', `
   __r=PANEL_TYPES.every(function(p){
     var panel=addPanel(p[0]);

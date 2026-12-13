@@ -16,14 +16,14 @@
     "test:accounts": "node tools/build.mjs && node tools/test-accounts.mjs",
     "test:facilidade": "node tools/build.mjs && node tools/test-facilidade.mjs",
     "measure:open": "node tools/build.mjs && node tools/measure-open.mjs",
-    "test:preparacao": "node tools/build.mjs && node tools/test-preparacao.mjs",
     "test:nucleo": "node tools/build.mjs && node tools/test-nucleo.mjs",
     "test:inicial": "node tools/build.mjs && node tools/test-inicial.mjs",
     "test:mesas": "node tools/build.mjs && node tools/test-mesas.mjs",
     "test:acabamento": "node tools/build.mjs && node tools/test-acabamento.mjs",
     "encode:assets": "node tools/encode-assets.mjs",
-    "test:performance": "node tools/build.mjs && node tools/test-performance.mjs"
+    "test:performance": "node tools/build.mjs && node tools/test-performance.mjs",
+    "test:limpeza": "node tools/build.mjs && node tools/test-frente14-limpeza.mjs"
   },
   "type": "module",
-  "version": "13.0.0"
+  "version": "14.0.0"
 }

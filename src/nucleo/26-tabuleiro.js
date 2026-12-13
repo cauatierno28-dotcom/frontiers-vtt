@@ -29,20 +29,22 @@ function coreBoardHtml(){
     if(d.kind!=='rect')return '';
     return '<span class="core-draw" style="left:'+(d.x/cols*100)+'%;top:'+(d.y/rows*100)+'%;width:'+((d.x2-d.x)/cols*100)+'%;height:'+((d.y2-d.y)/rows*100)+'%;border-color:'+esc(d.color||'#e8b64c')+';background:'+(d.filled?esc(d.color||'#e8b64c')+'33':'transparent')+'"></span>';
   }).join(''):'';
+  /* Frente 14: cabeçalho enxuto — nome/código são informação,
+     as ações são só símbolos com tooltip (mouse/foco/toque) */
   return '<div class="core-table">'+
-    '<header class="core-top"><div><strong>'+esc(camp.name)+'</strong>'+
+    '<header class="core-top"><div class="core-top-info"><strong>'+esc(camp.name)+'</strong>'+
     '<span class="fx-muted"> · '+(gm?'você é o mestre':'jogador')+' · código '+esc(gm?camp.code:CORE.guestCode)+'</span>'+
     '<div class="fx-muted" id="core-save-state"></div></div>'+
-    '<div class="core-row">'+
-    (gm?'<button class="fx-btn small" data-core-board="copy-code" title="Copia o link da sala para mandar no grupo">Copiar link de convite</button>':'')+
-    '<button class="fx-btn small primary" id="core-save-btn" data-core-board="save">Salvar</button>'+
-    '<button class="fx-btn small" data-core-board="leave">Sair da mesa</button>'+
-    '<button type="button" class="fx-btn small fx-help-top" data-act="fx-help" aria-label="Ajuda rápida: onde fica cada coisa">?</button></div></header>'+
+    '<div class="core-row core-top-actions">'+
+    (gm?'<button type="button" class="fx-icon-btn core-icon-btn" data-core-board="copy-code" aria-label="Copiar link de convite — copia o link da sala para mandar no grupo"'+fxTipAttrs('Copiar link de convite','Quem abrir entra com o nome, sem conta')+'>'+fxIcon('convite')+'</button>':'')+
+    '<button type="button" class="fx-icon-btn core-icon-btn primary" id="core-save-btn" data-core-board="save" aria-label="Salvar a campanha agora"'+fxTipAttrs('Salvar')+'>'+fxIcon('salvar')+'</button>'+
+    '<button type="button" class="fx-icon-btn core-icon-btn" data-core-board="leave" aria-label="Sair da mesa"'+fxTipAttrs('Sair da mesa')+'>'+fxIcon('sair')+'</button>'+
+    '<button type="button" class="fx-icon-btn core-icon-btn fx-help-top" data-act="fx-help" aria-label="Ajuda rápida: onde fica cada coisa"'+fxTipAttrs('Ajuda rápida','Onde fica cada coisa')+'>'+fxIcon('ajuda')+'</button></div></header>'+
     '<nav class="core-panels-nav" aria-label="Painéis da mesa">'+
-    ['Combate','Fichas','Cenas','Chat','Mais'].map(function(label){
-      var open=CORE.panel===label;
+    [['Combate','combate'],['Fichas','fichas'],['Cenas','cenas'],['Chat','chat'],['Mais','quadro']].map(function(pair){
+      var label=pair[0],open=CORE.panel===label;
       return '<button type="button" data-core-panel="'+label+'" aria-label="'+(open?'Fechar ':'Abrir ')+label+
-        '" aria-pressed="'+open+'" class="'+(open?'active':'')+'">'+label+'</button>';
+        '" aria-pressed="'+open+'" class="fx-icon-btn'+(open?' active':'')+'"'+fxTipAttrs(label)+'>'+fxIcon(pair[1])+'</button>';
     }).join('')+'</nav>'+
     '<div class="core-stage"><div class="core-viewport" id="core-viewport">'+
     '<div class="core-board" id="core-board" style="aspect-ratio:'+cols+'/'+rows+';transform:translate('+CORE.cam.x+'px,'+CORE.cam.y+'px) scale('+CORE.cam.z+')">'+
@@ -63,18 +65,20 @@ function coreBoardHtml(){
     }).join('')+
     '<div class="core-pings" id="core-pings"></div>'+
     '</div></div>'+
+    /* Frente 14: ferramentas flutuam sobre o mapa, só símbolos */
     '<div class="core-tools" role="toolbar" aria-label="Ferramentas do tabuleiro">'+
-    '<button data-core-board="zoom-out" aria-label="Diminuir zoom">−</button>'+
-    '<button data-core-board="zoom-reset" aria-label="Enquadrar o mapa inteiro">Enquadrar</button>'+
-    '<button data-core-board="zoom-in" aria-label="Aumentar zoom">+</button>'+
-    (gm?'<button data-core-board="add-token">Novo token</button>'+
-        '<button data-core-board="fog" aria-pressed="'+!!(sc&&sc.fogEnabled)+'">Névoa</button>':'')+
-    '<span class="fx-muted">'+esc(sc?sc.name:'')+
+    '<button type="button" class="fx-icon-btn" data-core-board="zoom-in" aria-label="Aumentar zoom"'+fxTipAttrs('Aumentar zoom')+'><span aria-hidden="true">+</span></button>'+
+    '<button type="button" class="fx-icon-btn" data-core-board="zoom-reset" aria-label="Enquadrar o mapa inteiro"'+fxTipAttrs('Enquadrar','O mapa inteiro na tela')+'>'+fxIcon('enquadrar')+'</button>'+
+    '<button type="button" class="fx-icon-btn" data-core-board="zoom-out" aria-label="Diminuir zoom"'+fxTipAttrs('Diminuir zoom')+'><span aria-hidden="true">−</span></button>'+
+    (gm?'<span class="core-tools-sep" aria-hidden="true"></span>'+
+        '<button type="button" class="fx-icon-btn" data-core-board="add-token" aria-label="Novo token na cena"'+fxTipAttrs('Novo token','Uma peça nova no meio da cena')+'>'+fxIcon('novoToken')+'</button>'+
+        '<button type="button" class="fx-icon-btn'+(sc&&sc.fogEnabled?' on':'')+'" data-core-board="fog" aria-label="Névoa da cena: '+(sc&&sc.fogEnabled?'ligada, tocar para desligar':'desligada, tocar para ligar')+'" aria-pressed="'+!!(sc&&sc.fogEnabled)+'"'+fxTipAttrs('Névoa',sc&&sc.fogEnabled?'Ligada — tocar desliga':'Desligada — tocar liga')+'>'+fxIcon('nevoa')+'</button>':'')+
+    '</div>'+
+    '<div class="core-scene-note fx-muted">'+esc(sc?sc.name:'')+
     (sc&&gm?(st.frontiers.liveSceneId===sc.id?' · ao vivo para os jogadores'
       :' · rascunho — jogadores seguem em “'+esc((st.scenes.filter(function(s){return s.id===st.frontiers.liveSceneId})[0]||{}).name||'')+'”'):'')+
     (sc&&gm&&sc.tokens.some(function(t){return t.hidden})?' · '+sc.tokens.filter(function(t){return t.hidden}).length+' peça(s) oculta(s)':'')+
-    (CORE.waiting?' · entrando… se demorar, confira o código e se o mestre já abriu a mesa':'')+'</span>'+
-    '</div>'+
+    (CORE.waiting?' · entrando… se demorar, confira o código e se o mestre já abriu a mesa':'')+'</div>'+
     coreSelectedHtml()+
     '</div>'+
     (CORE.panel?'<aside class="core-drawer" aria-label="Painel '+esc(CORE.panel)+'">'+corePanelHtml(CORE.panel)+'</aside>':'')+
@@ -90,16 +94,15 @@ function coreSelectedHtml(){
   return '<div class="core-selected fx-card"><strong>'+esc(t.name)+'</strong>'+
     '<span class="fx-muted"> '+esc(t.kind||'')+(t.maxHp>0?' · '+t.hp+'/'+t.maxHp+' PV':'')+
     (t.conditions&&t.conditions.length?' · '+esc(t.conditions.join(', ')):'')+'</span>'+
-    '<div class="core-row">'+
-    ((gm||mine)&&t.maxHp>0?'<button class="fx-btn small" data-core-token="hp-1">−1 PV</button>'+
-      '<button class="fx-btn small" data-core-token="hp+1">+1 PV</button>':'')+
-    (!gm&&t.claimable&&!t.ownerId?'<button class="fx-btn small primary" data-core-token="claim">É meu personagem</button>':'')+
-    (gm?'<button class="fx-btn small" data-core-token="hide">'+(t.hidden?'Revelar':'Ocultar')+'</button>'+
-        '<button class="fx-btn small danger" data-core-token="delete">Apagar token</button>':'')+
-    '<button class="fx-btn small" data-core-token="close">Fechar</button></div>'+
+    '<div class="core-row core-selected-actions">'+
+    ((gm||mine)&&t.maxHp>0?'<button type="button" class="fx-icon-btn core-icon-btn core-hp-btn" data-core-token="hp-1" aria-label="Tirar 1 PV de '+esc(t.name)+'"'+fxTipAttrs('Tirar 1 PV')+'><span aria-hidden="true">−1</span></button>'+
+      '<button type="button" class="fx-icon-btn core-icon-btn core-hp-btn" data-core-token="hp+1" aria-label="Curar 1 PV de '+esc(t.name)+'"'+fxTipAttrs('Curar 1 PV')+'><span aria-hidden="true">+1</span></button>':'')+
+    (!gm&&t.claimable&&!t.ownerId?'<button type="button" class="fx-icon-btn core-icon-btn primary" data-core-token="claim" aria-label="É meu personagem: reivindicar '+esc(t.name)+'"'+fxTipAttrs('É meu personagem','Reivindicar esta peça')+'>'+fxIcon('reivindicar')+'</button>':'')+
+    (gm?'<button type="button" class="fx-icon-btn core-icon-btn" data-core-token="hide" aria-label="'+(t.hidden?'Revelar':'Ocultar')+' a peça '+esc(t.name)+(t.hidden?' para os jogadores':' dos jogadores')+'" aria-pressed="'+!!t.hidden+'"'+fxTipAttrs(t.hidden?'Revelar peça':'Ocultar peça',t.hidden?'Os jogadores voltam a ver':'Some da tela dos jogadores')+'>'+fxIcon(t.hidden?'olho':'olhoCortado')+'</button>'+
+        '<button type="button" class="fx-icon-btn core-icon-btn danger" data-core-token="delete" aria-label="Apagar o token '+esc(t.name)+'"'+fxTipAttrs('Apagar token')+'>'+fxIcon('apagar')+'</button>':'')+
+    '<button type="button" class="fx-icon-btn core-icon-btn" data-core-token="close" aria-label="Fechar a peça selecionada"'+fxTipAttrs('Fechar')+'>'+fxIcon('fechar')+'</button></div>'+
     (t.notes&&(gm||mine)?'<p class="fx-muted">'+esc(t.notes)+'</p>':'')+
-    '<p class="fx-muted">Ficha da peça (compartilhada com a mesa): nome, PV, condições e ficha em Fichas. '+
-    'Sua ficha pessoal, no botão Ficha, é só sua, até você compartilhar um bloco.</p></div>';
+    '<p class="fx-muted">Ficha da peça: em Mais → Fichas das peças. Sua ficha pessoal é o símbolo de ficha no trilho, só sua.</p></div>';
 }
 function coreBindBoard(){
   coreRenderSaveBits();

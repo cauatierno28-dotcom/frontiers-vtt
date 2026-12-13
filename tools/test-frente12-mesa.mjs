@@ -29,7 +29,7 @@ function pureOf(src, names) {
   return ctx;
 }
 
-const src08 = await read('src/grids/08-editor-e-movimentacao.js');
+const src08 = await read('src/grids/08-tokens-no-mapa.js');
 const src12 = await read('src/grids/12-mapa-do-mestre-e-grids.js');
 const src20 = await read('src/imersao/20-graficos-e-imersao.js');
 const src26 = await read('src/nucleo/26-tabuleiro.js');
@@ -148,7 +148,7 @@ const entries = ini.fxInitiativeEntries(
 check('entradas de iniciativa carregam o id do registro oficial',
   entries[0].value === 17 && entries[1].value === 4 &&
   entries.every((e) => e.rollId === '#042'));
-check('iniciativa grande rola em blocos oficiais de até 32 (mesmo teto da preparação)',
+check('iniciativa grande rola em blocos oficiais de até 32 (teto oficial)',
   ini.fxInitiativeChunks(Array.from({ length: 70 }, (_, i) => ({ id: i })), 32)
     .map((c) => c.length).join(',') === '32,32,6');
 const queue = { entries: [

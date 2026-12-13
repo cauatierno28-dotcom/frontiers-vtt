@@ -3,9 +3,8 @@ var LSKEY='frontiers-plus-v1';
 function defaultState(){return{v:2,roleMode:'auto',code:'',profile:'exploracao',
   dice:{color:'#9a5a28',ink:'#f2ead8',material:'brilhante',opacity:1,font:'Cinzel',outline:true,speed:1,volume:0.5,reduced:false,use2d:false},
   tray:{dock:(window.innerWidth<760?'bottom':'right'),size:480},
-  panels:[],layouts:{exploracao:{},combate:{},narrativa:{}},trackers:[],trash:[],
-  tokens:[],scenarios:[],activeScenarioId:null,board:{placed:[],paused:false,locked:false,budget:8,moves:[],fixedRulers:[],cam:{x:0,y:0,z:1}},
-  narrative:{cards:null,liveId:null,nextId:null,stage:null,paused:false},
+  panels:[],layouts:{exploracao:{},combate:{}},trackers:[],trash:[],
+  tokens:[],board:{placed:[],paused:false,locked:false,budget:8,moves:[],fixedRulers:[],cam:{x:0,y:0,z:1}},
   notes:[],noteTrash:[],rolls:[],simRolls:[],opportunities:[],shared:{},whispers:[],reveals:[],
   settings:{legends:true,highContrast:false,reducedMotion:false,effects:true,volume:0.5,railCollapsed:false},
   ambience:{weather:'nenhum',light:'dia'},
@@ -15,11 +14,16 @@ function defaultState(){return{v:2,roleMode:'auto',code:'',profile:'exploracao',
   seq:0,lastReceipt:null};}
 var S;
 try{S=Object.assign(defaultState(),JSON.parse(localStorage.getItem(LSKEY)||'{}'))}catch(e){S=defaultState()}
-if(!S.layouts)S.layouts={exploracao:{},combate:{},narrativa:{}};
+if(!S.layouts)S.layouts={exploracao:{},combate:{}};
 if(!S.ambience)S.ambience={weather:'nenhum',light:'dia'};
 if(!S.settings)S.settings={legends:true,highContrast:false,reducedMotion:false,effects:true,volume:0.5,railCollapsed:false};
 if(!S.plugins)S.plugins={};if(!Array.isArray(S.autoLog))S.autoLog=[];if(!Array.isArray(S.pdfs))S.pdfs=[];
 if(!S.boardCurtain||typeof S.boardCurtain!=='object')S.boardCurtain={hidden:false,at:0,revision:0};
+/* Frente 14 (migração segura): campanha antiga pode trazer dados da
+   preparação/editor/narrativa. Eles são descartados aqui, uma vez, sem
+   tocar mapa importado, tokens, ficha, notas, dados nem cortina. */
+['prep','sceneToolsPublic','sharedNotebook','scenarios','activeScenarioId','narrative','library']
+  .forEach(function(k){delete S[k]});
 (S.trackers||[]).forEach(function(t){
   if(t.color2===undefined)t.color2='';if(t.labelTop===undefined)t.labelTop='';
   if(t.labelBottom===undefined)t.labelBottom='';if(!t.bigStep)t.bigStep=5;

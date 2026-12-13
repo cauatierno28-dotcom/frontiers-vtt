@@ -1,6 +1,6 @@
 /* ---------- painéis do núcleo: Combate, Fichas, Cenas, Chat, Mais ---------- */
 /* Frente 12 — iniciativa só pelo registro oficial de rolagem
-   (rollFromApp, a mesma porta da bandeja/preparação). Nada de
+   (rollFromApp, a mesma porta da bandeja). Nada de
    sorteio local: cada entrada carrega o id do registro oficial,
    o mesmo que aparece no histórico/fila da bandeja. */
 /*PURE-BEGIN*/

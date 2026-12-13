@@ -6,7 +6,7 @@
    expressão, pose e fundo/anel. Prévia ao vivo, aleatório,
    presets, exportar PNG transparente e salvar usando os
    caminhos que já existem (S.tokens, placePhotoToken com
-   papel validado e biblioteca da conta). O token automático
+   papel validado). O token automático
    de foto continua intocado: este é um caminho a mais.
 
    Integração (build): este módulo vive no mesmo escopo dos
@@ -159,10 +159,6 @@ function fx13BuildToken(config, name, image, owner) {
     gerador: c, geradorVersao: 1
   };
 }
-function fx13LibraryPayload(token) {
-  return { kind: 'token', name: token.name, data: { token: token } };
-}
-
 /* ---------- desenho (camadas SVG próprias) ---------- */
 function fx13P(d, fill, extra) {
   return '<path d="' + d + '" fill="' + fill + '" stroke="' + FX13_OUTLINE +
@@ -739,7 +735,6 @@ function fx13Open(existing) {
     '</div>' +
     '<footer class="fx13-actions">' +
     '<button type="button" class="fx13-btn" data-fx13="export">Exportar PNG transparente</button>' +
-    '<button type="button" class="fx13-btn" data-fx13="library">Guardar na biblioteca da conta</button>' +
     '<button type="button" class="fx13-btn" data-fx13="save">Salvar nos meus tokens</button>' +
     '<button type="button" class="fx13-btn primary" id="fx13-place" data-fx13="place">Colocar na cena</button>' +
     '</footer></div>';
@@ -786,18 +781,6 @@ function fx13Open(existing) {
           fx13Close();
           placePhotoToken(tk);
         } else fx13Say('Token salvo nos seus tokens — abra uma mesa para colocar na cena.');
-      });
-    } else if (act === 'library') {
-      if (typeof ACCOUNT === 'undefined' || !ACCOUNT.user || typeof accountApi !== 'function') {
-        fx13Say('Entre na sua conta pelo botão no canto para guardar na biblioteca.');
-        return;
-      }
-      fx13EnsureToken().then(function (tk) {
-        if (!tk) return;
-        accountApi('POST', '/api/me/library', fx13LibraryPayload(tk)).then(function () {
-          fx13Say('Guardado na sua biblioteca: ' + tk.name + ' (com o visual editável).');
-          if (typeof prepLibraryRefresh === 'function') prepLibraryRefresh();
-        }).catch(function (err) { fx13Say(err.message); });
       });
     } else if (act === 'export') {
       fx13SvgPng(fx13Svg(FX13_UI.config, { transparente: true }), 640, 819).then(function (png) {

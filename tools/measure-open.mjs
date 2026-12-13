@@ -22,7 +22,7 @@ for (const tag of tags) {
   if (/rel="(icon|apple-touch-icon|manifest|preload|preconnect)"/.test(tag)) continue;
   let bytes = 0, gz = 0;
   try {
-    const buf = await readFile(path.join(dist, src));
+    const buf = await readFile(path.join(dist, src.split('?')[0])); // ?v=<hash> da Frente 14
     bytes = buf.length; gz = gzipSync(buf).length;
   } catch { /* ausente conta 0 */ }
   const isBlocking = !/\b(defer|async)\b/.test(tag) && !/media="print"/.test(tag);

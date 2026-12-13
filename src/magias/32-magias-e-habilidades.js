@@ -588,7 +588,6 @@ document.addEventListener('click',function(e){
       if(!areaSpell)return;
       if(typeof setPlugin==='function'&&!pluginOn('area-efeito'))setPlugin('area-efeito',true);
       if(typeof MAPUI!=='undefined'){MAPUI.tool='area';MAPUI.areaShape=fxSpellAreaShape(areaSpell.area)}
-      if(typeof BOARD!=='undefined'){BOARD.tool='area';BOARD.areaShape=fxSpellAreaShape(areaSpell.area)}
       openSheet('mapa');
       toast('Área de '+areaSpell.name+' ('+areaSpell.area+'): clique na origem no mapa e arraste para medir.');
       return;
@@ -698,7 +697,12 @@ renderSheetBody=function(){
       var btn=document.createElement('button');
       btn.type='button';btn.className='fx-hub-btn';
       btn.dataset.act='open-sheet';btn.dataset.tab='magias';
-      btn.innerHTML='<strong>Magias e habilidades</strong><span>Biblioteca por personagem: usar posta o cartão no chat e gasta o recurso da ficha</span>';
+      /* Frente 14: mesmo símbolo+tooltip do resto do hub */
+      btn.classList.add('fx-icon-btn');
+      btn.setAttribute('aria-label','Magias e habilidades — Biblioteca por personagem: usar posta o cartão no chat e gasta o recurso da ficha');
+      btn.dataset.fxTip='Magias e habilidades';
+      btn.dataset.fxTipDesc='Biblioteca por personagem: usar posta o cartão no chat e gasta o recurso da ficha';
+      btn.innerHTML=fxIcon('magias');
       target.appendChild(btn);
     }
   }

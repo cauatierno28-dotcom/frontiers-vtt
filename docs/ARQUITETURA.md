@@ -45,22 +45,21 @@ módulos de `src/` (o teste confere), e esse arquivo, assim como
 | `dados/05-bandeja-de-dados.js` | bandeja estilo Owlbear, física e recibo |
 | `ficha/06-minha-mesa-e-trackers.js` | ficha das barrinhas, +, trackers |
 | `tokens/07-foto-vira-personagem.js` | foto importada vira token |
-| `grids/08-editor-e-movimentacao.js` | editor e movimento (dormente na navegação) |
-| `narrativa/09-narrativa-dirigida.js` | narrativa (removida da navegação) |
+| `grids/08-tokens-no-mapa.js` | foto vira peça na cena (destino nomeado, papel validado) |
+| `mesa/09-tabuleiro-compartilhado.js` | peças/pausa/trava compartilhadas entre mestre e jogadores |
 | `caderno/10-caderno-e-pistas.js` | notas, pistas e sigilo |
 | `ui/11-folha-lateral.js` | folha lateral, abas e sussurros |
 | `grids/12-mapa-do-mestre-e-grids.js` | mapa importado e painel de grids |
 | `plugins/13-central-de-plugins.js` | ligar/desligar plugins |
 | `plugins/14-extensoes.js` | calendário, PDF, Outliner, música em loop |
 | `testes/15-testes-de-aceitacao.js` | testes dentro do site |
-| `grids/16-objetos-e-terreno.js` | objetos pintados e terreno |
-| `grids/17-gerador-de-cenario.js` | gerador de cenário (dormente) |
+| `grids/16-mapa-importado.js` | redesenho do mapa importado (Frente 14) |
+| `grids/17-ambiente-e-sons.js` | clima, luz, SoundPad, reações, temporizadores |
 | `ui/18-trilho-e-paineis.js` | trilho lateral único e painéis |
 | `rede/19-nuvem.js` | ponte com o servidor da Frente 2 |
 | `imersao/20-graficos-e-imersao.js` | paredes, visão, clima, documentos, portais (Frente 3) |
 | `conta/21-contas-de-usuario.js` | cadastro, login, perfil, minhas mesas, convites (Frente 4) |
 | `facilidade/22-facilidade-cobalto.js` | gavetas, ajuda, temas por pessoa, macros, ficha arrastável, carregamento preguiçoso, PWA (Frente 5) |
-| `preparacao/23-preparacao-do-mestre.js` | editor de mapas, atlas, biblioteca da conta, encontros, ferramentas de cena, caderno por trecho, Universal VTT (Frente 6) |
 | `nucleo/24-estado-e-migracao.js` | estado no formato antigo, migração, filtro de sigilo, demonstração (Frente 7) |
 | `nucleo/25-landing-e-sessao.js` | tela inicial, criar/entrar, minhas mesas, importar/exportar (Frente 7) |
 | `nucleo/26-tabuleiro.js` | mapa, grade, tokens arrastáveis, névoa, ping, zoom (Frente 7) |

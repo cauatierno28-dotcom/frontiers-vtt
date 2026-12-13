@@ -415,28 +415,31 @@ function tabMapa(){
           ?'Oculto dos jogadores: eles veem a tela de espera, sem mapa, tokens ou spoiler. Troque a cena, o mapa e os tokens com calma — nada chega neles até você mostrar.'
           :'Visível para todo mundo. Oculte para preparar a próxima sala em segredo: os jogadores veem uma tela de espera e você continua vendo tudo.')+
       '</p>'+
-      '<button type="button" class="fx-btn primary" data-act="curtain-toggle" style="width:100%;min-height:52px;font-size:16px">'+
-        (curtainActive()?'Mostrar tabuleiro aos jogadores':'Ocultar tabuleiro dos jogadores')+'</button></div>';
+      '<button type="button" class="fx-icon-btn fx-curtain-icon-btn'+(curtainActive()?' on':'')+'" data-act="curtain-toggle" aria-pressed="'+curtainActive()+'" aria-label="'+(curtainActive()?'Mostrar tabuleiro aos jogadores':'Ocultar tabuleiro dos jogadores')+'"'+fxTipAttrs(curtainActive()?'Mostrar tabuleiro':'Ocultar tabuleiro',curtainActive()?'Os jogadores voltam a ver a cena':'Esconde o tabuleiro inteiro, sem spoiler')+'>'+fxIcon(curtainActive()?'olho':'olhoCortado')+'</button></div>';
   }
   /* linhas do grid — aparecer / sumir (só as linhas, não o tabuleiro) */
-  html+='<button type="button" class="fx-grid-toggle '+(m.visible?'on':'off')+'" data-act="map-grid-toggle" '+(host?'':'disabled')+
-    ' aria-pressed="'+m.visible+'">'+
-    (m.visible?'◉ Linhas do grid aparecendo — toque para sumir':'○ Linhas do grid escondidas — toque para aparecer')+'</button>';
+  html+='<div class="fx-row" style="margin-top:10px;align-items:center">'+
+    '<button type="button" class="fx-icon-btn fx-grid-toggle '+(m.visible?'on':'off')+'" data-act="map-grid-toggle" '+(host?'':'disabled')+
+    ' aria-pressed="'+m.visible+'" aria-label="Linhas do grid '+(m.visible?'aparecendo — tocar para sumir':'escondidas — tocar para aparecer')+'"'+
+    fxTipAttrs('Linhas do grid',m.visible?'Aparecendo — tocar some só as linhas':'Escondidas — tocar mostra as linhas')+'>'+fxIcon('grids')+'</button>'+
+    '<span class="fx-muted">'+(m.visible?'Linhas do grid aparecendo':'Linhas do grid escondidas')+'</span></div>';
   if(!host)html+='<p class="fx-muted" style="text-align:center;margin:6px 0 0">Quem mostra e esconde as linhas do grid é o mestre.</p>';
   /* ferramentas do mapa (plugins) */
-  var tools=[['mover','Mover tokens']];
-  if(pluginOn('regua'))tools.push(['regua','Régua']);
-  if(pluginOn('area-efeito'))tools.push(['area','Área de efeito']);
-  if(pluginOn('notas-adesivas')&&host)tools.push(['pin','Nota adesiva']);
+  var tools=[['mover','Mover tokens','mover']];
+  if(pluginOn('regua'))tools.push(['regua','Régua','regua']);
+  if(pluginOn('area-efeito'))tools.push(['area','Área de efeito','area']);
+  if(pluginOn('notas-adesivas')&&host)tools.push(['pin','Nota adesiva','pin']);
   if(tools.length>1||host){
-    html+='<div class="fx-row" style="margin-top:10px" role="group" aria-label="Ferramenta do mapa">'+
+    html+='<div class="fx-row fx-map-tools" style="margin-top:10px" role="toolbar" aria-label="Ferramentas do mapa">'+
       tools.map(function(t){
-        return '<button class="fx-chip" data-act="map-tool" data-tool="'+t[0]+'" aria-pressed="'+(MAPUI.tool===t[0])+'">'+t[1]+'</button>';
+        return '<button type="button" class="fx-icon-btn fx-tool-btn'+(MAPUI.tool===t[0]?' on':'')+'" data-act="map-tool" data-tool="'+t[0]+'" aria-pressed="'+(MAPUI.tool===t[0])+'" aria-label="Ferramenta: '+t[1]+'"'+fxTipAttrs(t[1])+'>'+fxIcon(t[2])+'</button>';
       }).join('')+
       (MAPUI.tool==='area'
-        ?[['circulo','Círculo'],['cone','Cone'],['linha','Linha']].map(function(s){
-            return '<button class="fx-chip" data-act="map-area-shape" data-shape="'+s[0]+'" aria-pressed="'+((MAPUI.areaShape||'circulo')===s[0])+'">'+s[1]+'</button>';
-          }).join('')+'<button class="fx-chip" data-act="map-area-clear">Limpar área</button>':'')+
+        ?'<span class="core-tools-sep" aria-hidden="true"></span>'+
+          [['circulo','Área em círculo'],['cone','Área em cone'],['linha','Área em linha']].map(function(s){
+            return '<button type="button" class="fx-icon-btn fx-tool-btn'+((MAPUI.areaShape||'circulo')===s[0]?' on':'')+'" data-act="map-area-shape" data-shape="'+s[0]+'" aria-pressed="'+((MAPUI.areaShape||'circulo')===s[0])+'" aria-label="'+s[1]+'"'+fxTipAttrs(s[1])+'>'+fxIcon(s[0])+'</button>';
+          }).join('')+
+          '<button type="button" class="fx-icon-btn fx-tool-btn" data-act="map-area-clear" aria-label="Limpar área e régua do mapa"'+fxTipAttrs('Limpar área')+'>'+fxIcon('limpar')+'</button>':'')+
       '</div>';
     if(MAPUI.tool==='pin'){
       html+='<div class="fx-row" style="margin-top:8px"><input class="fx-input" id="fx-pin-text" placeholder="Texto da nota (ex.: armadilha aqui)" style="flex:1">'+
@@ -458,8 +461,9 @@ function tabMapa(){
       '<span class="fx-row"><button class="fx-btn small" data-act="placed-hp" data-id="'+pl.id+'" data-amount="-5" aria-label="Tirar 5 de PV">−5 PV</button>'+
       '<button class="fx-btn small" data-act="placed-hp" data-id="'+pl.id+'" data-amount="-1" aria-label="Tirar 1 de PV">−1</button>'+
       '<button class="fx-btn small" data-act="placed-hp" data-id="'+pl.id+'" data-amount="1" aria-label="Curar 1 de PV">+1</button></span>'+
-      (host?'<span class="fx-row"><button class="fx-btn small" data-act="placed-lock" data-id="'+pl.id+'">'+(pl.locked?'Destravar':'Travar')+'</button>'+
-      '<button class="fx-btn small danger" data-act="placed-remove" data-id="'+pl.id+'">Retirar</button></span>':'')+'</div></div>';
+      (host?'<span class="fx-row">'+
+      '<button type="button" class="fx-icon-btn fx-tool-btn" data-act="placed-lock" data-id="'+pl.id+'" aria-pressed="'+!!pl.locked+'" aria-label="'+(pl.locked?'Destravar':'Travar')+' a peça '+esc(tk.name||'token')+'"'+fxTipAttrs(pl.locked?'Destravar peça':'Travar peça')+'>'+fxIcon(pl.locked?'cadeadoAberto':'cadeado')+'</button>'+
+      '<button type="button" class="fx-icon-btn fx-tool-btn danger" data-act="placed-remove" data-id="'+pl.id+'" aria-label="Retirar a peça '+esc(tk.name||'token')+' do mapa"'+fxTipAttrs('Retirar do mapa')+'>'+fxIcon('apagar')+'</button></span>':'')+'</div></div>';
     }).join('')+'</div>';
   }else{
     html+='<p class="fx-muted" style="margin-top:10px">Nenhum token no mapa. Importe a foto do personagem em <button class="fx-btn small" data-act="open-sheet" data-tab="tokens">Tokens</button> e toque em “Colocar no mapa”.</p>';

@@ -103,7 +103,7 @@ function noteEditorHtml(note){
     '<div class="fx-grid2"><label class="fx-field">Para (nome na sala; vazio = grupo)<input id="ne-share-to" value="'+esc(note.toName)+'" placeholder="Ex.: Lia"></label>'+
     '<label class="fx-field">Título do compartilhamento<input id="ne-share-title" value="'+esc(note.title)+'"></label></div>'+
     '<div class="fx-row" style="margin-top:8px"><button class="fx-btn primary" data-act="note-share" data-id="'+note.id+'">Compartilhar trecho selecionado / nota</button>'+
-    '<button class="fx-btn" data-act="note-pin-map" data-id="'+note.id+'">Pin no cenário</button>'+
+    '<button class="fx-btn" data-act="note-pin-map" data-id="'+note.id+'">Pin no mapa</button>'+
     '<button class="fx-btn" data-act="note-save" data-id="'+note.id+'">Salvar</button>'+
     '<button class="fx-btn" data-act="note-close">Fechar</button></div>'+
     ((note.versions&&note.versions.length)?'<h3 style="margin-top:12px">Histórico de versões</h3><div class="fx-list">'+
@@ -127,7 +127,7 @@ function tabSessao(){
       return '<div class="fx-item"><strong>'+esc(p.name)+'</strong> <span class="fx-pill">'+esc(p.role)+'</span>'+(p.me?' <span class="fx-pill copper">você</span>':'')+'</div>'}).join('')+'</div>'+
     '<p class="fx-muted">Papéis: mestre, comestre, jogador, espectador e TV — permissão por recurso e operação; o que não foi autorizado é negado. A pausa permite consultar, conversar e mover a câmera, e bloqueia alterações de jogo até retomar (exceto correções explícitas do mestre). A trava vale para mouse, toque, teclado, menu e automação.</p></div>';
   html+='<div class="fx-card"><h3>Ver como… (prévia de sigilo)</h3>'+
-    '<p class="fx-muted">A visão é gerada só com os dados daquele público — mapa, iniciativa, chat, alvos, dados, atlas, notas, trackers e exportações seguem a mesma regra. Ocultar o Vigia retira nome, PV e posição também da iniciativa.</p>'+
+    '<p class="fx-muted">A visão é gerada só com os dados daquele público — mapa, iniciativa, chat, alvos, dados, notas, trackers e exportações seguem a mesma regra. Ocultar o Vigia retira nome, PV e posição também da iniciativa.</p>'+
     '<div class="fx-row"><select class="fx-input" id="fx-view-as" style="flex:1">'+
       '<option value="eu">Eu ('+esc(ME.name)+')</option><option value="tv">TV do grupo</option>'+
       presence.filter(function(p){return !p.me}).map(function(p){return '<option value="'+esc(p.playerId)+'" '+(SHEET.viewAs===p.playerId?'selected':'')+'>'+esc(p.name)+'</option>'}).join('')+
@@ -284,13 +284,6 @@ function runTests(){
     if('total' in receipt||'faces' in receipt)throw new Error('vazou');
     return 'autor vê só “jogada registrada para o mestre”';
   });
-  check('Gênesis movimento: 3 diagonais = 3 m de 8 m; uma difícil = 4 m',function(){
-    var sc=newScenario('teste');sc.cells['2,2']={terrain:'dificil'};
-    var route=routeCells(0,0,3,3);
-    var normal=routeCost(newScenario('t'),route),difficult=routeCost(sc,route);
-    if(normal!==3||difficult!==4)throw new Error(normal+'/'+difficult);
-    return 'restam 5 m no caso normal';
-  });
   check('Calibração: 5 casas em 350 px → 70 px/casa',function(){
     if(350/5!==70)throw new Error('conta errada');
     return '70 px por casa';
@@ -339,13 +332,6 @@ function runTests(){
     var threshold=function(pointerType){return pointerType==='touch'?8:4};
     if(!(2<threshold('mouse')&&2<threshold('touch')))throw new Error('limiar errado');
     return '2 px = seleção, não jogada';
-  });
-  check('Parede fechada bloqueia a rota; porta aberta libera',function(){
-    var sc=newScenario('t');sc.walls['0,0:E']=true;
-    if(!wallBetween(sc,[0,0],[1,0]))throw new Error('parede não bloqueou');
-    delete sc.walls['0,0:E'];sc.doors['0,0:E']='aberta';
-    if(wallBetween(sc,[0,0],[1,0]))throw new Error('porta aberta bloqueou');
-    return 'parede/porta respeitadas';
   });
   check('Distribuição do d20: 20.000 rolagens, cada face perto de 5%',function(){
     var counts=Array.from({length:20},function(){return 0}),n=20000;
@@ -435,45 +421,8 @@ function tabTestes(){
     '<li>A autoridade é o aparelho do mestre (confiança declarada); independência total exigiria serviço separado.</li>'+
     '<li>A sala vive enquanto a mesa do mestre estiver aberta; sem nuvem, trocar de aparelho pede backup exportado.</li>'+
     '<li>Rede real entre dois aparelhos, seis jogadores e toque físico seguem <strong>não testados</strong> nesta entrega.</li>'+
-    '<li>O mapa é a foto que o mestre importa, com grids customizáveis que aparecem e somem para todo mundo; o atlas do mundo continua sendo o mapa de lugares.</li>'+
+    '<li>O mapa é a foto que o mestre importa, com grids customizáveis que aparecem e somem para todo mundo; sem editor de cenário no caminho.</li>'+
     '<li>Mesa livre sem sistema é o padrão; sistema é opção escondida, sem catálogo nem conteúdo cobrado.</li></ul></div>';
   html+='<div class="fx-card"><h3>Origem desta versão</h3><p class="fx-muted">O projeto chegou como HTML compilado (sem código-fonte separado). Uma cópia do arquivo original foi preservada antes da edição; campanhas, imagens, propriedade e fichas existentes não foram apagadas nem migradas à força. A geometria do D10/D12 e os rótulos de dezenas também foram corrigidos no pacote original.</p></div>';
   return html;
 }
-
-/* ---------- tabuleiro: edição, movimento, régua, câmera ---------- */
-function bindBoard(){
-  var canvas=$('#fx-board');if(!canvas)return;
-  var sc=activeScenario();
-  drawScenario(canvas,sc,{placed:S.board.placed});
-  if(canvas.dataset.bound)return;canvas.dataset.bound='1';
-  var pointers={},pinchStart=null,spaceDown=false;
-  canvas.addEventListener('keydown',function(e){
-    if(e.code==='Space'){spaceDown=true;e.preventDefault()}
-    if(e.key==='Escape'){BOARD.preview=null;BOARD.ruler=null;setMoveStatus('Prévia descartada. Nada foi gasto.');redraw()}
-    if(BOARD.preview&&BOARD.preview.placedId&&e.key.indexOf('Arrow')===0){
-      e.preventDefault();
-      var d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
-      BOARD.preview.dest=[clamp(BOARD.preview.dest[0]+d[0],0,sc.cols-1),clamp(BOARD.preview.dest[1]+d[1],0,sc.rows-1)];
-      updatePreviewRoute(sc);redraw();showMoveConfirm(sc);
-    }
-    if(e.key==='Enter'&&BOARD.preview&&BOARD.preview.placedId){confirmMove(sc)}
-  });
-  canvas.addEventListener('keyup',function(e){if(e.code==='Space')spaceDown=false});
-  canvas.addEventListener('wheel',function(e){
-    e.preventDefault();
-    var rect=canvas.getBoundingClientRect();
-    var mx=e.clientX-rect.left,my=e.clientY-rect.top;
-    var old=BOARD.camera.z;
-    BOARD.camera.z=clamp(old*(e.deltaY<0?1.12:0.89),0.35,3);
-    BOARD.camera.x=mx-(mx-BOARD.camera.x)*(BOARD.camera.z/old);
-    BOARD.camera.y=my-(my-BOARD.camera.y)*(BOARD.camera.z/old);
-    redraw();
-  },{passive:false});
-  function redraw(){drawScenario(canvas,activeScenario(),{placed:S.board.placed})}
-  canvas._redraw=redraw;
-  canvas.addEventListener('pointerdown',function(e){
-    canvas.focus();canvas.setPointerCapture&&canvas.setPointerCapture(e.pointerId);
-    pointers[e.pointerId]={x:e.clientX,y:e.clientY,type:e.pointerType};
-    if(Object.keys(pointers).length===2){
-      

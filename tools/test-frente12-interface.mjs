@@ -141,8 +141,10 @@ check('guia manda tocar em Rolar 1d20 (não no d20)',
   inicial.includes('Toque em <b>Rolar 1d20</b>') &&
   !inicial.includes('toque no <b>d20</b>'));
 check('botão da bandeja mostra a fórmula',
-  bandeja.includes('">Rolar \'+esc(opp?opp.formula:formula)') &&
-  bandeja.includes('O dado já vem pronto'));
+  // Frente 14 (vídeo): pílula ROLAR no centro + fórmula na legenda da bandeja
+  bandeja.includes('fx14-rollpill') &&
+  bandeja.includes('aria-label="Rolar \'+esc(formulaKey)') &&
+  bandeja.includes('fx14-formula'));
 
 /* ---------- 7. salvo: aparelho ≠ servidor ---------- */
 check('três estados de salvamento separados',

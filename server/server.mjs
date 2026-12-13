@@ -1,4 +1,4 @@
-// Frontiers VTT — servidor das Frentes 2 a 9 (nuvem, imersão, contas, facilidade, preparação, núcleo, página inicial, mesas livres e públicas).
+// Frontiers VTT — servidor (nuvem, imersão, contas, facilidade, núcleo, página inicial, mesas livres e públicas; Frente 14: sem preparação/editor).
 // Node >= 18, ZERO dependências: HTTP + Server-Sent Events.
 // Autoridade da sala no servidor: rolagem oficial única gerada e
 // registrada aqui, permissões por papel, sigilo por destinatário
@@ -424,10 +424,10 @@ function scrubAutoLog(room, session, plus) {
     return visibleIds.has(m[1]); // linha com total só p/ quem vê a rolagem
   });
 }
-// Frentes 3 e 6: sigilo por destinatário dentro do estado salvo.
-// Documento não entregue, passagem secreta, preparação do mestre,
-// atlas, biblioteca local, encontros, caderno privado, narrativa e
-// estado completo da campanha NUNCA viajam para jogador/espectador.
+// Sigilo por destinatário dentro do estado salvo. Documento não
+// entregue, passagem secreta, caderno privado e estado completo da
+// campanha NUNCA viajam para jogador/espectador. Frente 14: dados
+// antigos de preparação/editor/narrativa também nunca viajam.
 function stateFor(room, session, state) {
   if (!state) return state;
   const clone = JSON.parse(JSON.stringify(state));
@@ -447,7 +447,7 @@ function stateFor(room, session, state) {
     scrubAutoLog(room, session, clone.plus);
   }
   if (session.role === 'mestre') return clone;
-  // O estado completo do app contém cenas em preparação e segredos.
+  // O estado completo do app contém cenas secretas e segredos.
   delete clone.completo;
   // Frente 7: núcleo próprio — jogador/espectador só recebem a cena
   // ao vivo, peças visíveis e o que foi revelado. O resto nem viaja.
@@ -486,16 +486,9 @@ function stateFor(room, session, state) {
   }
   const plus = clone.plus;
   if (plus && typeof plus === 'object') {
-    delete plus.prep;
-    delete plus.library;
-    // Só cenário já publicado pode acompanhar o estado público.
-    if (Array.isArray(plus.scenarios)) {
-      plus.scenarios = plus.scenarios.filter((sc) => sc && sc.published)
-        .map((sc) => { const c = { ...sc }; delete c.atlasPath; delete c.gmNotes; return c; });
-    }
-    if (plus.narrative && typeof plus.narrative === 'object') {
-      plus.narrative = { stage: plus.narrative.stage || null, liveId: plus.narrative.liveId || null };
-    }
+    // Frente 14: áreas removidas não viajam nem de campanha antiga.
+    for (const k of ['prep', 'library', 'scenarios', 'activeScenarioId',
+      'narrative', 'sceneToolsPublic', 'sharedNotebook']) delete plus[k];
     if (Array.isArray(plus.notes)) {
       plus.notes = plus.notes.filter((n) => n && (n.audience === 'recebida' || n.audience === 'grupo' ||
         n.sharedWith === session.playerId || n.toId === session.playerId ||
@@ -520,12 +513,6 @@ function stateFor(room, session, state) {
       im.portals = (im.portals || []).filter((o) => !o.secret);
       im.documents = (im.documents || []).filter((d) =>
         d.delivered && (d.audience === 'todos' || d.audience === session.playerId));
-    }
-    // Compartilhamento seletivo do caderno do mestre: só o trecho
-    // explicitamente liberado para esta pessoa ou para toda a mesa.
-    const shared = plus.sharedNotebook;
-    if (Array.isArray(shared)) {
-      plus.sharedNotebook = shared.filter((x) => x && (x.audience === 'todos' || x.audience === session.playerId));
     }
     // Frente 13 (ferramentas+magias): a biblioteca de magias é por
     // personagem/pessoa. Privada não viaja; "mestre" só dono+mestre;
@@ -636,114 +623,6 @@ const emitPresence = (room) => {
 };
 
 
-/* ---------------- biblioteca reutilizável (Frente 6) ----------------
-   Fica na conta do mestre, fora de qualquer sala: o mesmo mapa,
-   token, documento, encontro, objeto, atlas ou caderno pode ser
-   reaproveitado em outra mesa. Só o dono lê, altera ou aplica. */
-const LIBRARY_KINDS = ['mapa', 'token', 'documento', 'encontro', 'objeto', 'atlas', 'caderno'];
-function libraryOf(user) {
-  if (!db.libraries || typeof db.libraries !== 'object') db.libraries = {};
-  if (!Array.isArray(db.libraries[user.id])) db.libraries[user.id] = [];
-  return db.libraries[user.id];
-}
-function publicLibraryItem(item) {
-  return { id: item.id, kind: item.kind, name: item.name, data: item.data,
-    createdAt: item.createdAt, updatedAt: item.updatedAt };
-}
-function validateLibraryInput(body) {
-  const kind = String(body.kind || '');
-  const name = String(body.name || '').trim().slice(0, 90);
-  if (!LIBRARY_KINDS.includes(kind)) throw new Error('Tipo de item da biblioteca inválido.');
-  if (!name) throw new Error('Dê um nome ao item da biblioteca.');
-  if (!body.data || typeof body.data !== 'object' || Array.isArray(body.data)) {
-    throw new Error('O item da biblioteca precisa de dados.');
-  }
-  if (JSON.stringify(body.data).length > 3 * 1024 * 1024) {
-    throw new Error('Item grande demais para a biblioteca (máx. 3 MB).');
-  }
-  return { kind, name, data: JSON.parse(JSON.stringify(body.data)) };
-}
-function ensureRoomPlus(room) {
-  if (!room.state || typeof room.state !== 'object') room.state = {};
-  if (!room.state.plus || typeof room.state.plus !== 'object') room.state.plus = {};
-  const plus = room.state.plus;
-  if (!Array.isArray(plus.scenarios)) plus.scenarios = [];
-  if (!Array.isArray(plus.tokens)) plus.tokens = [];
-  if (!plus.immersion || typeof plus.immersion !== 'object') {
-    plus.immersion = { timeOfDay: 'tarde', weather: 'nenhum', camera: 'cima', vision: true,
-      segments: [], objects: [], documents: [], portals: [], roofAuto: true, revision: 0 };
-  }
-  for (const k of ['segments', 'objects', 'documents', 'portals']) {
-    if (!Array.isArray(plus.immersion[k])) plus.immersion[k] = [];
-  }
-  if (!plus.prep || typeof plus.prep !== 'object') plus.prep = {};
-  for (const k of ['atlas', 'encounters', 'notebook', 'libraryObjects']) {
-    if (!Array.isArray(plus.prep[k])) plus.prep[k] = [];
-  }
-  return plus;
-}
-function remapAtlas(nodes) {
-  const map = new Map();
-  const list = Array.isArray(nodes) ? nodes : [];
-  for (const n of list) map.set(n.id, 'atlas-' + randomBytes(6).toString('hex'));
-  return list.map((n) => ({ ...JSON.parse(JSON.stringify(n)), id: map.get(n.id),
-    parentId: n.parentId ? (map.get(n.parentId) || null) : null }));
-}
-function applyLibraryItem(room, item) {
-  const plus = ensureRoomPlus(room);
-  const data = JSON.parse(JSON.stringify(item.data || {}));
-  if (item.kind === 'mapa') {
-    if (data.scenario && typeof data.scenario === 'object') {
-      const sc = data.scenario;
-      const i = plus.scenarios.findIndex((x) => x && x.id === sc.id);
-      if (i >= 0) plus.scenarios[i] = sc; else plus.scenarios.push(sc);
-      plus.activeScenarioId = sc.id;
-    }
-    if (data.map) plus.map = data.map;
-    if (data.immersion) plus.immersion = data.immersion;
-    if (data.board) plus.board = data.board;
-  } else if (item.kind === 'token') {
-    const tk = data.token || data;
-    tk.id = 'token-' + randomBytes(6).toString('hex');
-    plus.tokens.push(tk);
-  } else if (item.kind === 'documento') {
-    const doc = data.document || data;
-    doc.id = 'doc-' + randomBytes(6).toString('hex');
-    doc.delivered = false; // reaproveitar nunca entrega sozinho
-    plus.immersion.documents.push(doc);
-  } else if (item.kind === 'encontro') {
-    const enc = data.encounter || data;
-    enc.id = 'encontro-' + randomBytes(6).toString('hex');
-    plus.prep.encounters.push(enc);
-  } else if (item.kind === 'objeto') {
-    const obj = data.object || data;
-    obj.id = 'objeto-' + randomBytes(6).toString('hex');
-    plus.prep.libraryObjects.push(obj);
-    if (obj.immersionObject) {
-      const io = { ...obj.immersionObject, id: 'objeto-' + randomBytes(6).toString('hex') };
-      plus.immersion.objects.push(io);
-    }
-  } else if (item.kind === 'atlas') {
-    plus.prep.atlas.push(...remapAtlas(data.atlas || data.nodes || []));
-  } else if (item.kind === 'caderno') {
-    const notes = Array.isArray(data.notebook) ? data.notebook : [data.note || data];
-    for (const n of notes) {
-      if (n && typeof n === 'object') plus.prep.notebook.push({ ...n, id: 'nota-' + randomBytes(6).toString('hex') });
-    }
-  }
-  room.stateRevision += 1;
-  room.stateAt = Date.now();
-}
-
-/* cadeado com senha da cena: a senha nunca fica no estado público;
-   o servidor guarda só scrypt+salt e valida a tentativa. */
-const lockAttempts = new Map();
-function publicLock(room, lock, session) {
-  const unlocked = session.role === 'mestre' || (lock.unlockedBy || []).includes(session.playerId);
-  return { id: lock.id, name: lock.name, hint: lock.hint || '', unlocked,
-    reward: unlocked ? (lock.reward || '') : '', createdAt: lock.createdAt };
-}
-
 /* ---------------- salvamento sem apagar o grupo (Frente 12) ----------------
    O chat vive dentro do estado do mapa (core.log) e só o mestre
    salva o estado inteiro. Se a cópia dele é antiga (ele não aplicou
@@ -764,6 +643,10 @@ function sanitizeIncomingState(state) {
     delete clone.plus.rolls;
     delete clone.plus.lastReceipt;
     delete clone.plus.simRolls;
+    // Frente 14: cliente antigo não ressuscita preparação/editor/
+    // narrativa/biblioteca — o estado salvo já nasce limpo.
+    for (const k of ['prep', 'library', 'scenarios', 'activeScenarioId',
+      'narrative', 'sceneToolsPublic', 'sharedNotebook']) delete clone.plus[k];
     if (Array.isArray(clone.plus.autoLog)) {
       clone.plus.autoLog = clone.plus.autoLog.filter(
         (e) => !/Rolagem\s+#\d+/.test(String((e && e.text) || '')));
@@ -894,7 +777,7 @@ async function serveIndex(req, res) {
     return res.end('dist/ não encontrado — rode npm run build');
   }
 }
-async function serveStatic(req, res, pathname) {
+async function serveStatic(req, res, pathname, search = '') {
   let rel;
   try { rel = decodeURIComponent(pathname); }
   catch { res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('caminho inválido'); }
@@ -918,9 +801,16 @@ async function serveStatic(req, res, pathname) {
       'Content-Length': entry.data.length });
     return res.end(req.method === 'HEAD' ? undefined : entry.data);
   }
+  // Frente 14: arquivo com ?v=<hash> é imutável (URL nova a cada
+  // mudança). Sem versão, JS/CSS revalidam sempre — era o max-age
+  // de 24h sem versão que prendia a tela antiga no celular.
+  const versioned = /[?&]v=[a-f0-9]{6,}/.test(search || '');
+  const revalidate = /\.(?:js|css|html)$/.test(rel);
   const headers = {
     'Content-Type': entry.type,
-    'Cache-Control': 'public, max-age=86400',
+    'Cache-Control': versioned
+      ? 'public, max-age=31536000, immutable'
+      : revalidate ? 'no-cache' : 'public, max-age=86400',
     ETag: entry.etag, Vary: 'Accept-Encoding',
   };
   if (req.headers['if-none-match'] === entry.etag) {
@@ -1069,39 +959,6 @@ async function api(req, res, url) {
     return send(req, res, 200, { rooms: mine });
   }
 
-  if (url.pathname === '/api/me/library' && (req.method === 'GET' || req.method === 'POST')) {
-    const user = accountOf(req);
-    if (!user) return send(req, res, 401, { error: 'Faça login para usar sua biblioteca.' });
-    if (req.method === 'GET') return send(req, res, 200, { items: libraryOf(user).map(publicLibraryItem) });
-    const body = await readBody(req);
-    let input;
-    try { input = validateLibraryInput(body); } catch (e) { return send(req, res, 400, { error: e.message }); }
-    const item = { id: 'bib-' + randomBytes(8).toString('hex'), ...input,
-      createdAt: Date.now(), updatedAt: Date.now() };
-    libraryOf(user).push(item);
-    await persistNow();
-    return send(req, res, 201, { item: publicLibraryItem(item) });
-  }
-  if (parts[0] === 'api' && parts[1] === 'me' && parts[2] === 'library' && parts[3] &&
-      (req.method === 'PUT' || req.method === 'DELETE')) {
-    const body = req.method === 'PUT' ? await readBody(req) : {};
-    const user = accountOf(req, body);
-    if (!user) return send(req, res, 401, { error: 'Faça login para usar sua biblioteca.' });
-    const list = libraryOf(user);
-    const idx = list.findIndex((x) => x.id === parts[3]);
-    if (idx < 0) return send(req, res, 404, { error: 'Item da biblioteca não encontrado.' });
-    if (req.method === 'DELETE') {
-      list.splice(idx, 1);
-      await persistNow();
-      return send(req, res, 200, { ok: true });
-    }
-    let input;
-    try { input = validateLibraryInput({ ...list[idx], ...body }); } catch (e) { return send(req, res, 400, { error: e.message }); }
-    list[idx] = { ...list[idx], ...input, updatedAt: Date.now() };
-    await persistNow();
-    return send(req, res, 200, { item: publicLibraryItem(list[idx]) });
-  }
-
   if (parts[0] === 'api' && parts[1] === 'invites' && parts[2]) {
     const invite = db.invites[sha(parts[2])];
     if (!invite || invite.expiresAt <= Date.now() || invite.uses >= invite.maxUses) {
@@ -1129,7 +986,7 @@ async function api(req, res, url) {
   }
 
   // Frente 9: lista pública de mesas abertas. Só nome, descrição,
-  // quantas pessoas e vagas — estado, segredo e preparação nunca saem.
+  // quantas pessoas e vagas — estado e segredo nunca saem.
   if (req.method === 'GET' && url.pathname === '/api/public-rooms') {
     const rooms = Object.values(db.rooms)
       .filter((room) => room.publicOpen)
@@ -1170,22 +1027,6 @@ async function api(req, res, url) {
   if (!room) return send(req, res, 404, { error: 'Sala não encontrada. Confira o código.' });
   const action = parts[3] || '';
 
-
-  if (req.method === 'POST' && action === 'library' && parts[4] && parts[5] === 'apply') {
-    const body = await readBody(req).catch(() => ({}));
-    const account = accountOf(req, body);
-    if (!account) return send(req, res, 401, { error: 'Faça login para reaproveitar sua biblioteca.' });
-    if (memberRole(room, account) !== 'mestre') {
-      return send(req, res, 403, { error: 'Só o mestre aplica itens da biblioteca nesta mesa.' });
-    }
-    const item = libraryOf(account).find((x) => x.id === parts[4]);
-    if (!item) return send(req, res, 404, { error: 'Item da biblioteca não encontrado.' });
-    applyLibraryItem(room, item);
-    await persistNow();
-    emit(room, (s) => stateEventData(room, s, 'library', null));
-    return send(req, res, 200, { ok: true, item: { id: item.id, kind: item.kind, name: item.name },
-      stateRevision: room.stateRevision, confirmedRevision: room.stateRevision });
-  }
 
   if (req.method === 'POST' && action === 'join') {
     const body = await readBody(req);
@@ -1398,56 +1239,6 @@ async function api(req, res, url) {
   const session = sessionOf(room, tok);
   if (!session) return send(req, res, 401, { error: 'Sessão inválida. Entre na sala de novo.' });
 
-
-  if (action === 'locks' && req.method === 'GET' && !parts[4]) {
-    const locks = Object.values(room.locks || {}).map((lock) => publicLock(room, lock, session));
-    return send(req, res, 200, { locks });
-  }
-  if (action === 'locks' && req.method === 'POST' && !parts[4]) {
-    if (session.role !== 'mestre') return send(req, res, 403, { error: 'Só o mestre cria cadeado na cena.' });
-    const body = await readBody(req);
-    const name = String(body.name || 'Cadeado').trim().slice(0, 70);
-    const password = String(body.password || '');
-    if (password.length < 3) return send(req, res, 400, { error: 'A senha do cadeado precisa de pelo menos 3 caracteres.' });
-    room.locks = room.locks || {};
-    const lock = { id: 'cadeado-' + randomBytes(6).toString('hex'), name,
-      hint: String(body.hint || '').slice(0, 160), reward: String(body.reward || '').slice(0, 1000),
-      password: hashPassword(password), unlockedBy: [], createdAt: Date.now() };
-    room.locks[lock.id] = lock;
-    await persistNow();
-    return send(req, res, 201, { lock: publicLock(room, lock, session) });
-  }
-  if (action === 'locks' && parts[4] && parts[5] === 'attempt' && req.method === 'POST') {
-    if (session.role === 'espectador') return send(req, res, 403, { error: 'Espectador assiste, mas não tenta o cadeado.' });
-    if (room.curtain.hidden && session.role !== 'mestre') return send(req, res, 403, { error: 'O tabuleiro está oculto.' });
-    const lock = room.locks && room.locks[parts[4]];
-    if (!lock) return send(req, res, 404, { error: 'Cadeado não encontrado.' });
-    const key = room.code + '|' + lock.id + '|' + session.playerId;
-    const att = lockAttempts.get(key);
-    if (att && att.until > Date.now() && att.count >= 8) {
-      return send(req, res, 429, { error: 'Muitas tentativas neste cadeado. Espere alguns minutos.' });
-    }
-    const body = await readBody(req);
-    if (!verifyPassword(String(body.password || ''), lock.password)) {
-      const now = Date.now();
-      const rec = att && att.until > now ? att : { count: 0, until: now + 10 * 60 * 1000 };
-      rec.count += 1; rec.until = now + 10 * 60 * 1000;
-      lockAttempts.set(key, rec);
-      return send(req, res, 403, { error: 'Senha errada. O cadeado continua fechado.', attemptsLeft: Math.max(0, 8 - rec.count) });
-    }
-    lockAttempts.delete(key);
-    lock.unlockedBy = lock.unlockedBy || [];
-    if (!lock.unlockedBy.includes(session.playerId)) lock.unlockedBy.push(session.playerId);
-    await persistNow();
-    return send(req, res, 200, { ok: true, lock: publicLock(room, lock, session) });
-  }
-  if (action === 'locks' && parts[4] && req.method === 'DELETE') {
-    if (session.role !== 'mestre') return send(req, res, 403, { error: 'Só o mestre remove o cadeado.' });
-    if (!room.locks || !room.locks[parts[4]]) return send(req, res, 404, { error: 'Cadeado não encontrado.' });
-    delete room.locks[parts[4]];
-    await persistNow();
-    return send(req, res, 200, { ok: true });
-  }
 
   // Frente 7: ações do jogador no núcleo, validadas no servidor
   // (mover/reivindicar a própria peça, PV, ficha, chat, ping).
@@ -1748,7 +1539,7 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
     if (url.pathname.startsWith('/api/')) return await api(req, res, url);
-    return await serveStatic(req, res, url.pathname);
+    return await serveStatic(req, res, url.pathname, url.search);
   } catch (err) {
     // erro recuperável sem caminho interno na resposta; detalhe só no log
     if (err && err.code === 'persist_failed') {

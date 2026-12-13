@@ -22,11 +22,11 @@ const check = (name, ok, extra = '') => {
 
 const trilho = await read('src/ui/18-trilho-e-paineis.js');
 const folha = await read('src/ui/11-folha-lateral.js');
-const prep = await read('src/preparacao/23-preparacao-do-mestre.js');
 const nucleo26 = await read('src/nucleo/26-tabuleiro.js');
 const nucleo27 = await read('src/nucleo/27-paineis.js');
 const facilidade = await read('src/facilidade/22-facilidade-cobalto.js');
 const css20 = await read('src/styles/20-organizacao.css');
+const css23 = await read('src/styles/23-icones.css');
 const indexHtml = await read('src/index.html');
 
 /* ---------- bundle compila ---------- */
@@ -71,23 +71,26 @@ function navContext({ host = true, curtain = false, playerCurtain = false } = {}
 }
 {
   const gm = navContext({ host: true });
-  const labels = [...gm.__dock.matchAll(/fx-rail-label">([^<]+)</g)].map((m) => m[1]);
+  /* Frente 14 ícones: nome no tooltip/aria, não ao lado */
+  const labels = [...gm.__dock.matchAll(/data-fx-tip="([^"]+)"/g)].map((m) => m[1]);
   check('trilho tem exatamente 5 destinos', (gm.__dock.match(/<button/g) || []).length === 5,
     labels.join(' · '));
   check('ordem Mapa/Ficha/Dados/Chat/Mais',
     labels.join(',') === 'Mapa,Ficha,Dados,Chat,Mais');
   check('sem botão morto/duplicado no trilho (imersão/tokens/grids/combate/caderno/plugins/recolher fora)',
-    !/Imersão|Tokens|Grids|Combate|Caderno|Plugins|Recolher|Minha mesa/.test(gm.__dock));
+    !/data-fx-tip="(Imersão|Tokens|Grids|Combate|Caderno|Plugins|Recolher|Minha mesa)"/.test(gm.__dock) &&
+    !gm.__dock.includes('fx-rail-label'));
   check('Ficha continua sendo a ficha livre com + (data-tab minha-mesa)',
     gm.__dock.includes('data-tab="minha-mesa"') && gm.__dock.includes('barrinhas, símbolos e o +'));
   check('Chat continua um toque (proxy do painel do núcleo)',
     gm.__dock.includes('data-proxy="Chat"'));
   const gmCurtain = navContext({ host: true, curtain: true });
-  check('cortina ligada aparece no Mais do mestre (selo oculto)',
-    gmCurtain.__dock.includes('>oculto<') && gmCurtain.__dock.includes('tabuleiro oculto'));
+  check('cortina ligada aparece no Mais do mestre (selo olho cortado + tooltip)',
+    gmCurtain.__dock.includes('fx-rail-badge-ico') &&
+    gmCurtain.__dock.includes('Tabuleiro oculto dos jogadores'));
   const player = navContext({ host: false });
   check('jogador sem selo de cortina e com os mesmos 5',
-    !player.__dock.includes('>oculto<') &&
+    !player.__dock.includes('fx-rail-badge-ico') &&
     (player.__dock.match(/<button/g) || []).length === 5);
 
   const hub = gm.__hub;
@@ -95,7 +98,6 @@ function navContext({ host = true, curtain = false, playerCurtain = false } = {}
     check(`hub de Mais tem o grupo ${group}`, hub.includes(`<h3>${group}</h3>`));
   for (const [name, needle] of [
     ['ocultar/mostrar tabuleiro (cortina) primeiro no hub do mestre', 'data-act="curtain-toggle"'],
-    ['preparação do mestre', 'data-tab="preparacao"'],
     ['cenas', 'data-proxy="Cenas"'],
     ['mapa e grids', 'data-tab="mapa"'],
     ['combate', 'data-proxy="Combate"'],
@@ -114,12 +116,17 @@ function navContext({ host = true, curtain = false, playerCurtain = false } = {}
   ]) check(`hub alcança: ${name}`, hub.includes(needle));
   check('hub do mestre nomeia a cortina sem ambiguidade',
     hub.includes('Ocultar tabuleiro') && hub.includes('sem spoiler'));
+  check('hub só com símbolos: sem título/descrição visíveis, nome no tooltip+aria',
+    !hub.includes('<strong>') && hub.includes('data-fx-tip="Ocultar tabuleiro"') &&
+    (hub.match(/aria-label="/g) || []).length >= 12 &&
+    (hub.match(/<svg/g) || []).length >= 12);
 
   const hubPlayer = player.__hub;
   check('hub do jogador sem controle de mestre',
     !hubPlayer.includes('curtain-toggle') && !hubPlayer.includes('Preparação do mestre'));
-  check('hub do jogador mantém ferramentas da cena reveladas',
-    hubPlayer.includes('Ferramentas da cena'));
+  check('hub sem preparação/editor (Frente 14) para mestre e jogador',
+    !hub.includes('preparacao') && !hubPlayer.includes('preparacao') &&
+    !hub.includes('Preparação') && !hubPlayer.includes('Ferramentas da cena'));
 
   const hubCurtain = navContext({ host: false, playerCurtain: true }).__hub;
   check('sob a cortina o jogador só vê Ficha/Dados/Caderno/Ajuda (sigilo)',
@@ -134,12 +141,13 @@ function navContext({ host = true, curtain = false, playerCurtain = false } = {}
 /* ---------- gaveta sem barra de abas, com volta ---------- */
 check('gaveta não renderiza mais a barra de 11 abas',
   !folha.includes('class="fx-tabs"') && !folha.includes('data-act="sheet-tab"'));
-check('gaveta secundária volta para Mais com botão nomeado',
-  folha.includes('data-act="nav-mais"') && folha.includes('← Mais'));
+check('gaveta secundária volta para Mais com símbolo nomeado (aria/tooltip)',
+  folha.includes('data-act="nav-mais"') && folha.includes('aria-label="Voltar para Mais"') &&
+  !folha.includes('← Mais'));
 check('hub ligado na gaveta (tab mais) e título no dicionário',
   folha.includes("SHEET.tab==='mais')html=tabMaisHub()") && folha.includes("['mais','Mais']"));
-check('preparação não injeta botão no trilho',
-  !prep.includes('_renderDockPrep') && !prep.includes('dock.insertBefore'));
+check('preparação fora do bundle (Frente 14)',
+  !trilho.includes('data-tab="preparacao"') && !folha.includes('tabCenario'));
 check('estado ativo: secundário acende Mais, ficha acende Ficha',
   trilho.includes('FX_NAV_MAIS_TABS') && trilho.includes("ficha:sheetTab==='minha-mesa'"));
 
@@ -180,7 +188,10 @@ check('? no topo da mesa e no hub, com diálogo curto e Esc',
     mobile.includes('[data-nav="chat"]{order:4}') &&
     mobile.includes('[data-nav="mais"]{order:5}') &&
     mobile.includes('overflow:visible'));
-  check('hub em uma coluna no celular', mobile.includes('.fx-hub-grid{grid-template-columns:1fr}'));
+  /* Frente 14: hub virou grade de símbolos (flex), não coluna de texto */
+  check('hub de símbolos em grade flexível (camada 23, última)',
+    css23.includes('.fx-hub-grid{') && css23.includes('flex-wrap:wrap') &&
+    CSS_PARTS[CSS_PARTS.length - 1] === '23-icones.css');
 }
 
 /* ---------- leveza: 3D só na bandeja ---------- */
