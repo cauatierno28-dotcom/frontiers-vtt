@@ -19,8 +19,10 @@
     "test:preparacao": "node tools/build.mjs && node tools/test-preparacao.mjs",
     "test:nucleo": "node tools/build.mjs && node tools/test-nucleo.mjs",
     "test:inicial": "node tools/build.mjs && node tools/test-inicial.mjs",
-    "test:mesas": "node tools/build.mjs && node tools/test-mesas.mjs"
+    "test:mesas": "node tools/build.mjs && node tools/test-mesas.mjs",
+    "test:acabamento": "node tools/build.mjs && node tools/test-acabamento.mjs",
+    "encode:assets": "node tools/encode-assets.mjs"
   },
   "type": "module",
-  "version": "9.0.0"
+  "version": "10.0.0"
 }

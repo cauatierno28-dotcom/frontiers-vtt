@@ -2,7 +2,7 @@
 // Guarda a casca do site para abrir rápido e instalar como app.
 // Nunca guarda respostas da API: mesa, sigilo e rolagem são sempre
 // ao vivo no servidor.
-const CACHE = 'frontiers-v9';
+const CACHE = 'frontiers-v10';
 const SHELL = [
   './',
   'index.html',
@@ -11,6 +11,7 @@ const SHELL = [
   'css/13-facilidade.css',
   'css/16-pagina-inicial.css',
   'css/17-mesas-publicas.css',
+  'css/18-acabamento.css',
   'js/frontiers-plus.js',
   'assets/manifest.json',
   'assets/icon-192.png',

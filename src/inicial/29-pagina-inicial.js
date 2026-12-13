@@ -52,6 +52,7 @@ function homeFaq(){
 }
 function homeChangelog(){
   var items=[
+    ['Frente 10','Beleza e acabamento: artes do site viajando junto do código, direção de arte refinada e mesa com cara profissional.'],
     ['Frente 9','Mesas livres sem sistema como padrão e mesas públicas abertas com vagas, expulsão e fechamento pelo mestre.'],
     ['Frente 8','Página inicial nova e demonstração jogável sem cadastro, com guia do que tocar primeiro.'],
     ['Frente 7','Núcleo da mesa reconstruído em código próprio: abertura 55% mais leve e campanhas antigas abrindo do mesmo jeito.'],
@@ -92,6 +93,7 @@ function coreLandingHtml(){
     '<button class="fx-btn" data-home="ir-criar">Criar minha sala</button>'+
     '<button class="fx-btn" data-home="ir-entrar">Tenho um código</button></div>'+
     '<p class="home-hero-note">A demonstração “A casa das bombas” abre direto, sem conta. Leva um minuto para sentir a mesa.</p>'+
+    '<ul class="home-badges" aria-label="Resumo"><li>Grátis</li><li>Sem cadastro para jogar</li><li>Mesa livre, sem sistema</li><li>Celular e PC</li></ul>'+
     '</div></section>'+
 
     '<section class="home-audience" aria-label="Para quem é">'+
