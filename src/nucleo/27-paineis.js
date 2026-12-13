@@ -101,6 +101,7 @@ function corePanelMais(){
     }).join(''):'<p class="fx-muted">Nenhuma missão registrada.</p>')+
     '<h3>Presença</h3><p class="fx-muted">'+
       (presence.length?presence.map(function(p){return esc(p.name)+' ('+esc(p.role||'jogador')+')'}).join(' · '):'Só você por enquanto.')+'</p>'+
+    (gm?'<h3>Convidar</h3><p class="fx-muted">Toque em <b>Copiar link de convite</b> no topo e mande no grupo: quem abrir entra com o nome, sem conta. Código da sala: <b>'+esc(camp.code)+'</b>.</p>':'')+
     (gm&&typeof publicGmHtml==='function'?publicGmHtml():'')+
     '<h3>Relógio do mundo</h3><p>Dia '+st.worldClock.day+' · '+
       String(st.worldClock.hour).padStart(2,'0')+':'+String(st.worldClock.minute).padStart(2,'0')+

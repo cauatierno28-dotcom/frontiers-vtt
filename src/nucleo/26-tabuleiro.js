@@ -34,7 +34,7 @@ function coreBoardHtml(){
     '<span class="fx-muted"> · '+(gm?'você é o mestre':'jogador')+' · código '+esc(gm?camp.code:CORE.guestCode)+'</span>'+
     '<div class="fx-muted" id="core-save-state"></div></div>'+
     '<div class="core-row">'+
-    (gm?'<button class="fx-btn small" data-core-board="copy-code">Copiar código</button>':'')+
+    (gm?'<button class="fx-btn small" data-core-board="copy-code" title="Copia o link da sala para mandar no grupo">Copiar link de convite</button>':'')+
     '<button class="fx-btn small primary" id="core-save-btn" data-core-board="save">Salvar</button>'+
     '<button class="fx-btn small" data-core-board="leave">Sair da mesa</button></div></header>'+
     '<nav class="core-panels-nav" aria-label="Painéis da mesa">'+
@@ -68,7 +68,7 @@ function coreBoardHtml(){
     '<button data-core-board="zoom-in" aria-label="Aumentar zoom">+</button>'+
     (gm?'<button data-core-board="add-token">Novo token</button>'+
         '<button data-core-board="fog" aria-pressed="'+!!(sc&&sc.fogEnabled)+'">Névoa</button>':'')+
-    '<span class="fx-muted">'+esc(sc?sc.name:'')+(CORE.waiting?' · aguardando a mesa do mestre…':'')+'</span>'+
+    '<span class="fx-muted">'+esc(sc?sc.name:'')+(CORE.waiting?' · entrando… se demorar, confira o código e se o mestre já abriu a mesa':'')+'</span>'+
     '</div>'+
     coreSelectedHtml()+
     '</div>'+
@@ -169,7 +169,7 @@ document.addEventListener('click',function(e){
     else if(act==='copy-code'){
       var link=location.origin+'/sala/'+CORE.campaign.code;
       if(navigator.clipboard)navigator.clipboard.writeText(link);
-      toast('Link da sala copiado: '+link);
+      toast('Link de convite copiado — mande no grupo. Quem abrir entra com o nome, sem conta. Código: '+CORE.campaign.code);
     }
     else if(act==='zoom-in'){CORE.cam.z=Math.min(3,CORE.cam.z*1.2);coreRender()}
     else if(act==='zoom-out'){CORE.cam.z=Math.max(0.5,CORE.cam.z/1.2);coreRender()}

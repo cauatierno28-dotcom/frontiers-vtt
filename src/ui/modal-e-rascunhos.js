@@ -31,20 +31,23 @@ document.addEventListener('click',function(e){
  e.stopPropagation();e.preventDefault();
  modal('Prévia: exportar para jogadores','<p>Esta cópia leva somente:</p><ul><li>a cena ao vivo e peças visíveis;</li><li>documentos revelados para todos;</li><li>lugares conhecidos, pistas reveladas e diário público.</li></ul><p>Ficam de fora cenas secretas, peças ocultas, documentos restritos, notas e escudo do mestre. Para levar tudo, use o <strong>backup privado do mestre</strong>.</p>','Baixar cópia segura',function(){btn.dataset.fxConfirmed='1';btn.click();setTimeout(function(){delete btn.dataset.fxConfirmed},500)});
 },true);
+var PREFILL_CODE='';try{var _q=new URLSearchParams(window.location.search);PREFILL_CODE=(_q.get('codigo')||_q.get('code')||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,6)}catch(err){}
+var prefillObserver=null;
 function prefillCode(){
  try{
-  var q=new URLSearchParams(window.location.search),code=(q.get('codigo')||q.get('code')||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,6);
-  if(!code)return;
+  if(!PREFILL_CODE)return;
   var input=document.querySelector('input[aria-label="Código da mesa"]');
-  if(input&&!input.value){var setter=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set;setter.call(input,code);input.dispatchEvent(new Event('input',{bubbles:true}));var name=document.querySelector('input[aria-label="Seu nome na mesa"]');if(name)name.focus()}
+  if(input&&!input.value){var setter=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set;setter.call(input,PREFILL_CODE);input.dispatchEvent(new Event('input',{bubbles:true}));var name=document.querySelector('input[aria-label="Seu nome na mesa"]');if(name)name.focus();if(prefillObserver){prefillObserver.disconnect();prefillObserver=null}}
  }catch(err){}
 }
-new MutationObserver(function(){prefillCode()}).observe(document.documentElement,{childList:true,subtree:true});
-prefillCode();
+/* Frente 11: sem código no link, nenhum observador; com código,
+   desliga assim que preenche (antes varria a cada mutação). */
+if(PREFILL_CODE){prefillObserver=new MutationObserver(function(){prefillCode()});prefillObserver.observe(document.documentElement,{childList:true,subtree:true});prefillCode()}
 /* Rascunhos em memória: se a tela remontar durante uma reconexão, o texto volta. */
 var drafts={};
 document.addEventListener('input',function(e){var el=e.target;if(el&&(el.tagName==='TEXTAREA'||el.tagName==='INPUT')&&el.getAttribute('aria-label'))drafts[el.getAttribute('aria-label')]={value:el.value,at:Date.now()}},true);
 new MutationObserver(function(muts){
+ if(!Object.keys(drafts).length)return;
  muts.forEach(function(m){m.addedNodes.forEach(function(node){
   if(node.nodeType!==1)return;
   var fields=node.matches&&node.matches('textarea,input')?[node]:node.querySelectorAll?node.querySelectorAll('textarea,input'):[];

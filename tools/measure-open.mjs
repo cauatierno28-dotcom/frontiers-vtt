@@ -11,7 +11,7 @@ const dist = path.join(root, 'dist');
 const html = await readFile(path.join(dist, 'index.html'), 'utf8');
 
 const tags = [...html.matchAll(/<(script|link)\b[^>]*>/gi)].map((m) => m[0]);
-let blocking = 0, blockingGzip = 0, deferred = 0;
+let blocking = 0, blockingGzip = 0, deferred = 0, deferredGzip = 0;
 const detail = [];
 for (const tag of tags) {
   const src = (tag.match(/(?:src|href)="([^"]+)"/) || [])[1];
@@ -26,7 +26,7 @@ for (const tag of tags) {
     bytes = buf.length; gz = gzipSync(buf).length;
   } catch { /* ausente conta 0 */ }
   const isBlocking = !/\b(defer|async)\b/.test(tag) && !/media="print"/.test(tag);
-  if (isBlocking) { blocking += bytes; blockingGzip += gz; } else deferred += bytes;
+  if (isBlocking) { blocking += bytes; blockingGzip += gz; } else { deferred += bytes; deferredGzip += gz; }
   detail.push({ src, bytes, gzip: gz, blocking: isBlocking });
 }
 const indexBytes = (await stat(path.join(dist, 'index.html'))).size;
@@ -35,6 +35,10 @@ console.log(JSON.stringify({
   blockingBytes: blocking + indexBytes,
   blockingGzipBytes: blockingGzip,
   deferredBytes: deferred,
+  deferredGzipBytes: deferredGzip,
+  requests: detail.length + 1,
+  totalBytes: blocking + deferred + indexBytes,
+  totalGzipBytes: blockingGzip + deferredGzip,
   externalBlocking: detail.filter((d) => d.kind === 'externo' && d.blocking).map((d) => d.src),
   detail,
 }, null, 2));

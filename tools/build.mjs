@@ -57,6 +57,21 @@ export const PLUS_PARTS = [
 // Frente 7: o bundle compilado e os scripts que só remendavam o DOM
 // dele saíram do carregamento (guardados em referencia/). Sobra a
 // prévia de importação, que é genérica, e o service worker.
+// Frente 11: as camadas de CSS (01..19) viram um arquivo só,
+// concatenadas byte a byte na mesma ordem (cascata idêntica), para a
+// abertura fazer 1 requisição de CSS em vez de 18. Os arquivos
+// individuais continuam em dist/css/ para links diretos e testes.
+// 00-tailwind.css fica fora: já não era ligado na abertura.
+export const CSS_PARTS = [
+  '01-frontiers-plus.css', '02-premium.css', '03-bandeja.css',
+  '04-recibo-e-abas.css', '05-dados-legado.css', '06-avisos.css',
+  '07-trilho-lateral.css', '08-ficha-grids-dados.css', '09-extensoes.css',
+  '10-revisao-profunda.css', '11-imersao.css', '12-contas.css',
+  '13-facilidade.css', '14-preparacao.css', '15-nucleo.css',
+  '16-pagina-inicial.css', '17-mesas-publicas.css', '18-acabamento.css',
+  '19-elevacao.css',
+];
+
 const STANDALONE_SCRIPTS = [
   ['src/ui/modal-e-rascunhos.js', 'js/modal-e-rascunhos.js'],
   ['src/pwa/sw.js', 'sw.js'],
@@ -90,6 +105,14 @@ async function main() {
     }
     if (restored) console.log(`Artes restauradas do texto: ${restored} imagens.`);
   }
+
+  const cssParts = [];
+  for (const name of CSS_PARTS) {
+    const file = path.join(root, 'src/styles', name);
+    if (!existsSync(file)) throw new Error(`CSS faltando: ${name}`);
+    cssParts.push(await readFile(file, 'utf8'));
+  }
+  await writeFile(path.join(dist, 'css/frontiers.css'), cssParts.join('\n'), 'utf8');
 
   for (const [from, to] of STANDALONE_SCRIPTS) {
     await cp(path.join(root, from), path.join(dist, to));

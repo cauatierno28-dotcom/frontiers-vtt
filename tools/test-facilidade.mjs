@@ -37,7 +37,7 @@ check('PeerJS fora da abertura', !html.includes('peerjs'));
 check('Three.js fora da abertura', !html.includes('three.min.js'));
 check('fonte decorativa fora da abertura', !html.includes('fonts.googleapis'));
 check('carregamento preguiçoso no módulo', code.includes("loadScript('assets/three.min.js'") && code.includes('peerjs@1.5.4'));
-check('CSS da facilidade ligado', html.includes('css/13-facilidade.css') && existsSync(path.join(root, 'dist/css/13-facilidade.css')));
+check('CSS da facilidade ligado (pacote único)', html.includes('css/frontiers.css') && existsSync(path.join(root, 'dist/css/13-facilidade.css')));
 
 /* 3. Gavetas, temas, macros, token, ficha, acessibilidade */
 check('gaveta fecha bandeja e painel ao abrir', code.includes('fx-drawer') && code.includes('closeTray()'));

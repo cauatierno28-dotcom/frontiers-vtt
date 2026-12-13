@@ -46,15 +46,22 @@ function readIdentity(){
   return{playerId:uid('jogador'),name:name||'Jogador'};
 }
 var ME=readIdentity();
+var CAMP_CACHE={key:null,info:null};
 function readCampaignInfo(){
   var info={hostCode:'',hostName:'',guestCode:'',characters:[],campaignId:''};
   try{
     var q=new URLSearchParams(location.search);var qc=(q.get('codigo')||q.get('code')||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
     if(qc)info.guestCode=qc;
     var raw=localStorage.getItem('frontiers-amigos-completo-v2');
+    var gmRaw='';try{gmRaw=localStorage.getItem('vtt-gmkeys')||''}catch(e){}
+    var lastRaw='';try{lastRaw=localStorage.getItem('vtt-last-campaign')||''}catch(e){}
+    /* Frente 11: isto roda a cada 4s; sem mudança no texto salvo,
+       devolve o mesmo resultado sem reparsear a campanha inteira. */
+    var cacheKey=qc+'\u0001'+(raw||'')+'\u0001'+gmRaw+'\u0001'+lastRaw;
+    if(CAMP_CACHE.key===cacheKey&&CAMP_CACHE.info)return CAMP_CACHE.info;
     if(raw){var data=JSON.parse(raw);var camps=Array.isArray(data.campaigns)?data.campaigns:[];
-      var gmkeys={};try{gmkeys=JSON.parse(localStorage.getItem('vtt-gmkeys')||'{}')}catch(e){}
-      var last='';try{last=localStorage.getItem('vtt-last-campaign')||''}catch(e){}
+      var gmkeys={};try{gmkeys=JSON.parse(gmRaw||'{}')}catch(e){}
+      var last=lastRaw;
       var mine=camps.filter(function(c){return c&&!c.deletedAt&&gmkeys[c.id]});
       var chosen=mine.filter(function(c){return c.id===last})[0]||mine[0]||null;
       if(chosen){info.hostCode=String(chosen.code||'').toUpperCase();info.hostName=String(chosen.name||'');info.campaignId=chosen.id;
@@ -66,6 +73,7 @@ function readCampaignInfo(){
       }
       if(!info.guestCode&&Array.isArray(data.knownRemote)&&data.knownRemote[0]&&data.knownRemote[0].code&&String(data.knownRemote[0].code).toUpperCase()!==info.hostCode)info.guestCode=String(data.knownRemote[0].code).toUpperCase();
     }
+    CAMP_CACHE={key:cacheKey,info:info};
   }catch(e){}
   return info;
 }

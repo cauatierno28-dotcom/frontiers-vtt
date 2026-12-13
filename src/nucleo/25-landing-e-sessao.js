@@ -32,11 +32,11 @@ function coreCreateTable(name,theme,system){
     log:[{id:coreUid('msg'),kind:'system',author:'Mesa',color:'#e8b64c',at:Date.now(),
       text:'Mesa “'+name+'” criada. Bom jogo!',visibility:'publica'}]})});
   coreOpenCampaign(campaign,false);
-  toast('Sala criada. Código para os amigos: '+campaign.code);
+  toast('Sala criada! Toque em “Copiar link de convite” no topo e mande no grupo. Código: '+campaign.code);
 }
 function coreJoinTable(code,name){
   code=String(code||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,12);
-  if(code.length<4){toast('Confira o código da mesa.');return}
+  if(code.length<4){toast('Código curto demais — confira as letras e os números que o mestre mandou.');return}
   coreIdentitySave(name||ME.name);
   var store=coreStore();
   store.knownRemote=[{code:code,at:Date.now()}].concat((store.knownRemote||[]).filter(function(k){return k.code!==code})).slice(0,20);

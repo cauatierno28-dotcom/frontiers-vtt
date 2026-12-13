@@ -791,17 +791,24 @@ function closeReactPanel(){
     if(b.getAttribute('aria-pressed')==='true')b.click();
   });
 }
+function fxSetDisplay(el,v){if(el&&el.style.display!==v)el.style.display=v}
+function fxSetPressed(el,on){
+  var v=String(!!on);
+  if(el.getAttribute('aria-pressed')!==v)el.setAttribute('aria-pressed',v);
+  if(el.classList.contains('fx-rail-active')!==!!on)el.classList.toggle('fx-rail-active',!!on);
+}
 function syncRail(){
+  if(document.hidden)return;
   var dock=$('#fx-dock');if(!dock)return;
   var nav=reactPanelNav();
   var landing=!!document.querySelector('input[aria-label="Código da mesa"]');
-  dock.style.display=landing?'none':'';
+  fxSetDisplay(dock,landing?'none':'');
   var anyOpen=false;
   $$('.fx-rail-btn',dock).forEach(function(btn){
     var active=false;
     if(btn.dataset.proxy){
       var target=reactPanelButton(btn.dataset.proxy);
-      btn.style.display=target?'':'none';
+      fxSetDisplay(btn,target?'':'none');
       active=!!(target&&target.getAttribute('aria-pressed')==='true');
     }else if(btn.dataset.act==='open-tray'){
       active=!!(typeof TRAY!=='undefined'&&TRAY.open);
@@ -809,19 +816,15 @@ function syncRail(){
       active=!!(SHEET.open&&SHEET.tab===btn.dataset.tab);
     }
     if(active)anyOpen=true;
-    btn.classList.toggle('fx-rail-active',active);
-    btn.setAttribute('aria-pressed',String(active));
+    fxSetPressed(btn,active);
   });
   var mapBtn=dock.querySelector('[data-act="rail-map"]');
-  if(mapBtn){
-    mapBtn.classList.toggle('fx-rail-active',!anyOpen&&!!nav);
-    mapBtn.setAttribute('aria-pressed',String(!anyOpen&&!!nav));
-  }
+  if(mapBtn)fxSetPressed(mapBtn,!anyOpen&&!!nav);
   if(S.ambience&&S.ambience.weather&&S.ambience.weather!=='nenhum'&&!landing)startWeatherLoop();
   syncCurtainFromBridge();
   /* separadores somem quando o grupo do meio não existe (fora da mesa) */
   var seps=$$('.fx-rail-sep',dock);
-  if(seps[0])seps[0].style.display=nav?'':'none';
+  if(seps[0])fxSetDisplay(seps[0],nav?'':'none');
 }
 function repairStackedLayouts(){
   /* versões antigas nasciam com painéis um sobre o outro; se o layout salvo

@@ -86,7 +86,7 @@ function setBoardCurtain(hidden){
   if(c.hidden){
     /* só o aviso da cortina viaja; mapa, tokens, clima e música ficam retidos */
     broadcastFiltered(function(){return{kind:'fx-curtain',hidden:true,at:c.at,revision:c.revision}});
-    toast('Tabuleiro oculto — os jogadores veem a tela de espera. Prepare a próxima cena sem spoiler.');
+    toast('Tabuleiro oculto. Os jogadores veem só a tela de espera — prepare a próxima cena sem spoiler. Mostrar traz tudo de volta.');
     autoLog('Tabuleiro oculto dos jogadores');
   }else{
     /* primeiro os dados novos (ainda sob a cortina), depois levanta:
@@ -124,7 +124,7 @@ function renderCurtain(){
       '<svg class="fx-curtain-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+
       '<path d="M3 12s3.2-5.5 9-5.5S21 12 21 12s-3.2 5.5-9 5.5S3 12 3 12Z"/><circle cx="12" cy="12" r="3"/><path d="m4 4 16 16"/></svg>'+
       '<h2>O mestre está preparando a próxima cena</h2>'+
-      '<p>O tabuleiro volta já já. Enquanto isso, seus dados, sua ficha e seu caderno continuam no trilho ao lado.</p>'+
+      '<p>Você não saiu da mesa: o tabuleiro volta já já. Enquanto isso, <b>Dados</b>, <b>Minha mesa</b> e <b>Caderno</b> continuam no trilho ao lado.</p>'+
       (preview?'<span class="fx-pill warn">Prévia — é isto que os jogadores veem</span>':'')+
       '</div>';
   }

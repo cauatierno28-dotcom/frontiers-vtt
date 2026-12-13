@@ -117,17 +117,22 @@ function cloudEvents(){
   });
   es.onerror=function(){/* EventSource reconecta sozinho */};
 }
+var COMPLETO_CACHE={raw:null,data:null};
 function cloudPushState(){
   if(!CLOUD.on||CLOUD.role!=='mestre')return;
   clearTimeout(CLOUD.saveTimer);
+  /* Frente 11: 450ms (era 900) — jogador vê a mudança do mestre
+     em metade do tempo; o servidor coalesce rajadas de escrita. */
   CLOUD.saveTimer=setTimeout(async function(){
     try{
-      var completo=null;try{completo=JSON.parse(localStorage.getItem('frontiers-amigos-completo-v2')||'null')}catch(e){}
+      var completo=null;try{var rawC=localStorage.getItem('frontiers-amigos-completo-v2');
+        if(rawC!==COMPLETO_CACHE.raw){COMPLETO_CACHE={raw:rawC,data:JSON.parse(rawC||'null')}}
+        completo=COMPLETO_CACHE.data}catch(e){}
       var core=window.__frontiersCore?window.__frontiersCore.exportState():null;
       var out=await cloudApi('PUT','/api/rooms/'+CLOUD.code+'/state',{state:{plus:S,completo:completo,core:core,at:Date.now()}});
       CLOUD.stateRevision=out.stateRevision;
     }catch(e){/* tenta de novo no próximo salvar */}
-  },900);
+  },450);
 }
 /* --- substitui o transporte quando há servidor --- */
 var _startNetLocal=startNet;

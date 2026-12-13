@@ -50,17 +50,17 @@ function fx5Reorder(list,from,to){
   return out;
 }
 var FX5_HELP={
-  'minha-mesa':{title:'Minha mesa',body:'Sua ficha, só na sua tela. Toque no + grande para adicionar barra (HP), símbolos, contador ou atributo com dado. Arraste um bloco pela alça ⠿ para mudar a ordem, ou use as setas ↑ ↓. Exemplo: crie "Força · d12" e toque nele para rolar.'},
+  'minha-mesa':{title:'Minha mesa',body:'Sua ficha, só na sua tela, sem sistema imposto. Toque no + para adicionar barra, símbolos, contador ou atributo com dado. Sem ideia? Use “Personagem simples”. Para mudar a ordem, arraste pela alça ⠿ ou use ↑ ↓.'},
   'tokens':{title:'Tokens',body:'Importe uma foto e ela vira token na hora, com moldura e anel. Escolha a cor do anel nos botões prontos, ajuste zoom e recorte se quiser, e toque em "Colocar no mapa". Exemplo: foto do personagem, anel roxo, pronto em um clique.'},
   'mapa':{title:'Mapa e grids',body:'O mestre importa a foto do mapa e guarda grids customizáveis. O botão de ocultar some com o tabuleiro inteiro para os jogadores não tomarem spoiler da próxima sala.'},
   'imersao':{title:'Imersão',body:'Paredes, portas e janelas desenhadas sobre o mapa, visão dinâmica, hora do dia, clima e documentos que folheiam. Porta fechada bloqueia a visão; janela deixa ver.'},
   'caderno':{title:'Caderno',body:'Suas anotações e pistas. Cada trecho pode ficar privado ou ser compartilhado com quem você escolher.'},
   'plugins':{title:'Plugins',body:'Ferramentas que ligam e desligam: calendário com lua, iniciativa, PDF editável, Outliner e música em loop. Desligado some da tela e não pesa.'},
-  'sessao':{title:'Sessão',body:'Quem está na mesa, papéis, convites e controles do mestre. Espectador só assiste: não rola nem mexe.'},
+  'sessao':{title:'Sessão',body:'Quem está na mesa e qual é o papel de cada um. Para convidar rápido, o mestre usa “Copiar link de convite” no topo. Espectador só assiste: não rola nem mexe.'},
   'testes':{title:'Testes',body:'Conferências do próprio site: dados, sigilo e salvamento. Se algo falhar aqui, avise o mestre antes de jogar.'},
   'aparencia':{title:'Aparência',body:'Tema, cor de destaque, tamanho da fonte e densidade da tela. Fica salvo só para você, neste aparelho e na sua conta quando entrar. Exemplo: tema Pergaminho claro no sol, fonte 110% para ler de longe.'},
   'macros':{title:'Macros',body:'Rolagens salvas com nome para tocar e rolar. A rolagem continua oficial, registrada pela autoridade, igual à bandeja. Exemplo: "Ataque" com 1d12!+3, ou "Vantagem" com 2d20kh1.'},
-  'dados':{title:'Dados',body:'Um sistema só, estilo Owlbear: escolha os dados, toque em Rolar e a face de cima é o resultado registrado. Sem "enviar resultado", sem roubo.'}
+  'dados':{title:'Dados',body:'Primeira rolagem: toque num dado (ex.: d20) e depois em Rolar. A face de cima é o resultado e fica registrada para a mesa. Não precisa enviar nada.'}
 };
 
 /* ---------- navegador ---------- */

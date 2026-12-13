@@ -34,7 +34,7 @@ function homeFaq(){
     ['Preciso criar conta para jogar?',
      'Não. Com o código da mesa e o seu nome você cai direto no mapa. A conta serve para guardar suas mesas e continuar de qualquer aparelho.'],
     ['Quem pode ser o mestre?',
-     'Quem criar a sala. Você pode mestrar, só jogar, ou convidar um amigo para mestrar na sua mesa: o convite já define o papel de cada um.'],
+     'Quem cria a sala começa como mestre. Você não precisa mestrar: peça para o amigo mestre criar a sala e te mandar o código ou o link — você entra só com seu nome, para jogar. Com conta, também dá para convidar alguém já como mestre.'],
     ['Funciona no celular?',
      'Funciona, e dá para instalar como app pela tela inicial. A mesa foi feita para abrir leve e a tela ficar limpa, no celular e no PC.'],
     ['Onde a campanha fica salva?',
@@ -87,23 +87,23 @@ function coreLandingHtml(){
     '<section class="core-hero home-hero"><img src="assets/art/hero-frontiers.webp" alt="" fetchpriority="high">'+
     '<div class="core-hero-copy"><p class="home-eyebrow">Mesa virtual de RPG entre amigos</p>'+
     '<h1>Frontiers VTT</h1>'+
-    '<p>Mesa livre, sem sistema, do seu jeito: o mestre cria a sala, manda o código e todo mundo cai direto no mapa. Ou entre numa mesa pública aberta. Sem cadastro para jogar, sem programa para instalar, no celular ou no PC.</p>'+
+    '<p>Mesa livre e grátis, sem sistema imposto. Teste agora, entre com um código ou numa mesa pública aberta. Sem cadastro para jogar, no celular ou no PC.</p>'+
     '<div class="core-row home-cta">'+
     '<button class="fx-btn primary" data-core="demo">Jogar a demonstração</button>'+
     '<button class="fx-btn" data-home="ir-criar">Criar minha sala</button>'+
     '<button class="fx-btn" data-home="ir-entrar">Tenho um código</button></div>'+
-    '<p class="home-hero-note">A demonstração “A casa das bombas” abre direto, sem conta. Leva um minuto para sentir a mesa.</p>'+
+    '<p class="home-hero-note">Demonstração “A casa das bombas”: abre direto, sem conta, com um guia curto do que tocar.</p>'+
     '<ul class="home-badges" aria-label="Resumo"><li>Grátis</li><li>Sem cadastro para jogar</li><li>Mesa livre, sem sistema</li><li>Celular e PC</li></ul>'+
     '</div></section>'+
 
     '<section class="home-audience" aria-label="Para quem é">'+
     '<article><h2>Para o grupo de amigos</h2><p>Mesa livre e privada por padrão, só quem tem o código ou o convite entra. Se o mestre quiser, abre para o público com limite de vagas.</p></article>'+
     '<article><h2>Para quem mestrar</h2><p>Prepare mapa, cena e segredo com calma. Revele quando quiser: o que está oculto nem chega ao aparelho dos jogadores.</p></article>'+
-    '<article><h2>Para quem só quer jogar</h2><p>Código, nome e mapa na tela. Sua ficha do seu jeito, seus dados na bandeja e alerta quando for sua vez.</p></article>'+
+    '<article><h2>Para quem só quer jogar</h2><p>Você não precisa mestrar nem criar nada: código (ou link), seu nome e mapa na tela. Ficha e dados ficam no trilho ao lado.</p></article>'+
     '</section>'+
 
     '<section id="home-comecar" class="core-cards home-start">'+
-    '<article class="fx-card" id="home-criar"><h2>Criar sala</h2><p class="fx-muted">Você é o mestre. A campanha salva sozinha e o código entra os amigos.</p>'+
+    '<article class="fx-card" id="home-criar"><h2>Criar sala</h2><p class="fx-muted">Quem cria começa como mestre. Outro amigo vai mestrar? Peça para ele criar e te mandar o código — você entra só para jogar. A mesa nasce privada e salva sozinha.</p>'+
     '<label class="fx-field">Como te chamam na mesa<input id="core-my-name" aria-label="Seu nome na mesa" value="'+myName+'" placeholder="Ex.: Cauã, Mestre, Ryn…"></label>'+
     '<label class="fx-field">Nome da mesa<input id="core-table-name" value="Mesa Frontiers"></label>'+
     '<label class="fx-field">Tema da primeira cena<select id="core-table-theme">'+
@@ -113,7 +113,7 @@ function coreLandingHtml(){
     '<label class="fx-field">Sistema<select id="core-table-system">'+
     '<option value="livre" selected>Mesa livre (sem sistema)</option><option value="genesis">RPG de Gênesis 0.2</option><option value="proprio">Sistema próprio</option></select></label></details>'+
     '<button class="fx-btn primary" data-core="create">Criar sala e convidar</button></article>'+
-    '<article class="fx-card" id="home-entrar"><h2>Entrar com código</h2><p class="fx-muted">Sem cadastro: código, nome e você cai direto no mapa.</p>'+
+    '<article class="fx-card" id="home-entrar"><h2>Entrar com código</h2><p class="fx-muted">Sem cadastro: código, seu nome e mapa na tela. Maiúsculas e minúsculas tanto faz.</p>'+
     '<label class="fx-field">Código da mesa<input id="core-join-code" aria-label="Código da mesa" value="'+esc(preCode)+'" placeholder="ABC123" autocomplete="off"></label>'+
     '<label class="fx-field">Seu nome na mesa<input id="core-join-name" aria-label="Seu nome na mesa" value="'+myName+'" placeholder="Ex.: Cauã"></label>'+
     '<button class="fx-btn primary" data-core="join">Entrar</button>'+
@@ -153,7 +153,7 @@ function coreLandingHtml(){
     '<li>A campanha salva sozinha no servidor. Semana que vem, é só abrir e continuar.</li></ol></article>'+
     '<article><h3>Para o jogador</h3><ol>'+
     '<li>Abra o link ou digite o código e o seu nome. Sem cadastro.</li>'+
-    '<li>Reivindique seu personagem, monte a ficha com o + do seu jeito.</li>'+
+    '<li>Toque na sua peça e, se aparecer, em “É meu personagem”. Monte a ficha em Minha mesa, com o +.</li>'+
     '<li>Mova sua peça, abra portas, role os dados na bandeja e veja só o que seu personagem alcança.</li>'+
     '<li>Receba pistas e documentos direto na sua tela, com sigilo de verdade.</li></ol></article>'+
     '</div></section>'+
@@ -184,11 +184,11 @@ function homeDemoGuide(){
   var guide=document.createElement('aside');
   guide.id='home-demo-guia';guide.className='home-demo-guide';
   guide.setAttribute('aria-label','Guia da demonstração');
-  guide.innerHTML='<div><strong>Demonstração — o que tocar primeiro</strong>'+
-    '<ol><li>Arraste o Guerreiro e a Mecânica pelo mapa do porto.</li>'+
-    '<li>Abra <b>Dados</b> no trilho e arremesse um d20: a face de cima é o resultado.</li>'+
-    '<li>Abra <b>Minha mesa</b> e monte uma barrinha com o botão <b>+</b>.</li>'+
-    '<li>Toque em <b>Ocultar</b> para esconder o tabuleiro inteiro, como o mestre faz entre uma sala e outra.</li></ol></div>'+
+  guide.innerHTML='<div><strong>Primeira vez? Toque nesta ordem</strong>'+
+    '<ol><li>Arraste o Guerreiro e a Mecânica pelo mapa.</li>'+
+    '<li>No trilho, abra <b>Dados</b>, toque no <b>d20</b> e depois em <b>Rolar</b>. A face de cima é o resultado.</li>'+
+    '<li>Abra <b>Minha mesa</b>, toque no <b>+</b> e escolha <b>Barra</b> para montar sua primeira barrinha.</li>'+
+    '<li>Toque em <b>Ocultar</b> no trilho para esconder o tabuleiro inteiro (só o mestre vê esse botão). <b>Mostrar</b> traz de volta, sem spoiler.</li></ol><p>Pode fechar este guia: a mesa continua aberta.</p></div>'+
     '<button class="fx-btn small primary" data-home="fechar-guia">Entendi, bora jogar</button>';
   host.insertBefore(guide,host.firstChild);
 }

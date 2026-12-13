@@ -156,7 +156,7 @@ function tabMinhaMesa(){
   html+='<div class="fx-ficha-stack" aria-label="Minha ficha">';
   if(!fichaPanels.length&&!otherPanels.length){
     html+='<div class="fx-block" style="text-align:center;padding:22px 16px"><strong style="font-size:16px">Ficha vazia, mapa limpo</strong>'+
-      '<p class="fx-muted">Ficha em branco, sem sistema: comece pelo + aqui embaixo e monte do seu jeito — ou use um modelo livre rápido.</p>'+
+      '<p class="fx-muted">Sem sistema e sem regra pronta. Comece por um modelo simples ou monte bloco a bloco com o <b>+</b> aqui embaixo.</p>'+
       '<div class="fx-row" style="justify-content:center"><button class="fx-btn primary" data-act="template" data-name="livre-personagem">Personagem simples</button>'+
       '<button class="fx-btn" data-act="template" data-name="livre-vazia">Continuar vazia</button></div></div>';
   }
@@ -186,7 +186,7 @@ function tabMinhaMesa(){
   });
   html+='</div>';
   html+='<div class="fx-plus-row"><button type="button" class="fx-plus-big" data-act="ficha-add-toggle" aria-expanded="'+(!!SHEET.addMenu)+'" aria-label="Adicionar bloco à ficha">+</button>'+
-    '<span class="fx-muted">Adicionar bloco</span></div>';
+    '<span class="fx-muted">Adicionar bloco: barra, símbolos, contador ou atributo com dado</span></div>';
   html+=addMenuHtml();
   html+=addFormHtml();
   if(SHEET.editingTracker){

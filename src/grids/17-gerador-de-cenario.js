@@ -761,7 +761,7 @@ function tickTimers(){
     if(p.type!=='temporizador'||!p.data.endsAt)return;
     var left=Math.max(0,Math.round((p.data.endsAt-Date.now())/1000));
     var el=document.querySelector('[data-timer-left="'+p.id+'"]');
-    if(el)el.textContent=Math.floor(left/60)+':'+String(left%60).padStart(2,'0');
+    if(el){var txt=Math.floor(left/60)+':'+String(left%60).padStart(2,'0');if(el.textContent!==txt)el.textContent=txt}
     if(left<=0){p.data.endsAt=null;changed=true;diceSound(1);toast('Tempo esgotado!');autoLog('Temporizador esgotado')}
   });
   if(changed){save();renderWidgets()}

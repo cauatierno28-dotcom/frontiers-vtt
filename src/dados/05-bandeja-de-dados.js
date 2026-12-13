@@ -127,7 +127,7 @@ function renderTray(){
   '<div class="fx-stage" id="fx-stage" aria-label="Mesa dos dados">'+
     '<div class="fx-total-overlay" id="fx-total-overlay" aria-hidden="true"></div>'+
     restingDiceHtml()+
-    '<div class="fx-stage-hint" id="fx-stage-hint">Toque nos dados e em Rolar</div></div>'+
+    '<div class="fx-stage-hint" id="fx-stage-hint">1) Toque num dado &nbsp; 2) Toque em Rolar</div></div>'+
   '<div class="fx-receipt" id="fx-receipt" aria-live="polite">'+receiptHtml(S.lastReceipt)+'</div>'+
   '<div class="fx-dicebar" role="group" aria-label="Escolher dados">'+
     DICE_SIDES.map(function(s){
@@ -189,7 +189,7 @@ function renderTray(){
   if(audSel)audSel.addEventListener('change',function(){TRAY.audience=audSel.value});
 }
 function receiptHtml(rec){
-  if(!rec)return '<span class="fx-muted">Nenhuma rolagem ainda.</span>';
+  if(!rec)return '<span class="fx-muted">Sua primeira rolagem aparece aqui, com a face de cima como resultado.</span>';
   if(rec.receiptOnly)return '<strong>'+esc(rec.id)+'</strong> · registrada para o mestre'+(rec.held?' (aguardando revelação)':'');
   if(rec.annulmentOf)return '<strong>'+esc(rec.id)+'</strong> · '+esc(rec.reason);
   var faces=(rec.faces||[]).map(function(f){

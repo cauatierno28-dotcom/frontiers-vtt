@@ -164,6 +164,7 @@ async function accountOpenPanel(){
   var code=(typeof CLOUD!=='undefined'&&CLOUD.code)||'';
   if(code&&CLOUD.role==='mestre'){
     actions.innerHTML='<h3>Convidar para esta mesa</h3>'
+      +'<p class="fx-conta-sub">Escolha o papel e gere o link: ele é de uso único e vale 14 dias. Para chamar o grupo todo de uma vez, use “Copiar link de convite” no topo da mesa.</p>'
       +'<div class="fx-conta-convite"><select id="fxc-papel">'
       +'<option value="jogador">Jogador</option><option value="espectador">Espectador</option>'
       +'<option value="mestre">Mestre</option></select>'

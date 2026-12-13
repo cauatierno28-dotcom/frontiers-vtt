@@ -13,8 +13,7 @@
 var PUBLIC_TABLES={loaded:false,rooms:[],error:''};
 function publicTablesHtml(){
   return '<section id="home-publicas" class="home-section"><h2>Mesas públicas abertas</h2>'+
-    '<p class="home-section-sub">Mesas que o mestre abriu para qualquer pessoa entrar, como jogador ou espectador. '+
-    'Mesa privada continua privada: só aparece aqui se o mestre abrir.</p>'+
+    '<p class="home-section-sub">Escolha uma mesa, escreva seu nome uma vez e entre. <b>Jogador</b> joga; <b>Assistir</b> só olha, sem rolar nem mexer. Sem conta. Mesa privada não aparece aqui.</p>'+
     '<label class="fx-field home-public-name">Seu nome na mesa'+
     '<input id="public-my-name" aria-label="Seu nome na mesa pública" value="'+esc(ME.name==='Jogador'?'':ME.name)+'" placeholder="Ex.: Cauã"></label>'+
     '<div id="public-tables-list"><p class="fx-muted">Procurando mesas abertas…</p></div>'+
@@ -24,8 +23,8 @@ function publicTableCard(r){
   var lotada=r.vagas<=0;
   return '<article class="fx-card public-table"><div><h3>'+esc(r.name)+'</h3>'+
     (r.description?'<p>'+esc(r.description)+'</p>':'')+
-    '<p class="fx-muted">'+r.people+' pessoa(s) na mesa · '+r.entrants+'/'+r.maxPlayers+' vagas públicas'+
-    (lotada?' · <strong>lotada</strong>':' · '+r.vagas+' vaga(s) livre(s)')+
+    '<p class="fx-muted">'+r.people+' pessoa(s) na mesa · '+r.entrants+' de '+r.maxPlayers+' vagas públicas ocupadas'+
+    (lotada?' · <strong>lotada por enquanto</strong>':' · '+r.vagas+' vaga(s) livre(s)')+
     (r.curtainHidden?' · tabuleiro oculto agora':'')+'</p></div>'+
     '<div class="core-row">'+
     '<button class="fx-btn small primary" data-public="join" data-role="jogador" data-code="'+esc(r.code)+'"'+(lotada?' disabled':'')+'>Entrar como jogador</button>'+
@@ -43,7 +42,7 @@ function renderPublicTables(){
   }
   host.innerHTML=PUBLIC_TABLES.rooms.length
     ? '<div class="public-tables-grid">'+PUBLIC_TABLES.rooms.map(publicTableCard).join('')+'</div>'
-    : '<p class="fx-muted">Nenhuma mesa pública aberta agora. Crie a sua e, se quiser, abra para o público em Mais, dentro da mesa.</p>';
+    : '<p class="fx-muted">Nenhuma mesa pública aberta agora. Você pode testar a demonstração, entrar com um código ou criar uma sala privada. Para abrir a sua ao público: dentro da mesa, em <b>Mais → Mesa pública</b> (só o mestre).</p>';
 }
 function loadPublicTables(){
   if(location.protocol!=='http:'&&location.protocol!=='https:'){
@@ -80,8 +79,8 @@ function publicGmHtml(){
   var others=presence.filter(function(p){return p.playerId!==ME.playerId&&p.role!=='mestre'});
   return '<h3>Mesa pública</h3>'+
     '<p class="fx-muted">'+(pub.open
-      ? 'Aberta ao público: '+pub.entrants+'/'+pub.maxPlayers+' vagas públicas ocupadas. Qualquer pessoa pode entrar como jogador ou espectador pela lista da página inicial.'
-      : 'Privada: só entra quem tem o código ou o convite. Abra para aparecer na lista pública.')+'</p>'+
+      ? 'Aberta ao público: '+pub.entrants+' de '+pub.maxPlayers+' vagas públicas ocupadas. Segredo continua segredo: preparação, cena oculta e tabuleiro oculto não aparecem para quem entra.'
+      : 'Privada (padrão): só entra quem tem o código ou o convite. Abrir coloca esta mesa na lista da página inicial.')+'</p>'+
     '<label class="fx-field">Descrição pública<input id="public-desc" maxlength="240" value="'+esc(pub.description||'')+'" placeholder="Ex.: mesa livre de sexta, iniciantes bem-vindos"></label>'+
     '<label class="fx-field">Limite de vagas públicas<input type="number" id="public-max" min="1" max="50" value="'+pub.maxPlayers+'"></label>'+
     '<div class="core-row">'+

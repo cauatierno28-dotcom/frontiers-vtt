@@ -70,7 +70,7 @@ check('preparação normaliza estado antigo', ctx.prepNormalize(null).section ==
 
 /* 2. Interface ligada */
 const html = await readFile(path.join(root, 'dist/index.html'), 'utf8');
-check('CSS da preparação ligado', html.includes('css/14-preparacao.css') && existsSync(path.join(root, 'dist/css/14-preparacao.css')));
+check('CSS da preparação ligado (pacote único)', html.includes('css/frontiers.css') && existsSync(path.join(root, 'dist/css/14-preparacao.css')));
 for (const [name, needle] of [
   ['aba Preparação no trilho', "data-tab=\"preparacao\""],
   ['editor reaproveita tabCenario', 'html+=tabCenario()'],
