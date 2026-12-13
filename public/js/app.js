@@ -149,7 +149,7 @@
       } catch (e) {}
     });
     // Tokens (inclui condições): aplica o token filtrado que o servidor mandou.
-    ['token.add', 'token.move', 'token.remove', 'token.condition'].forEach(function (nome) {
+    ['token.add', 'token.move', 'token.remove', 'token.condition', 'token.hp'].forEach(function (nome) {
       es.addEventListener(nome, function (ev) {
         try {
           var d = JSON.parse(ev.data);
@@ -166,11 +166,37 @@
             });
             if (!achou) tokens = tokens.concat([d.token]);
           } else return;
-          state = Object.assign({}, state, { tokens: tokens,
+          var sheets = state.sheets || {};
+          if (d.sheet && d.ownerId) {
+            sheets = Object.assign({}, sheets); sheets[d.ownerId] = d.sheet;
+          }
+          state = Object.assign({}, state, { tokens: tokens, sheets: sheets,
             revision: d.revision != null ? d.revision : state.revision });
           listeners.slice().forEach(function (fn) { try { fn(state, 'token'); } catch (e) {} });
         } catch (e) {}
       });
+    });
+    // Ficha salva (inclui barra Vida refletindo no token ligado).
+    es.addEventListener('sheet.save', function (ev) {
+      try {
+        var d = JSON.parse(ev.data);
+        if (!state || !d || !d.sheet || !d.ownerId) return;
+        var sheets = Object.assign({}, state.sheets || {});
+        sheets[d.ownerId] = d.sheet;
+        var tokens = state.tokens || [];
+        (d.tokens || []).forEach(function (tk) {
+          if (!tk || !tk.id) return;
+          var achou = false;
+          tokens = tokens.map(function (t) {
+            if (t.id === tk.id) { achou = true; return tk; }
+            return t;
+          });
+          if (!achou) tokens = tokens.concat([tk]);
+        });
+        state = Object.assign({}, state, { sheets: sheets, tokens: tokens,
+          revision: d.revision != null ? d.revision : state.revision });
+        listeners.slice().forEach(function (fn) { try { fn(state, 'sheet'); } catch (e) {} });
+      } catch (e) {}
     });
     es.addEventListener('message', function (ev) { // tolerância: estado sem nome de evento
       try { var d = JSON.parse(ev.data); if (d && (d.tokens || d.members || d.code)) setState(d, 'sse'); } catch (e) {}

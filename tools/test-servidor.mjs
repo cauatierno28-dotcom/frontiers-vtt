@@ -689,6 +689,92 @@ async function main() {
     check("religar condição mantém as outras (p/ persistência)",
       condReligada.status === 200 && condReligada.json.token.conditions.length === 3);
 
+    // --- barra de vida no token (ligada à ficha) ------------------------------
+    const fichaVida = await acao(base, code, ana.memberId, "sheet.save", { sheet: {
+      nome: "Ana, a maga", name: "Ana, a maga",
+      blocos: [{ id: "vida", tipo: "barra", nome: "Vida", simbolo: "♥",
+                 cor: "#c0392b", valor: 12, max: 20 }],
+      blocks: [{ id: "vida", value: 12, max: 20 }] } });
+    check("salvar ficha com barra Vida reflete no token ligado (12/20)",
+      fichaVida.status === 200 &&
+      fichaVida.json.tokens?.find((t) => t.id === "tok-ana")?.hp?.current === 12 &&
+      fichaVida.json.tokens?.find((t) => t.id === "tok-ana")?.hp?.max === 20);
+    st = await estado(base, code, beto.memberId);
+    check("outro jogador vê a barra de vida no token",
+      st.tokens.find((t) => t.id === "tok-ana")?.hp?.current === 12);
+    const hpDano = await acao(base, code, ana.memberId, "token.hp",
+      { tokenId: "tok-ana", delta: -5 });
+    st = await estado(base, code, beto.memberId);
+    check("dona tira vida no token e a ficha acompanha (7/20)",
+      hpDano.status === 200 && hpDano.json.hp.current === 7 &&
+      st.sheets[ana.memberId].blocos[0].valor === 7 &&
+      st.sheets[ana.memberId].blocks[0].value === 7);
+    const evHpBeto = await sseBeto.esperar((e) => e.event === "token.hp" &&
+      e.data.token?.id === "tok-ana" && e.data.token?.hp?.current === 7);
+    check("vida sincroniza por SSE para outro jogador", !!evHpBeto);
+    const hpCuraMestre = await acao(base, code, mestre, "token.hp",
+      { tokenId: "tok-ana", delta: 3 });
+    check("mestre cura token de jogador e a ficha acompanha (10/20)",
+      hpCuraMestre.status === 200 && hpCuraMestre.json.hp.current === 10 &&
+      hpCuraMestre.json.sheet?.blocos?.[0]?.valor === 10);
+    const hpAlheia = await acao(base, code, beto.memberId, "token.hp",
+      { tokenId: "tok-ana", delta: -1 });
+    check("jogador não mexe na vida de token alheio (403)", hpAlheia.status === 403);
+    const hpEspia = await acao(base, code, espia.memberId, "token.hp",
+      { tokenId: "tok-ana", delta: -1 });
+    check("espectador só vê a vida, não mexe (403)", hpEspia.status === 403);
+    const hpSemDono = await acao(base, code, ana.memberId, "token.hp",
+      { tokenId: "tok-npc", current: 5, max: 5 });
+    check("jogador não cria vida em token sem dono/NPC (403)", hpSemDono.status === 403);
+    const hpNpc = await acao(base, code, mestre, "token.hp",
+      { tokenId: "tok-npc", current: 5, max: 5 });
+    check("mestre cria barra de vida em NPC sem ficha (5/5)",
+      hpNpc.status === 200 && hpNpc.json.hp.current === 5 && hpNpc.json.hp.visible === true);
+    const hpMax = await acao(base, code, ana.memberId, "token.hp",
+      { tokenId: "tok-ana", max: 30, visible: false });
+    check("definir máximo e ocultar a barra",
+      hpMax.status === 200 && hpMax.json.hp.current === 10 &&
+      hpMax.json.hp.max === 30 && hpMax.json.hp.visible === false);
+    const hpInvalida = await acao(base, code, ana.memberId, "token.hp",
+      { tokenId: "tok-ana", max: 0 });
+    check("máximo de vida inválido é 400", hpInvalida.status === 400);
+    const hpZerada = await acao(base, code, ana.memberId, "token.hp",
+      { tokenId: "tok-ana", current: 0, visible: true });
+    check("vida zerada fica 0 (token caído, sem sumir)",
+      hpZerada.status === 200 && hpZerada.json.hp.current === 0);
+    // Alt+Z no cliente = mesma ação com o valor anterior:
+    const hpDesfeita = await acao(base, code, ana.memberId, "token.hp",
+      { tokenId: "tok-ana", current: 10, max: 30, visible: false });
+    check("voltar (Alt+Z) restaura vida anterior",
+      hpDesfeita.status === 200 && hpDesfeita.json.hp.current === 10 &&
+      hpDesfeita.json.hp.visible === false);
+    const hpMove = await acao(base, code, beto.memberId, "token.move",
+      { token: { id: "tok-beto", x: 21, y: 21, hp: { current: 1, max: 1 } } });
+    st = await estado(base, code, beto.memberId);
+    check("token.move não cria vida pela porta genérica",
+      hpMove.status === 200 &&
+      !st.tokens.find((t) => t.id === "tok-beto")?.hp);
+    const hpSecreta = await acao(base, code, mestre, "token.hp",
+      { tokenId: "tok-secreto", current: 33, max: 40 });
+    st = await estado(base, code, beto.memberId);
+    check("vida de token secreto não vaza para jogador",
+      hpSecreta.status === 200 && !st.tokens.some((t) => t.id === "tok-secreto") &&
+      !JSON.stringify(st).includes('"current":33'));
+    const hpSecretaJogador = await acao(base, code, ana.memberId, "token.hp",
+      { tokenId: "tok-secreto", delta: -1 });
+    check("jogador não mexe na vida de token secreto (403)",
+      hpSecretaJogador.status === 403);
+    // ficha manda de novo: salvar Vida 8/20 reflete no token (p/ persistência)
+    await acao(base, code, ana.memberId, "sheet.save", { sheet: {
+      nome: "Ana, a maga", name: "Ana, a maga",
+      blocos: [{ id: "vida", tipo: "barra", nome: "Vida", simbolo: "♥",
+                 cor: "#c0392b", valor: 8, max: 20 }],
+      blocks: [{ id: "vida", value: 8, max: 20 }] } });
+    st = await estado(base, code, ana.memberId);
+    check("mudar Vida na ficha reflete no token (8/20, barra volta a aparecer)",
+      st.tokens.find((t) => t.id === "tok-ana")?.hp?.current === 8 &&
+      st.tokens.find((t) => t.id === "tok-ana")?.hp?.max === 20);
+
     // --- cortina --------------------------------------------------------------
     await acao(base, code, mestre, "curtain", { on: true });
     // Mestre prepara a próxima sala atrás da cortina:
@@ -760,6 +846,10 @@ async function main() {
       !JSON.stringify(stEsp2).includes("segredo-reservado") &&
       !JSON.stringify(stEsp2).includes("segredo-cego"));
     const stAna2 = await estado(base, code, ana.memberId);
+    check("barra de vida sobrevive ao reinício (8/20) e secreta segue oculta",
+      stAna2.tokens.find((t) => t.id === "tok-ana")?.hp?.current === 8 &&
+      stAna2.tokens.find((t) => t.id === "tok-ana")?.hp?.max === 20 &&
+      !JSON.stringify(stAna2).includes('"current":33'));
     check("condições do token sobrevivem ao reinício",
       stAna2.tokens.find((t) => t.id === "tok-ana")?.conditions?.length === 3 &&
       !JSON.stringify(stAna2).includes("Emboscada pronta"));

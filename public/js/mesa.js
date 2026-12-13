@@ -28,6 +28,7 @@
   var selectedAreaId = null, areaDrag = null, presetArea = null; // {meters,label}
   var undoStack = [], undoing = false; // só ações próprias; rolagem/chat nunca entram
   var conditionOpen = false, conditionSig = ''; // painel de condições do token selecionado
+  var hpOpen = false, hpSig = '';               // painel da barra de vida
   try { snap = localStorage.getItem('fvtt:snap') === '1'; } catch (e) {}
 
   function S() { return App.state() || {}; }
@@ -64,6 +65,26 @@
   function conditionsOf(t) {
     return (t && Array.isArray(t.conditions) ? t.conditions : [])
       .filter(function (c) { return c && c.id && c.nome && (c.icone || c.emoji); });
+  }
+  /* vida: mesmo dono/mestre das condições (servidor valida igual) */
+  function canHp(t) { return canCondition(t); }
+  function hpOf(t) {
+    var h = t && t.hp;
+    if (!h || !(h.max > 0)) return null;
+    return { current: Math.max(0, Math.min(+h.current || 0, +h.max)),
+             max: +h.max, visible: h.visible !== false };
+  }
+  /* ficha ligada tem barra "Vida"? então token e ficha são o mesmo número */
+  function sheetLife(t) {
+    var ownerId = t && (t.sheetId || t.ownerId);
+    var sheet = ownerId && S().sheets ? S().sheets[ownerId] : null;
+    var blocos = sheet ? (sheet.blocos || sheet.blocks || []) : [];
+    return blocos.some(function (b) {
+      return b && (b.tipo === 'barra' || b.type === 'bar' || !b.tipo) &&
+        ['vida', 'hp', 'pv', 'pontos de vida'].indexOf(
+          String(b.nome || b.name || b.label || '').normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()) >= 0;
+    });
   }
 
   /* ================= voltar (Alt+Z): só a última ação própria ================= */
@@ -372,13 +393,19 @@
       el.classList.toggle('ini-current', !!(atual && atual.tokenId === t.id));
       el.style.opacity = (t.layer === 'secret' && activeLayer !== 'secret') ? .55 : 1;
       var conds = conditionsOf(t);
+      var hp = hpOf(t);
+      el.classList.toggle('has-hp', !!(hp && hp.visible));
+      el.classList.toggle('down', !!(hp && hp.current <= 0));
       var sig = (t.name || '') + '|' + (t.image || '') + '|' + size + '|' +
-        JSON.stringify(conds);
+        JSON.stringify(conds) + '|' + JSON.stringify(hp);
       if (el._sig !== sig) { el._sig = sig; fillToken(el, t, size); }
-      el.setAttribute('aria-label', 'Token ' + (t.name || 'sem nome') +
+      var vidaTxt = hp && hp.visible ? ' — vida ' + hp.current + '/' + hp.max +
+        (hp.current <= 0 ? ' (caído)' : '') : '';
+      el.setAttribute('aria-label', 'Token ' + (t.name || 'sem nome') + vidaTxt +
         (conds.length ? ' — condições: ' +
           conds.map(function (c) { return c.nome; }).join(', ') : ''));
-      el.title = (t.name || 'Token') + (conds.length
+      el.title = (t.name || 'Token') +
+        (hp && hp.visible ? '\nVida: ' + hp.current + '/' + hp.max : '') + (conds.length
         ? '\nCondições: ' + conds.map(function (c) { return c.nome; }).join(', ') : '');
     });
     Object.keys(tokenEls).forEach(function (id) {
@@ -409,6 +436,19 @@
       var nm = document.createElement('span'); nm.className = 'token-name'; nm.textContent = t.name;
       nm.style.fontSize = Math.max(12, Math.min(17, size * .24)) + 'px';
       el.appendChild(nm);
+    }
+    var hp = hpOf(t);
+    if (hp && hp.visible) {
+      var pct = Math.round((hp.current / hp.max) * 100);
+      var bar = document.createElement('span');
+      bar.className = 'token-hp' + (pct <= 30 ? ' low' : '');
+      bar.title = 'Vida ' + hp.current + '/' + hp.max;
+      var fill = document.createElement('span');
+      fill.className = 'token-hp-fill'; fill.style.width = pct + '%';
+      var num = document.createElement('span');
+      num.className = 'token-hp-num'; num.textContent = hp.current + '/' + hp.max;
+      bar.appendChild(fill); bar.appendChild(num);
+      el.appendChild(bar);
     }
     var conds = conditionsOf(t);
     if (conds.length) {
@@ -492,7 +532,7 @@
   function select(id) {
     selectedId = id;
     var tools = $('#token-tools'), t = id ? currentToken(id) : null;
-    if (!t || isSpectator()) { tools.hidden = true; conditionOpen = false; }
+    if (!t || isSpectator()) { tools.hidden = true; conditionOpen = false; hpOpen = false; }
     else {
       tools.hidden = false;
       $('#token-tools-name').textContent = t.name || 'Token';
@@ -501,9 +541,12 @@
       $('#tt-remove').hidden = !mine;
       $('#tt-bigger').hidden = $('#tt-smaller').hidden = !mine;
       $('#tt-conditions').hidden = !canCondition(t);
+      $('#tt-hp').hidden = !canHp(t);
       if (!canCondition(t)) conditionOpen = false;
+      if (!canHp(t)) hpOpen = false;
     }
     renderConditionPanel();
+    renderHpPanel();
     renderTokens();
   }
 
@@ -591,6 +634,93 @@
       $('#cond-custom-name').value = ''; $('#cond-custom-emoji').value = '';
       conditionSig = ''; // força redesenhar já com a nova condição
       toggleCondition({ nome: nome, emoji: emoji }, true);
+    });
+  }
+
+  /* ================= barra de vida no token ================= */
+  function ajustarVida(payload, rotulo) {
+    var t = currentToken(selectedId);
+    if (!t || !canHp(t)) return;
+    var antes = hpOf(t); // null = sem barra
+    App.act('token.hp', Object.assign({ tokenId: t.id }, payload),
+      'Não consegui mexer na vida.').then(function () {
+        registrarDesfazer(rotulo + ' de ' + (t.name || 'token'), function () {
+          return App.api('token.hp', antes
+            ? { tokenId: t.id, current: antes.current, max: antes.max,
+                visible: antes.visible }
+            : { tokenId: t.id, remove: true });
+        });
+      }).catch(function () {});
+  }
+  function renderHpPanel() {
+    var panel = $('#hp-panel'); if (!panel) return;
+    var t = selectedId ? currentToken(selectedId) : null;
+    var btn = $('#tt-hp');
+    if (btn) btn.setAttribute('aria-expanded', hpOpen && canHp(t) ? 'true' : 'false');
+    if (!hpOpen || !canHp(t)) { panel.hidden = true; hpSig = ''; return; }
+    var hp = hpOf(t), ligada = sheetLife(t);
+    var sig = t.id + '|' + JSON.stringify(hp) + '|' + ligada;
+    panel.hidden = false;
+    if (sig === hpSig) return; // não apaga o máximo que a pessoa está digitando
+    var maxAntes = ($('#hp-max-input') || {}).value || '';
+    hpSig = sig;
+    var html;
+    if (!hp) {
+      html = '<div class="hp-row"><strong>♥ Barra de vida</strong></div>' +
+        '<form class="hp-form" id="hp-create-form">' +
+        '<label>Atual<input id="hp-current-input" type="number" min="0" max="9999" value="10"></label>' +
+        '<label>Máximo<input id="hp-max-input" type="number" min="1" max="9999" value="10"></label>' +
+        '<button type="submit" class="btn primary">Criar</button></form>';
+    } else {
+      html = '<div class="hp-row">' +
+        '<button type="button" class="hp-btn" id="hp-minus" aria-label="Diminuir vida" data-label="−1 vida">−</button>' +
+        '<span class="hp-num">♥ ' + hp.current + '<small>/' + hp.max + '</small></span>' +
+        '<button type="button" class="hp-btn" id="hp-plus" aria-label="Aumentar vida" data-label="+1 vida">+</button>' +
+        '</div>' +
+        '<form class="hp-form" id="hp-max-form">' +
+        '<label>Máximo<input id="hp-max-input" type="number" min="1" max="9999" value="' + hp.max + '"></label>' +
+        '<button type="submit" class="btn">Definir máximo</button></form>' +
+        '<div class="hp-actions">' +
+        '<button type="button" class="btn" id="hp-visible" aria-pressed="' + hp.visible + '">' +
+          (hp.visible ? '👁 Barra visível' : '🙈 Barra oculta') + '</button>' +
+        (ligada ? '' :
+          '<button type="button" class="btn" id="hp-remove">Remover barra</button>') +
+        '</div>' +
+        (ligada ? '<p class="hp-note">Ligada à barra ♥ Vida da ficha: mexer aqui muda lá e vice-versa.</p>' : '') +
+        (hp.current <= 0 ? '<p class="hp-note">Vida zerada: token caído no mapa.</p>' : '');
+    }
+    panel.innerHTML = html;
+    if (maxAntes && $('#hp-max-input')) $('#hp-max-input').value = maxAntes;
+    var criar = $('#hp-create-form');
+    if (criar) criar.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var max = Math.max(1, Math.min(9999, Math.round(+$('#hp-max-input').value || 10)));
+      var atual = Math.max(0, Math.min(max, Math.round(+$('#hp-current-input').value || 0)));
+      hpSig = '';
+      ajustarVida({ current: atual, max: max, visible: true }, 'criar barra de vida');
+    });
+    var menos = $('#hp-minus'), mais = $('#hp-plus');
+    if (menos) menos.addEventListener('click', function () {
+      ajustarVida({ delta: -1 }, 'diminuir vida');
+    });
+    if (mais) mais.addEventListener('click', function () {
+      ajustarVida({ delta: 1 }, 'aumentar vida');
+    });
+    var maxForm = $('#hp-max-form');
+    if (maxForm) maxForm.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var max = Math.max(1, Math.min(9999, Math.round(+$('#hp-max-input').value || 1)));
+      hpSig = '';
+      ajustarVida({ max: max }, 'mudar máximo de vida');
+    });
+    var vis = $('#hp-visible');
+    if (vis) vis.addEventListener('click', function () {
+      ajustarVida({ visible: !(hp && hp.visible) },
+        hp && hp.visible ? 'ocultar barra de vida' : 'mostrar barra de vida');
+    });
+    var rem = $('#hp-remove');
+    if (rem) rem.addEventListener('click', function () {
+      ajustarVida({ remove: true }, 'remover barra de vida');
     });
   }
 
@@ -1688,7 +1818,8 @@
         ev.preventDefault(); voltar(); return;
       }
       if (ev.key === 'Escape') {
-        if (conditionOpen) { conditionOpen = false; renderConditionPanel(); }
+        if (hpOpen) { hpOpen = false; renderHpPanel(); }
+        else if (conditionOpen) { conditionOpen = false; renderConditionPanel(); }
         else if (measureOn) setMeasure(false);
         else if (draft) { draft = null; drawMap(); }
         else if (tool !== 'move') { tool = 'move'; stage.classList.remove('drawing'); }
@@ -1828,7 +1959,13 @@
     });
     $('#tt-conditions').addEventListener('click', function () {
       conditionOpen = !conditionOpen;
+      if (conditionOpen) { hpOpen = false; renderHpPanel(); }
       renderConditionPanel();
+    });
+    $('#tt-hp').addEventListener('click', function () {
+      hpOpen = !hpOpen;
+      if (hpOpen) { conditionOpen = false; renderConditionPanel(); }
+      renderHpPanel();
     });
     $('#tt-close').addEventListener('click', function () { select(null); });
 

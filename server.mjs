@@ -191,12 +191,16 @@ function carregar() {
       // Preenche campos que faltarem, sem inventar conteúdo.
       room.revision = Number.isInteger(room.revision) ? room.revision : 1;
       room.tokens ||= []; room.walls ||= []; room.doors ||= [];
-      for (const t of room.tokens) if (isObj(t)) t.conditions = normalizarCondicoes(t.conditions);
+      for (const t of room.tokens) if (isObj(t)) {
+        t.conditions = normalizarCondicoes(t.conditions);
+        t.hp = normalizarVida(t.hp) ?? null;
+      }
       room.handouts ||= []; room.sheets ||= {}; room.chat ||= [];
       room.rolls ||= []; room.processed ||= {}; room.areas ||= [];
       if (!isObj(room.initiative) || !Array.isArray(room.initiative.entries))
         room.initiative = { round: 1, turnId: null, entries: [], call: null };
       room.initiative.call ??= null;
+      for (const t of room.tokens) if (isObj(t)) sincronizarVidaDoToken(room, t);
       room.map ??= null; room.weather ??= null; room.music ??= null;
       room.curtain = !!room.curtain; room.public = !!room.public;
       rooms.set(room.code, room);
@@ -533,6 +537,76 @@ function normalizarCondicoes(lista) {
   return out;
 }
 
+// Barra de vida no token: {current, max, visible} ou null (sem barra).
+// Se o token tem ficha ligada (sheetId/dono) com barra "Vida", os dois lados
+// são o mesmo número: mexer no token grava na ficha e salvar a ficha
+// atualiza o token. Guardada no token, então camada secreta/cortina filtram.
+const MAX_VIDA = 9999;
+
+function normalizarVida(bruto) {
+  if (bruto === null || bruto === undefined) return null;
+  if (!isObj(bruto)) return undefined; // inválido (diferente de "sem barra")
+  const max = intIn(bruto.max ?? bruto.maximo ?? bruto.maximum, 1, MAX_VIDA);
+  const atualBruto = bruto.current ?? bruto.valor ?? bruto.atual ?? bruto.value;
+  const current = atualBruto === undefined ? max : intIn(atualBruto, 0, MAX_VIDA);
+  if (max === null || current === null) return undefined;
+  return {
+    current: Math.min(current, max),
+    max,
+    visible: bruto.visible !== false && bruto.mostrar !== false,
+  };
+}
+
+/** Barra "Vida" da ficha ligada ao token, se existir: {sheet, bloco, ownerId}. */
+function vidaDaFicha(room, token) {
+  const ownerId = token?.sheetId || token?.ownerId || null;
+  const sheet = ownerId ? room.sheets[ownerId] : null;
+  if (!isObj(sheet)) return null;
+  const blocos = [...(Array.isArray(sheet.blocos) ? sheet.blocos : []),
+                  ...(Array.isArray(sheet.blocks) ? sheet.blocks : [])];
+  const bloco = blocos.find((b) => isObj(b) &&
+    (b.tipo === "barra" || b.type === "bar" || b.tipo === undefined) &&
+    ["vida", "hp", "pv", "pontos de vida"].includes(
+      semAcento(b.nome || b.name || b.label || "")) &&
+    intIn(b.max ?? b.maximum, 1, MAX_VIDA) !== null);
+  return bloco ? { sheet, bloco, ownerId } : null;
+}
+
+function vidaDoBloco(bloco) {
+  const max = intIn(bloco.max ?? bloco.maximum, 1, MAX_VIDA);
+  const atual = intIn(bloco.valor ?? bloco.value ?? bloco.current, 0, MAX_VIDA);
+  return { current: Math.min(atual ?? max, max), max };
+}
+
+/** Token com ficha ligada herda a vida da ficha (mantendo mostrar/ocultar). */
+function sincronizarVidaDoToken(room, token) {
+  const ligada = vidaDaFicha(room, token);
+  if (ligada) {
+    token.hp = { ...vidaDoBloco(ligada.bloco), visible: token.hp?.visible !== false };
+  } else {
+    token.hp = normalizarVida(token.hp) ?? null;
+  }
+  return token.hp;
+}
+
+/** Grava a vida do token de volta na barra "Vida" da ficha ligada. */
+function gravarVidaNaFicha(room, token) {
+  const ligada = vidaDaFicha(room, token);
+  if (!ligada || !token.hp) return false;
+  // Atualiza blocos E o espelho blocks/value (mesmo id), p/ não divergirem.
+  const { sheet, bloco } = ligada;
+  const todos = [...(Array.isArray(sheet.blocos) ? sheet.blocos : []),
+                 ...(Array.isArray(sheet.blocks) ? sheet.blocks : [])]
+    .filter((b) => isObj(b) && (b === bloco || (bloco.id && b.id === bloco.id)));
+  for (const b of todos) {
+    if ("valor" in b || b.tipo === "barra") b.valor = token.hp.current;
+    if ("value" in b || b.type === "bar") b.value = token.hp.current;
+    if (!("valor" in b) && !("value" in b)) b.valor = token.hp.current;
+    b.max = token.hp.max;
+  }
+  return true;
+}
+
 function aplicarAcao(room, member, type, payload) {
   // Retorna {resposta, evento, montar} — montar(member) filtra por pessoa.
   const mestre = ehMestre(member);
@@ -609,6 +683,10 @@ function aplicarAcao(room, member, type, payload) {
         }
         token.ownerId = token.ownerId ?? null;
         token.conditions = normalizarCondicoes(token.conditions);
+        if (normalizarVida(token.hp) === undefined) {
+          throw bad("Vida do token deve ser {current: 0–max, max: 1–9999}.");
+        }
+        sincronizarVidaDoToken(room, token);
         // Imagem própria do usuário: só dataURL de imagem (ou URL) e com teto,
         // para um token não pesar a sala. Papel/camada já validados acima.
         for (const campo of ["image", "img"]) {
@@ -675,6 +753,7 @@ function aplicarAcao(room, member, type, payload) {
       if (campos.conditions !== undefined) {
         campos.conditions = normalizarCondicoes(campos.conditions);
       }
+      delete campos.hp; delete campos.vida; // vida só pela ação token.hp
       Object.assign(existente, campos);
       return {
         resposta: { token: clone(existente), tokenId: id },
@@ -721,6 +800,54 @@ function aplicarAcao(room, member, type, payload) {
         evento: type,
         montar: (m) => (tokenVisivel(m, room, token)
           ? { token: clone(token) }
+          : cortinaPara(m) && token.layer !== "secreta" ? pingCortina() : null),
+      };
+    }
+
+    case "token.hp": {
+      // Barra de vida: {delta} (−/+), {current, max, visible} ou {remove:true}.
+      // Só dono e mestre; token secreto nem existe para jogador.
+      const tokenId = str(payload.tokenId ?? payload.id, 80);
+      const token = tokenId ? room.tokens.find((t) => t.id === tokenId) : null;
+      if (!token) throw notFound("Token não encontrado.");
+      if (!mestre && token.layer === "secreta") {
+        throw forbidden("Token da camada secreta é só do mestre.");
+      }
+      if (!mestre && token.ownerId !== member.id) {
+        throw forbidden("Só o dono do token e o mestre mexem na vida dele.");
+      }
+      const ligada = vidaDaFicha(room, token);
+      sincronizarVidaDoToken(room, token); // parte do valor certo da ficha
+      const bruto = isObj(payload.hp) ? payload.hp : payload;
+      if (bruto.remove === true || payload.remove === true) {
+        // Com ficha ligada a barra é da ficha: remover vira só ocultar.
+        token.hp = ligada && token.hp ? { ...token.hp, visible: false } : null;
+      } else {
+        const delta = bruto.delta === undefined ? null : intIn(bruto.delta, -MAX_VIDA, MAX_VIDA);
+        if (bruto.delta !== undefined && delta === null) throw bad("delta de vida inválido.");
+        const base = token.hp || { current: 10, max: 10, visible: true };
+        const maxBruto = bruto.max ?? bruto.maximo;
+        const max = maxBruto === undefined ? base.max : intIn(maxBruto, 1, MAX_VIDA);
+        if (max === null) throw bad("Máximo de vida deve ser 1–9999.");
+        const atualBruto = bruto.current ?? bruto.valor ?? bruto.atual;
+        let current = atualBruto === undefined
+          ? base.current + (delta ?? 0)
+          : intIn(atualBruto, 0, MAX_VIDA);
+        if (current === null) throw bad("Vida atual deve ser 0–9999.");
+        current = Math.max(0, Math.min(current, max)); // −/+ param nas pontas
+        const visible = typeof bruto.visible === "boolean" ? bruto.visible
+          : typeof bruto.mostrar === "boolean" ? bruto.mostrar : base.visible;
+        token.hp = { current, max, visible };
+        gravarVidaNaFicha(room, token); // token → ficha, mesmo número
+      }
+      const sheetLigada = ligada ? clone(room.sheets[ligada.ownerId]) : null;
+      return {
+        resposta: { token: clone(token), tokenId: token.id, hp: clone(token.hp),
+          ...(sheetLigada ? { sheet: sheetLigada, ownerId: ligada.ownerId } : {}) },
+        evento: type,
+        montar: (m) => (tokenVisivel(m, room, token)
+          ? { token: clone(token),
+              ...(sheetLigada ? { sheet: sheetLigada, ownerId: ligada.ownerId } : {}) }
           : cortinaPara(m) && token.layer !== "secreta" ? pingCortina() : null),
       };
     }
@@ -879,10 +1006,16 @@ function aplicarAcao(room, member, type, payload) {
       if (JSON.stringify(payload.sheet).length > 1024 * 1024) throw bad("Ficha grande demais.");
       const sheet = { ...clone(payload.sheet), ownerId: member.id }; // dono forçado
       room.sheets[member.id] = sheet;
+      // Barra "Vida" da ficha reflete no(s) token(s) ligado(s) na hora.
+      const ligados = room.tokens.filter((t) =>
+        (t.sheetId || t.ownerId) === member.id && vidaDaFicha(room, t));
+      for (const t of ligados) sincronizarVidaDoToken(room, t);
       return {
-        resposta: { sheet: clone(sheet) },
+        resposta: { sheet: clone(sheet),
+          tokens: ligados.filter((t) => tokenVisivel(member, room, t)).map(clone) },
         evento: type,
-        montar: () => ({ sheet: clone(sheet), ownerId: member.id }),
+        montar: (m) => ({ sheet: clone(sheet), ownerId: member.id,
+          tokens: ligados.filter((t) => tokenVisivel(m, room, t)).map(clone) }),
       };
     }
 
@@ -918,7 +1051,13 @@ function aplicarAcao(room, member, type, payload) {
           ? { dice: [{ sides: 20, count: 1 }], mode: "publica", label: name }
           : { label: name, ...payload.roll });
       }
-      if (debitar) debitar();
+      if (debitar) {
+        debitar();
+        // Se o recurso debitado era a barra Vida, o token acompanha.
+        for (const t of room.tokens) {
+          if ((t.sheetId || t.ownerId) === member.id) sincronizarVidaDoToken(room, t);
+        }
+      }
       if (roll) {
         roll.revision = room.revision;
         room.rolls.push(roll);
