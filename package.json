@@ -1,29 +1,16 @@
 {
-  "description": "Frontiers VTT — mesa virtual de RPG livre, sem sistema imposto, privada por padrão e pública se o mestre abrir.",
+  "description": "Frontiers VTT — mesa virtual livre, sem login, servidor Node sem dependências (HTTP + SSE).",
   "engines": {
     "node": ">=18"
   },
-  "name": "frontiers-vtt-amigos",
+  "main": "server.mjs",
+  "name": "frontiers-vtt",
   "private": true,
   "scripts": {
-    "build": "node tools/build.mjs",
-    "dev": "node tools/build.mjs && node tools/serve.mjs",
-    "start": "node server/server.mjs",
-    "test": "node tools/build.mjs && node tools/test.mjs",
-    "dev:server": "node tools/build.mjs && node server/server.mjs",
-    "test:server": "node tools/build.mjs && node tools/test-server.mjs",
-    "test:immersion": "node tools/test-immersion.mjs",
-    "test:accounts": "node tools/build.mjs && node tools/test-accounts.mjs",
-    "test:facilidade": "node tools/build.mjs && node tools/test-facilidade.mjs",
-    "measure:open": "node tools/build.mjs && node tools/measure-open.mjs",
-    "test:nucleo": "node tools/build.mjs && node tools/test-nucleo.mjs",
-    "test:inicial": "node tools/build.mjs && node tools/test-inicial.mjs",
-    "test:mesas": "node tools/build.mjs && node tools/test-mesas.mjs",
-    "test:acabamento": "node tools/build.mjs && node tools/test-acabamento.mjs",
-    "encode:assets": "node tools/encode-assets.mjs",
-    "test:performance": "node tools/build.mjs && node tools/test-performance.mjs",
-    "test:limpeza": "node tools/build.mjs && node tools/test-frente14-limpeza.mjs"
+    "dev": "node --watch server.mjs",
+    "start": "node server.mjs",
+    "test": "node tools/test-servidor.mjs && node tools/test-dados.mjs && node tools/test-ficha.mjs"
   },
   "type": "module",
-  "version": "14.0.0"
+  "version": "1.0.0"
 }

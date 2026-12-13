@@ -1,0 +1,572 @@
+// Teste multi-cliente do servidor do Frontiers VTT.
+// Sobe o servidor de verdade em porta efêmera, com DATA_DIR e PUBLIC_DIR
+// temporários, e prova as lições de docs/LICOES.md:
+//   sigilo de rolagem (reservada/cega) para terceiro e espectador em state,
+//   SSE e após reiniciar o processo; chat de 6 membros que não some ao
+//   salvar/reiniciar; link /sala/CODE 200 e asset inexistente 404; papel
+//   403; cortina sem vazar mapa; camada secreta; handout seletivo;
+//   idempotência de chat/roll; mesas públicas.
+// Imprime PASS/FAIL por verificação e sai != 0 se algo falhar.
+
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import fsp from "node:fs/promises";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const RAIZ = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const SERVIDOR = path.join(RAIZ, "server.mjs");
+
+let passou = 0;
+let falhou = 0;
+function check(nome, cond, detalhe = "") {
+  if (cond) {
+    passou += 1;
+    console.log(`PASS ${nome}`);
+  } else {
+    falhou += 1;
+    console.log(`FAIL ${nome}${detalhe ? ` — ${detalhe}` : ""}`);
+  }
+}
+const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ------------------------------------------------------------ subir servidor
+
+async function subirServidor(dataDir, publicDir) {
+  const proc = spawn(process.execPath, [SERVIDOR], {
+    env: { ...process.env, PORT: "0", HOST: "127.0.0.1", DATA_DIR: dataDir, PUBLIC_DIR: publicDir },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let saida = "";
+  let erro = "";
+  proc.stderr.on("data", (d) => { erro += d; });
+  const porta = await new Promise((resolve, reject) => {
+    const limite = setTimeout(
+      () => reject(new Error(`servidor não subiu. stdout=${saida} stderr=${erro}`)), 10000);
+    proc.stdout.on("data", (d) => {
+      saida += d;
+      const m = saida.match(/127\.0\.0\.1:(\d+)/);
+      if (m) { clearTimeout(limite); resolve(Number(m[1])); }
+    });
+    proc.on("exit", (codigo) => {
+      clearTimeout(limite);
+      reject(new Error(`servidor saiu (${codigo}). stdout=${saida} stderr=${erro}`));
+    });
+  });
+  return { proc, base: `http://127.0.0.1:${porta}` };
+}
+
+async function derrubar(proc) {
+  if (proc.exitCode !== null) return;
+  proc.kill("SIGTERM");
+  await Promise.race([
+    new Promise((r) => proc.on("exit", r)),
+    espera(3000).then(() => proc.kill("SIGKILL")),
+  ]);
+}
+
+// ------------------------------------------------------------------ clientes
+
+async function req(base, metodo, caminho, corpo) {
+  const res = await fetch(base + caminho, {
+    method: metodo,
+    headers: corpo ? { "Content-Type": "application/json" } : undefined,
+    body: corpo ? JSON.stringify(corpo) : undefined,
+  });
+  const texto = await res.text();
+  let json = null;
+  try { json = JSON.parse(texto); } catch { /* HTML/texto */ }
+  return { status: res.status, headers: res.headers, texto, json };
+}
+
+const acao = (base, code, memberId, type, payload, clientId) =>
+  req(base, "POST", `/api/rooms/${code}/action`, { memberId, type, payload, clientId });
+const estado = async (base, code, memberId) =>
+  (await req(base, "GET", `/api/rooms/${code}/state?member=${memberId}`)).json.state;
+
+/** Cliente SSE mínimo: acumula eventos {event, data} e permite esperar por um. */
+function conectarSse(base, code, memberId) {
+  const eventos = [];
+  const pedido = http.get(`${base}/api/rooms/${code}/events?member=${memberId}`, (res) => {
+    let buffer = "";
+    res.setEncoding("utf8");
+    res.on("data", (chunk) => {
+      buffer += chunk;
+      let corte;
+      while ((corte = buffer.indexOf("\n\n")) >= 0) {
+        const bloco = buffer.slice(0, corte);
+        buffer = buffer.slice(corte + 2);
+        let event = "message";
+        let data = "";
+        for (const linha of bloco.split("\n")) {
+          if (linha.startsWith("event:")) event = linha.slice(6).trim();
+          if (linha.startsWith("data:")) data += linha.slice(5).trim();
+        }
+        if (data) {
+          try { eventos.push({ event, data: JSON.parse(data) }); } catch { /* ping */ }
+        }
+      }
+    });
+  });
+  return {
+    eventos,
+    fechar: () => pedido.destroy(),
+    async esperar(predicado, ms = 4000) {
+      const fim = Date.now() + ms;
+      while (Date.now() < fim) {
+        const achado = eventos.find(predicado);
+        if (achado) return achado;
+        await espera(25);
+      }
+      return null;
+    },
+  };
+}
+
+// --------------------------------------------------------------------- teste
+
+async function main() {
+  const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), "frontiers-teste-"));
+  const dataDir = path.join(tmp, "data");
+  const publicDir = path.join(tmp, "public");
+  await fsp.mkdir(publicDir, { recursive: true });
+  await fsp.writeFile(path.join(publicDir, "index.html"),
+    "<!doctype html><title>Frontiers</title><script src=\"/app.js?v=abc\"></script>");
+  await fsp.writeFile(path.join(publicDir, "app.js"), "console.log('frontiers');");
+  await fsp.writeFile(path.join(publicDir, "sw.js"), "// service worker");
+
+  let servidor = await subirServidor(dataDir, publicDir);
+  let base = servidor.base;
+  const sses = [];
+
+  try {
+    // --- health e arquivos ---------------------------------------------
+    const health = await req(base, "GET", "/api/health");
+    check("health ok", health.status === 200 && health.json.ok === true &&
+      health.json.service === "frontiers-vtt" && health.json.version === "1.0.0" &&
+      typeof health.json.rooms === "number", JSON.stringify(health.json));
+
+    const raiz = await req(base, "GET", "/");
+    check("GET / serve HTML sem cache", raiz.status === 200 &&
+      raiz.texto.includes("<title>Frontiers</title>") &&
+      (raiz.headers.get("cache-control") || "").includes("no-cache"));
+
+    // --- criar sala e entrar por código ---------------------------------
+    const criada = await req(base, "POST", "/api/rooms",
+      { name: "Mesa de teste", memberName: "Mestre" });
+    check("criar sala: código de 6 chars, hostKey, papel mestre",
+      criada.status === 201 && /^[A-Z0-9]{6}$/.test(criada.json.code) &&
+      typeof criada.json.hostKey === "string" && criada.json.hostKey.length >= 12 &&
+      criada.json.role === "mestre" && !!criada.json.memberId, JSON.stringify(criada.json));
+    const { code, hostKey } = criada.json;
+    const mestre = criada.json.memberId;
+
+    const link = await req(base, "GET", `/sala/${code}`);
+    check("link /sala/CODE devolve 200 HTML", link.status === 200 &&
+      link.texto.includes("<title>Frontiers</title>"));
+
+    const asset404 = await req(base, "GET", "/js/nao-existe.js");
+    check("asset inexistente é 404, nunca HTML", asset404.status === 404 &&
+      !asset404.texto.includes("<title>Frontiers</title>"));
+    const api404 = await req(base, "GET", "/api/inexistente");
+    check("rota de API inexistente é 404 JSON", api404.status === 404 && api404.json?.ok === false);
+
+    const versionado = await req(base, "GET", "/app.js?v=abc123");
+    check("asset com ?v= tem cache longo", versionado.status === 200 &&
+      (versionado.headers.get("cache-control") || "").includes("immutable"));
+    const sw = await req(base, "GET", "/sw.js?v=abc123");
+    check("sw.js é no-cache mesmo com ?v=", sw.status === 200 &&
+      (sw.headers.get("cache-control") || "").includes("no-cache"));
+
+    const entrar = (name, extra = {}) =>
+      req(base, "POST", `/api/rooms/${code}/join`, { name, ...extra });
+    const ana = (await entrar("Ana")).json;          // autora das rolagens
+    const beto = (await entrar("Beto")).json;        // terceiro
+    const espia = (await entrar("Espia", { spectator: true })).json;
+    const duda = (await entrar("Duda")).json;
+    const enzo = (await entrar("Enzo")).json;
+    const fafa = (await entrar("Fafá")).json;
+    check("entrar por código sem login: jogador e espectador",
+      ana.role === "jogador" && beto.role === "jogador" && espia.role === "espectador");
+    const mestreDeNovo = (await entrar("Mestre reserva", { hostKey })).json;
+    check("hostKey certo entra como mestre", mestreDeNovo.role === "mestre");
+    const hostErrado = (await entrar("Impostor", { hostKey: "chave-errada" })).json;
+    check("hostKey errado entra como jogador", hostErrado.role === "jogador");
+    const salaErrada = await req(base, "POST", "/api/rooms/ZZZZZZ/join", { name: "X" });
+    check("código inexistente é 404", salaErrada.status === 404);
+
+    // --- papel é do servidor ---------------------------------------------
+    for (const [nome, type, payload] of [
+      ["map.set", "map.set", { image: null, grid: {} }],
+      ["curtain", "curtain", { on: true }],
+      ["weather", "weather", { kind: "chuva" }],
+      ["music", "music", { url: "https://exemplo.com/a.mp3" }],
+      ["public", "public", { on: true }],
+      ["kick", "kick", { memberId: beto.memberId }],
+      ["walls.set", "walls.set", { walls: [] }],
+      ["handout.add", "handout.add", { handout: { id: "h-x", title: "X" } }],
+    ]) {
+      const r = await acao(base, code, ana.memberId, type, payload);
+      check(`jogador fazendo ${nome} recebe 403`, r.status === 403, `status ${r.status}`);
+    }
+    const espChat = await acao(base, code, espia.memberId, "chat", { text: "oi" });
+    check("espectador não age (chat 403)", espChat.status === 403);
+    const estranho = await req(base, "GET", `/api/rooms/${code}/state?member=ninguem`);
+    check("state de quem não está na sala é 403", estranho.status === 403);
+
+    // --- chat de 6 membros ------------------------------------------------
+    const autores = [
+      [mestre, "msg do mestre"], [ana.memberId, "msg da ana"],
+      [beto.memberId, "msg do beto"], [duda.memberId, "msg da duda"],
+      [enzo.memberId, "msg do enzo"], [fafa.memberId, "msg da fafá"],
+    ];
+    for (const [id, texto] of autores) {
+      const r = await acao(base, code, id, "chat", { text: texto });
+      if (r.status !== 200) check(`chat "${texto}" aceito`, false, JSON.stringify(r.json));
+    }
+    let st = await estado(base, code, beto.memberId);
+    check("chat dos 6 membros presente e em ordem",
+      autores.every(([, texto], i) => st.chat[i]?.text === texto),
+      JSON.stringify(st.chat.map((m) => m.text)));
+    check("state inclui revision numérica", Number.isInteger(st.revision) && st.revision > 1);
+
+    // idempotência de chat
+    const c1 = await acao(base, code, ana.memberId, "chat", { text: "só uma vez" }, "chat-1");
+    const c2 = await acao(base, code, ana.memberId, "chat", { text: "só uma vez" }, "chat-1");
+    st = await estado(base, code, ana.memberId);
+    check("chat idempotente por clientId",
+      c1.json.messageId === c2.json.messageId && c2.json.duplicate === true &&
+      st.chat.filter((m) => m.text === "só uma vez").length === 1);
+
+    // --- sigilo de rolagem (state + SSE) ----------------------------------
+    const sseMestre = conectarSse(base, code, mestre);
+    const sseAna = conectarSse(base, code, ana.memberId);
+    const sseBeto = conectarSse(base, code, beto.memberId);
+    const sseEspia = conectarSse(base, code, espia.memberId);
+    sses.push(sseMestre, sseAna, sseBeto, sseEspia);
+    const inicial = await sseBeto.esperar((e) => e.event === "state");
+    check("SSE começa com state filtrado", !!inicial && inicial.data.state.code === code);
+
+    // pública: todo mundo vê, total confere com as faces
+    const pub = await acao(base, code, ana.memberId, "roll",
+      { dice: [{ sides: 20, count: 1 }, { sides: 6, count: 2 }], modifier: 3, mode: "publica", label: "ataque" });
+    const somaFaces = pub.json.roll.dice.flatMap((g) => g.results).reduce((a, b) => a + b, 0);
+    check("rolagem pública: total = faces + modificador",
+      pub.status === 200 && pub.json.roll.total === somaFaces + 3);
+    st = await estado(base, code, espia.memberId);
+    check("espectador vê rolagem pública", st.rolls.some((r) => r.id === pub.json.rollId));
+
+    // vantagem: dois d20, fica o maior
+    const vant = await acao(base, code, ana.memberId, "roll",
+      { dice: [{ sides: 20, count: 1 }], mode: "publica", advantage: "vantagem", label: "com vantagem" });
+    check("vantagem fica com o maior dos dois dados",
+      vant.json.roll.advantageRolls?.length === 2 &&
+      vant.json.roll.dice[0].results[0] === Math.max(...vant.json.roll.advantageRolls) &&
+      vant.json.roll.total === vant.json.roll.dice[0].results[0]);
+
+    // reservada: só autora + mestre
+    const res = await acao(base, code, ana.memberId, "roll",
+      { dice: [{ sides: 20, count: 1 }], modifier: 5, mode: "reservada", label: "segredo-reservado" },
+      "roll-reservada-1");
+    const resDup = await acao(base, code, ana.memberId, "roll",
+      { dice: [{ sides: 20, count: 1 }], modifier: 5, mode: "reservada", label: "segredo-reservado" },
+      "roll-reservada-1");
+    check("roll idempotente por clientId (não rola de novo)",
+      resDup.json.duplicate === true && resDup.json.rollId === res.json.rollId);
+    check("autora vê a própria reservada com total", typeof res.json.roll.total === "number");
+
+    const evAna = await sseAna.esperar((e) => e.event === "roll" && e.data.roll?.id === res.json.rollId);
+    const evMestre = await sseMestre.esperar((e) => e.event === "roll" && e.data.roll?.id === res.json.rollId);
+    await espera(400); // tempo de um vazamento chegar, se existisse
+    const vazouBeto = sseBeto.eventos.some((e) => JSON.stringify(e.data).includes("segredo-reservado"));
+    const vazouEspia = sseEspia.eventos.some((e) => JSON.stringify(e.data).includes("segredo-reservado"));
+    check("SSE reservada chega para autora e mestre", !!evAna && !!evMestre);
+    check("SSE reservada NÃO chega para terceiro nem espectador", !vazouBeto && !vazouEspia);
+
+    for (const [quem, id] of [["terceiro", beto.memberId], ["espectador", espia.memberId]]) {
+      const s = await estado(base, code, id);
+      check(`state do ${quem} sem rolagem reservada (rolls e chat)`,
+        !s.rolls.some((r) => r.id === res.json.rollId) &&
+        !JSON.stringify(s).includes("segredo-reservado"));
+    }
+    const stMestre = await estado(base, code, mestre);
+    check("state do mestre tem a reservada com total",
+      stMestre.rolls.find((r) => r.id === res.json.rollId)?.total === res.json.roll.total);
+
+    // cega: só mestre vê total; autora recebe recibo sem total/dados
+    const cega = await acao(base, code, ana.memberId, "roll",
+      { dice: [{ sides: 20, count: 1 }], modifier: 2, mode: "cega", label: "segredo-cego" });
+    check("cega: resposta da autora é recibo sem total nem dados",
+      cega.json.roll.receipt === true && !("total" in cega.json.roll) && !("dice" in cega.json.roll),
+      JSON.stringify(cega.json.roll));
+    const stAna = await estado(base, code, ana.memberId);
+    const recibo = stAna.rolls.find((r) => r.id === cega.json.rollId);
+    check("cega: state da autora só tem o recibo",
+      recibo?.receipt === true && !("total" in recibo) &&
+      !stAna.chat.some((m) => m.roll?.total !== undefined && m.rollId === cega.json.rollId));
+    const stMestre2 = await estado(base, code, mestre);
+    const cegaMestre = stMestre2.rolls.find((r) => r.id === cega.json.rollId);
+    check("cega: mestre vê total e dados", typeof cegaMestre?.total === "number" &&
+      cegaMestre.total === cegaMestre.dice[0].results[0] + 2);
+    for (const [quem, id] of [["terceiro", beto.memberId], ["espectador", espia.memberId]]) {
+      const s = await estado(base, code, id);
+      check(`state do ${quem} sem rolagem cega`,
+        !s.rolls.some((r) => r.id === cega.json.rollId) &&
+        !JSON.stringify(s).includes("segredo-cego"));
+    }
+    await espera(300);
+    check("SSE cega NÃO chega para terceiro nem espectador",
+      !sseBeto.eventos.some((e) => JSON.stringify(e.data).includes("segredo-cego")) &&
+      !sseEspia.eventos.some((e) => JSON.stringify(e.data).includes("segredo-cego")));
+
+    // --- mapa, tokens, camada secreta, paredes/portas ----------------------
+    await acao(base, code, mestre, "map.set",
+      { image: "https://exemplo.com/mapa.png", grid: { size: 64, offsetX: 4, offsetY: 8, visible: true } });
+    await acao(base, code, mestre, "walls.set", {
+      walls: [{ x1: 0, y1: 0, x2: 100, y2: 0 }],
+      doors: [{ id: "porta-1", x: 50, y: 0, open: false }],
+    });
+    await acao(base, code, ana.memberId, "token.add",
+      { token: { id: "tok-ana", name: "Ana", x: 10, y: 10, ownerId: ana.memberId } });
+    await acao(base, code, mestre, "token.add",
+      { token: { id: "tok-secreto", name: "Emboscada", x: 90, y: 90, layer: "secreta" } });
+    await acao(base, code, mestre, "token.add",
+      { token: { id: "tok-livre", name: "Baú", x: 30, y: 30 } });
+    await acao(base, code, mestre, "token.add",
+      { token: { id: "tok-beto", name: "Beto", x: 20, y: 20, ownerId: beto.memberId } });
+
+    st = await estado(base, code, ana.memberId);
+    check("camada secreta não aparece para jogador",
+      st.tokens.some((t) => t.id === "tok-ana") &&
+      !st.tokens.some((t) => t.id === "tok-secreto") &&
+      !JSON.stringify(st).includes("Emboscada"));
+    const stM3 = await estado(base, code, mestre);
+    check("mestre vê a camada secreta", stM3.tokens.some((t) => t.id === "tok-secreto"));
+    const segredoJogador = await acao(base, code, ana.memberId, "token.add",
+      { token: { id: "tok-x", layer: "secreta", x: 1, y: 1 } });
+    check("jogador não cria token secreto (403)", segredoJogador.status === 403);
+
+    const moveProprio = await acao(base, code, ana.memberId, "token.move",
+      { token: { id: "tok-ana", x: 15, y: 15 } });
+    const moveLivre = await acao(base, code, ana.memberId, "token.move",
+      { token: { id: "tok-livre", x: 35, y: 35 } });
+    const moveAlheio = await acao(base, code, ana.memberId, "token.move",
+      { token: { id: "tok-beto", x: 99, y: 99 } });
+    check("jogador move token dele e sem dono, não o alheio",
+      moveProprio.status === 200 && moveLivre.status === 200 && moveAlheio.status === 403);
+
+    const desvant = await acao(base, code, ana.memberId, "roll",
+      { dice: [{ sides: 20, count: 1 }], mode: "publica", advantage: "desvantagem", label: "com desvantagem" });
+    check("desvantagem fica com o menor dos dois dados",
+      desvant.json.roll.dice[0].results[0] === Math.min(...desvant.json.roll.advantageRolls));
+    const removeAlheio = await acao(base, code, ana.memberId, "token.remove",
+      { token: { id: "tok-beto" } });
+    const removeLivre = await acao(base, code, ana.memberId, "token.remove",
+      { token: { id: "tok-livre" } });
+    st = await estado(base, code, ana.memberId);
+    check("token.remove: alheio 403, sem dono ok",
+      removeAlheio.status === 403 && removeLivre.status === 200 &&
+      !st.tokens.some((t) => t.id === "tok-livre") &&
+      st.tokens.some((t) => t.id === "tok-beto"));
+
+    const porta = await acao(base, code, ana.memberId, "door.toggle", { id: "porta-1" });
+    check("qualquer membro alterna porta", porta.status === 200 && porta.json.door.open === true);
+
+    // --- handout seletivo ---------------------------------------------------
+    await acao(base, code, mestre, "handout.add",
+      { handout: { id: "carta", title: "Carta selada", body: "segredo da carta" } });
+    st = await estado(base, code, ana.memberId);
+    check("handout não revelado não aparece para jogador",
+      !st.handouts.some((h) => h.id === "carta") &&
+      !JSON.stringify(st).includes("segredo da carta"));
+    await acao(base, code, mestre, "handout.reveal", { handout: { id: "carta" }, to: ana.memberId });
+    const stAnaH = await estado(base, code, ana.memberId);
+    const stBetoH = await estado(base, code, beto.memberId);
+    const stEspH = await estado(base, code, espia.memberId);
+    check("handout revelado só para a Ana",
+      stAnaH.handouts.some((h) => h.id === "carta") &&
+      !stBetoH.handouts.some((h) => h.id === "carta") &&
+      !stEspH.handouts.some((h) => h.id === "carta"));
+    await acao(base, code, mestre, "handout.reveal", { handout: { id: "carta" }, to: "todos" });
+    st = await estado(base, code, beto.memberId);
+    check("handout revelado para todos aparece para o Beto",
+      st.handouts.some((h) => h.id === "carta"));
+
+    await acao(base, code, mestre, "handout.add",
+      { handout: { id: "temporario", title: "Temporário" }, to: "todos" });
+    await acao(base, code, mestre, "handout.remove", { handout: { id: "temporario" } });
+    st = await estado(base, code, ana.memberId);
+    check("handout.remove tira de todo mundo",
+      !st.handouts.some((h) => h.id === "temporario"));
+
+    // --- ficha e magia -------------------------------------------------------
+    const ficha = await acao(base, code, ana.memberId, "sheet.save", {
+      sheet: { name: "Ana, a maga", ownerId: beto.memberId,
+               blocks: [{ id: "mana", label: "Mana", value: 10, max: 10 }] },
+    });
+    check("sheet.save força ownerId de quem salvou",
+      ficha.status === 200 && ficha.json.sheet.ownerId === ana.memberId);
+    const magia = await acao(base, code, ana.memberId, "spell.use", {
+      name: "Bola de fogo", cost: 3, resourceBlockId: "mana",
+      roll: { dice: [{ sides: 6, count: 2 }], mode: "publica" },
+    });
+    st = await estado(base, code, beto.memberId);
+    check("spell.use posta cartão no chat, debita recurso e rola oficial",
+      magia.status === 200 && magia.json.roll?.total >= 2 &&
+      st.chat.some((m) => m.kind === "spell" && m.spell?.name === "Bola de fogo") &&
+      st.sheets[ana.memberId].blocks[0].value === 7);
+    const magiaCara = await acao(base, code, ana.memberId, "spell.use",
+      { name: "Meteoro", cost: 99, resourceBlockId: "mana" });
+    check("spell.use sem recurso é recusada", magiaCara.status === 422);
+    const magiaInvalida = await acao(base, code, ana.memberId, "spell.use", { cost: 1 });
+    check("spell.use sem nome é 400", magiaInvalida.status === 400);
+
+    // --- clima, música, mesa pública -----------------------------------------
+    await acao(base, code, mestre, "weather", { kind: "chuva" });
+    await acao(base, code, mestre, "music",
+      { url: "https://exemplo.com/trilha.mp3", playing: true, loop: true });
+    st = await estado(base, code, ana.memberId);
+    check("weather e music do mestre chegam ao jogador",
+      st.weather?.kind === "chuva" && st.music?.playing === true && st.music?.loop === true);
+
+    let publicas = (await req(base, "GET", "/api/public-rooms")).json.rooms;
+    check("mesa privada não aparece nas públicas", !publicas.some((r) => r.code === code));
+    await acao(base, code, mestre, "public",
+      { on: true, description: "Mesa aberta de teste", slots: 10 });
+    publicas = (await req(base, "GET", "/api/public-rooms")).json.rooms;
+    const listada = publicas.find((r) => r.code === code);
+    check("mesa pública aberta aparece com vagas",
+      !!listada && listada.description === "Mesa aberta de teste" && listada.vagas > 0,
+      JSON.stringify(listada));
+    await acao(base, code, mestre, "public", { on: true, slots: 1 });
+    publicas = (await req(base, "GET", "/api/public-rooms")).json.rooms;
+    check("mesa pública sem vagas sai da lista", !publicas.some((r) => r.code === code));
+    await acao(base, code, mestre, "public", { on: false, slots: null });
+
+    // --- cortina --------------------------------------------------------------
+    await acao(base, code, mestre, "curtain", { on: true });
+    // Mestre prepara a próxima sala atrás da cortina:
+    await acao(base, code, mestre, "map.set",
+      { image: "https://exemplo.com/mapa-secreto.png", grid: { size: 50 } });
+    await acao(base, code, mestre, "handout.add",
+      { handout: { id: "novo", title: "Surpresa", body: "não vaza" }, to: "todos" });
+
+    st = await estado(base, code, ana.memberId);
+    check("cortina: jogador recebe curtain:true sem mapa/tokens/paredes",
+      st.curtain === true && st.map === null && st.tokens.length === 0 &&
+      st.walls.length === 0 && st.doors.length === 0);
+    check("cortina: handout novo não vaza, antigo continua",
+      !st.handouts.some((h) => h.id === "novo") &&
+      st.handouts.some((h) => h.id === "carta") &&
+      !JSON.stringify(st).includes("mapa-secreto"));
+    const stMestreCortina = await estado(base, code, mestre);
+    check("cortina: mestre continua vendo a cena",
+      stMestreCortina.map?.image.includes("mapa-secreto") &&
+      stMestreCortina.tokens.length > 0);
+    const tardio = (await entrar("Tardio")).json;
+    const stTardio = await estado(base, code, tardio.memberId);
+    check("quem entra com cortina fechada também não vê a cena",
+      stTardio.curtain === true && stTardio.map === null && stTardio.tokens.length === 0);
+
+    await acao(base, code, mestre, "curtain", { on: false });
+    st = await estado(base, code, ana.memberId);
+    check("cortina aberta devolve mapa, tokens e handout",
+      st.curtain === false && st.map?.image.includes("mapa-secreto") &&
+      st.tokens.some((t) => t.id === "tok-ana") &&
+      st.handouts.some((h) => h.id === "novo"));
+
+    // --- kick bloqueia retorno -------------------------------------------------
+    const expulso = (await entrar("Expulso")).json;
+    const kick = await acao(base, code, mestre, "kick", { memberId: expulso.memberId });
+    check("mestre expulsa membro", kick.status === 200);
+    const stExpulso = await req(base, "GET",
+      `/api/rooms/${code}/state?member=${expulso.memberId}`);
+    const acaoExpulso = await acao(base, code, expulso.memberId, "chat", { text: "voltei" });
+    const retorno = await entrar("Expulso");
+    check("expulso não lê, não age e não volta com o mesmo nome",
+      stExpulso.status === 403 && acaoExpulso.status === 403 && retorno.status === 403);
+
+    // --- persistência: reiniciar o processo ------------------------------------
+    for (const sse of sses) sse.fechar();
+    await derrubar(servidor.proc);
+    check("arquivo de persistência existe no DATA_DIR",
+      fs.existsSync(path.join(dataDir, "frontiers-v2.json")));
+
+    servidor = await subirServidor(dataDir, publicDir);
+    base = servidor.base;
+    const health2 = await req(base, "GET", "/api/health");
+    check("após reiniciar, a sala continua lá", health2.json.rooms === 1);
+
+    st = await estado(base, code, beto.memberId);
+    check("chat dos 6 membros sobrevive a salvar + reiniciar",
+      autores.every(([, texto]) => st.chat.some((m) => m.text === texto)),
+      JSON.stringify(st.chat.map((m) => m.text)));
+    check("sigilo após reiniciar: terceiro continua sem reservada/cega",
+      !JSON.stringify(st).includes("segredo-reservado") &&
+      !JSON.stringify(st).includes("segredo-cego") &&
+      !st.tokens.some((t) => t.id === "tok-secreto"));
+    const stEsp2 = await estado(base, code, espia.memberId);
+    check("sigilo após reiniciar: espectador idem",
+      !JSON.stringify(stEsp2).includes("segredo-reservado") &&
+      !JSON.stringify(stEsp2).includes("segredo-cego"));
+    const stAna2 = await estado(base, code, ana.memberId);
+    const recibo2 = stAna2.rolls.find((r) => r.id === cega.json.rollId);
+    check("após reiniciar, autora da cega segue só com recibo",
+      recibo2?.receipt === true && !("total" in recibo2));
+    const stMestreR = await estado(base, code, mestre);
+    check("após reiniciar, mestre segue vendo tudo",
+      typeof stMestreR.rolls.find((r) => r.id === cega.json.rollId)?.total === "number" &&
+      stMestreR.tokens.some((t) => t.id === "tok-secreto") &&
+      stMestreR.sheets[ana.memberId]?.name === "Ana, a maga");
+    const dupAposRestart = await acao(base, code, ana.memberId, "chat",
+      { text: "só uma vez" }, "chat-1");
+    check("idempotência sobrevive ao reinício", dupAposRestart.json.duplicate === true);
+    const voltaMestre = await req(base, "POST", `/api/rooms/${code}/join`,
+      { name: "Mestre", hostKey });
+    check("hostKey continua valendo após reiniciar", voltaMestre.json.role === "mestre");
+
+    await derrubar(servidor.proc);
+
+    // --- formato antigo/desconhecido no volume: começa limpo -------------------
+    const dataVelho = path.join(tmp, "data-velho");
+    await fsp.mkdir(dataVelho, { recursive: true });
+    await fsp.writeFile(path.join(dataVelho, "frontiers-v2.json"),
+      JSON.stringify({ formato: "antigo", salas: [{ code: "VELHA1" }] }));
+    servidor = await subirServidor(dataVelho, publicDir);
+    base = servidor.base;
+    const health3 = await req(base, "GET", "/api/health");
+    check("formato desconhecido é ignorado (começa limpo, sem migrar)",
+      health3.status === 200 && health3.json.rooms === 0);
+    const nova = await req(base, "POST", "/api/rooms", { name: "Nova" });
+    check("servidor limpo cria sala normalmente", nova.status === 201);
+    await derrubar(servidor.proc);
+
+    // --- erro de gravação: recuperável, sem caminho interno -------------------
+    const arquivoNoLugar = path.join(tmp, "nao-e-pasta");
+    await fsp.writeFile(arquivoNoLugar, "ocupado");
+    servidor = await subirServidor(arquivoNoLugar, publicDir);
+    base = servidor.base;
+    const semGravar = await req(base, "POST", "/api/rooms", { name: "Sem gravar" });
+    check("erro de gravação responde 500 recuperável sem caminho interno",
+      semGravar.status === 500 && semGravar.json.code === "persist_failed" &&
+      semGravar.json.retryable === true && !semGravar.texto.includes(tmp),
+      semGravar.texto);
+    const health4 = await req(base, "GET", "/api/health");
+    check("sala que não gravou não fica fantasma", health4.json.rooms === 0);
+    await derrubar(servidor.proc);
+  } finally {
+    for (const sse of sses) sse.fechar();
+    await derrubar(servidor.proc);
+    await fsp.rm(tmp, { recursive: true, force: true });
+  }
+
+  console.log(`\n${passou} PASS, ${falhou} FAIL`);
+  process.exit(falhou === 0 ? 0 : 1);
+}
+
+main().catch((err) => {
+  console.error(`FAIL erro inesperado no teste: ${err.stack || err.message}`);
+  process.exit(1);
+});

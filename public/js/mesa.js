@@ -1,0 +1,1124 @@
+/* Frontiers VTT — a mesa: mapa 2D, tokens, paredes/visão, clima, pistas, música, gavetas.
+   Navegação só símbolos (nome em tooltip/hover/toque). Jogador nunca vê controle de mestre:
+   o papel vem de state.me.role (servidor), nunca de escolha local. */
+(function () {
+  'use strict';
+  var App = window.App;
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  var esc = App.esc;
+
+  var mounted = false, fitted = false;
+  var view = { x: 0, y: 0, scale: 0.6 };
+  var world = { w: 1600, h: 1000 };
+  var mapImg = null, mapImgSrc = null;
+  var tokenEls = {};           // id -> elemento
+  var selectedId = null;
+  var dragging = null;         // {id, dx, dy, lastSent}
+  var activeLayer = 'tokens';  // camada de trabalho do mestre: map | tokens | secret
+  var tool = 'move';           // move | wall | door | erase (só mestre)
+  var draft = null;            // {x,y} primeiro ponto da parede/porta
+  var visionLocal = null;      // null = segue estado/paredes; true/false = escolha do mestre
+  var chatSeen = 0, chatInit = false;
+  var handoutsSeen = null;     // Set de ids já conhecidos (p/ pop só de pista nova)
+  var musicSrc = null, musicMuted = false;
+  var hubSig = '';
+  var snap = false;
+  try { snap = localStorage.getItem('fvtt:snap') === '1'; } catch (e) {}
+
+  function S() { return App.state() || {}; }
+  function me() { return App.me() || {}; }
+  function isMaster() { return App.isMaster(); }
+  function isSpectator() { var r = me().role; return r === 'spectator' || r === 'viewer'; }
+  function members() { return S().members || []; }
+  function memberName(id) {
+    var m = members().filter(function (x) { return x.id === id; })[0];
+    return m ? m.name : null;
+  }
+  function roleLabel(r) {
+    return { master: 'mestre', host: 'mestre', gm: 'mestre', player: 'jogador',
+             spectator: 'espectador', viewer: 'espectador' }[r] || r || 'jogador';
+  }
+  function grid() {
+    var g = (S().map && S().map.grid) || {};
+    return { size: g.size || 64, offsetX: g.offsetX || 0, offsetY: g.offsetY || 0,
+             visible: g.visible !== false };
+  }
+  function tokenSize(t) {
+    var s = t.size || 64;
+    return s <= 4 ? s * grid().size : s; // tamanho em casas ou em px do mundo
+  }
+  function canMove(t) {
+    if (isSpectator()) return false;
+    return isMaster() || t.ownerId === me().id || !t.ownerId;
+  }
+
+  /* ================= normalização paredes/portas ================= */
+  function seg(w) {
+    if (!w) return null;
+    if (Array.isArray(w)) return { x1: +w[0], y1: +w[1], x2: +w[2], y2: +w[3] };
+    if (w.a && w.b) return { x1: +w.a.x, y1: +w.a.y, x2: +w.b.x, y2: +w.b.y };
+    if (w.x1 != null) return { x1: +w.x1, y1: +w.y1, x2: +w.x2, y2: +w.y2 };
+    if (w.x != null && w.x2 != null) return { x1: +w.x, y1: +w.y, x2: +w.x2, y2: +w.y2 };
+    return null;
+  }
+  function walls() { return (S().walls || []).map(seg).filter(Boolean); }
+  function doors() {
+    return (S().doors || []).map(function (d) {
+      var s = seg(d);
+      if (!s && d.x != null) s = { x1: +d.x - 32, y1: +d.y, x2: +d.x + 32, y2: +d.y };
+      return s ? Object.assign({}, d, s) : null;
+    }).filter(Boolean);
+  }
+  function visionOn() {
+    if (visionLocal !== null) return visionLocal;
+    if (S().vision != null) return !!S().vision;
+    return walls().length > 0; // parede desenhada = visão bloqueada p/ jogador
+  }
+
+  /* ================= vista (pan/zoom) ================= */
+  function applyView() {
+    $('#world').style.transform =
+      'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.scale + ')';
+    drawFog();
+  }
+  function fitView() {
+    var stage = $('#stage'), r = stage.getBoundingClientRect();
+    if (!r.width) return;
+    view.scale = Math.min(r.width / world.w, r.height / world.h) * 0.98;
+    view.x = (r.width - world.w * view.scale) / 2;
+    view.y = (r.height - world.h * view.scale) / 2;
+    applyView();
+  }
+  function zoomAt(cx, cy, factor) {
+    var next = Math.max(0.06, Math.min(3.5, view.scale * factor));
+    var k = next / view.scale;
+    view.x = cx - (cx - view.x) * k;
+    view.y = cy - (cy - view.y) * k;
+    view.scale = next;
+    applyView();
+  }
+  function screenToWorld(cx, cy) {
+    var r = $('#stage').getBoundingClientRect();
+    return { x: (cx - r.left - view.x) / view.scale, y: (cy - r.top - view.y) / view.scale };
+  }
+  function centerWorld() {
+    var r = $('#stage').getBoundingClientRect();
+    return screenToWorld(r.left + r.width / 2, r.top + r.height / 2);
+  }
+
+  /* ================= mapa (canvas do mundo) ================= */
+  function ensureMapImage() {
+    var src = S().map && S().map.image;
+    if (src === mapImgSrc) return;
+    mapImgSrc = src || null; mapImg = null;
+    if (!src) { sizeWorld(1600, 1000); drawMap(); return; }
+    var img = new Image();
+    img.onload = function () {
+      mapImg = img;
+      sizeWorld(img.naturalWidth || 1600, img.naturalHeight || 1000);
+      drawMap();
+      if (!fitted) { fitted = true; fitView(); }
+    };
+    img.onerror = function () { drawMap(); };
+    img.src = src;
+  }
+  function sizeWorld(w, h) {
+    if (world.w === w && world.h === h) return;
+    world = { w: w, h: h };
+    var c = $('#map-canvas');
+    c.width = w; c.height = h; c.style.width = w + 'px'; c.style.height = h + 'px';
+    $('#world').style.width = w + 'px'; $('#world').style.height = h + 'px';
+  }
+  function drawMap() {
+    var c = $('#map-canvas'); if (!c.width) sizeWorld(world.w, world.h);
+    var ctx = c.getContext('2d'), g = grid();
+    ctx.clearRect(0, 0, world.w, world.h);
+    if (mapImg) ctx.drawImage(mapImg, 0, 0, world.w, world.h);
+    else {
+      var grad = ctx.createRadialGradient(world.w * .5, world.h * .42, 80, world.w * .5, world.h * .5, world.w * .75);
+      grad.addColorStop(0, '#1c3a2c'); grad.addColorStop(.6, '#12261d'); grad.addColorStop(1, '#0a1712');
+      ctx.fillStyle = grad; ctx.fillRect(0, 0, world.w, world.h);
+      ctx.fillStyle = 'rgba(167,184,171,.16)'; // clareira suave, sem imagem externa
+      for (var i = 0; i < 90; i++) {
+        var x = (Math.sin(i * 127.1) * .5 + .5) * world.w, y = (Math.cos(i * 311.7) * .5 + .5) * world.h;
+        ctx.beginPath(); ctx.arc(x, y, 2 + (i % 5), 0, 7); ctx.fill();
+      }
+    }
+    if (g.visible && g.size >= 8) {
+      ctx.strokeStyle = 'rgba(238,243,236,.20)'; ctx.lineWidth = 1 / Math.max(view.scale, .35);
+      ctx.beginPath();
+      for (var gx = g.offsetX % g.size; gx <= world.w; gx += g.size) { ctx.moveTo(gx, 0); ctx.lineTo(gx, world.h); }
+      for (var gy = g.offsetY % g.size; gy <= world.h; gy += g.size) { ctx.moveTo(0, gy); ctx.lineTo(world.w, gy); }
+      ctx.stroke();
+    }
+    // paredes
+    ctx.lineCap = 'round';
+    walls().forEach(function (w) {
+      ctx.strokeStyle = 'rgba(8,10,14,.9)'; ctx.lineWidth = 11;
+      ctx.beginPath(); ctx.moveTo(w.x1, w.y1); ctx.lineTo(w.x2, w.y2); ctx.stroke();
+      ctx.strokeStyle = '#c98a4b'; ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.moveTo(w.x1, w.y1); ctx.lineTo(w.x2, w.y2); ctx.stroke();
+    });
+    doors().forEach(function (d) {
+      ctx.strokeStyle = d.open ? 'rgba(127,201,127,.85)' : '#e6b07a';
+      ctx.lineWidth = 7; ctx.setLineDash(d.open ? [10, 8] : []);
+      ctx.beginPath(); ctx.moveTo(d.x1, d.y1); ctx.lineTo(d.x2, d.y2); ctx.stroke();
+      ctx.setLineDash([]);
+    });
+    if (draft) {
+      ctx.fillStyle = '#a68bff';
+      ctx.beginPath(); ctx.arc(draft.x, draft.y, 9, 0, 7); ctx.fill();
+      if (draft.hover) {
+        ctx.strokeStyle = 'rgba(166,139,255,.85)'; ctx.lineWidth = 5; ctx.setLineDash([12, 8]);
+        ctx.beginPath(); ctx.moveTo(draft.x, draft.y); ctx.lineTo(draft.hover.x, draft.hover.y); ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+    var empty = $('#empty-map');
+    empty.hidden = !!(mapImg || (S().tokens || []).length);
+    if (!empty.hidden) $('#empty-map-text').textContent = isMaster()
+      ? 'Mapa vazio. Em “Mais” você importa um mapa, põe tokens e desenha paredes.'
+      : 'O mestre ainda está montando o mapa…';
+  }
+
+  /* ================= névoa / visão dinâmica (raycast leve) ================= */
+  function rayHit(ox, oy, dx, dy, segs, maxDist) {
+    var best = maxDist;
+    for (var i = 0; i < segs.length; i++) {
+      var s = segs[i], ex = s.x2 - s.x1, ey = s.y2 - s.y1;
+      var den = dx * ey - dy * ex;
+      if (Math.abs(den) < 1e-9) continue;
+      var t = ((s.x1 - ox) * ey - (s.y1 - oy) * ex) / den;
+      var u = ((s.x1 - ox) * dy - (s.y1 - oy) * dx) / den;
+      if (t > 0.01 && t < best && u >= 0 && u <= 1) best = t;
+    }
+    return best;
+  }
+  function visibilityPolygon(o, segs, radius) {
+    var angles = [];
+    segs.forEach(function (s) {
+      [[s.x1, s.y1], [s.x2, s.y2]].forEach(function (p) {
+        var a = Math.atan2(p[1] - o.y, p[0] - o.x);
+        angles.push(a - 0.0008, a, a + 0.0008);
+      });
+    });
+    for (var i = 0; i < 72; i++) angles.push((i / 72) * Math.PI * 2);
+    angles.sort(function (a, b) { return a - b; });
+    return angles.map(function (a) {
+      var d = rayHit(o.x, o.y, Math.cos(a), Math.sin(a), segs, radius);
+      return { x: o.x + Math.cos(a) * d, y: o.y + Math.sin(a) * d };
+    });
+  }
+  function drawFog() {
+    var c = $('#fog-canvas'); if (!c) return;
+    var stage = $('#stage'), r = stage.getBoundingClientRect();
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (c.width !== Math.round(r.width * dpr) || c.height !== Math.round(r.height * dpr)) {
+      c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr);
+    }
+    var ctx = c.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, r.width, r.height);
+    if (!visionOn() || S().curtain) return;
+    var segs = walls().concat(doors().filter(function (d) { return !d.open; }));
+    if (!segs.length && isMaster()) return;
+    var toks = (S().tokens || []).filter(function (t) { return t.layer !== 'secret'; });
+    var origins = isMaster() ? toks
+      : toks.filter(function (t) { return t.ownerId === me().id; });
+    if (!origins.length) origins = toks;
+    if (!origins.length) return;
+    var radius = Math.max(grid().size * 9, 480);
+    ctx.fillStyle = isMaster() ? 'rgba(6,12,10,.34)' : 'rgba(4,10,8,.90)';
+    ctx.fillRect(0, 0, r.width, r.height);
+    ctx.globalCompositeOperation = 'destination-out';
+    origins.forEach(function (t) {
+      var poly = visibilityPolygon(t, segs, radius);
+      ctx.beginPath();
+      poly.forEach(function (p, i) {
+        var sx = view.x + p.x * view.scale, sy = view.y + p.y * view.scale;
+        if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+      });
+      ctx.closePath();
+      var cx = view.x + t.x * view.scale, cy = view.y + t.y * view.scale;
+      var grad = ctx.createRadialGradient(cx, cy, 10, cx, cy, radius * view.scale);
+      grad.addColorStop(0, 'rgba(0,0,0,1)'); grad.addColorStop(.78, 'rgba(0,0,0,.96)');
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = grad; ctx.fill();
+    });
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  /* ================= clima ================= */
+  var weatherKind = 'none', particles = [], weatherRAF = null, lastWeatherT = 0;
+  function normWeather(w) {
+    var k = String((w && (w.kind || w.type)) || w || 'none').toLowerCase();
+    return { rain: 'rain', chuva: 'rain', snow: 'snow', neve: 'snow', fog: 'fog', nevoa: 'fog',
+             'névoa': 'fog', clouds: 'clouds', nuvens: 'clouds', none: 'none', nenhum: 'none' }[k] || 'none';
+  }
+  function setWeather(kind) {
+    if (kind === weatherKind) return;
+    weatherKind = kind; particles = [];
+    var c = $('#weather-canvas'), r = $('#stage').getBoundingClientRect();
+    var n = { rain: 130, snow: 110, fog: 26, clouds: 14 }[kind] || 0;
+    for (var i = 0; i < n; i++) particles.push({
+      x: Math.random() * r.width, y: Math.random() * r.height,
+      s: .5 + Math.random(), o: .12 + Math.random() * .4, ph: Math.random() * 7
+    });
+    if (kind === 'none') {
+      cancelAnimationFrame(weatherRAF); weatherRAF = null;
+      c.getContext('2d').clearRect(0, 0, c.width, c.height);
+    } else if (!weatherRAF) { lastWeatherT = performance.now(); weatherRAF = requestAnimationFrame(weatherLoop); }
+  }
+  function weatherLoop(t) {
+    weatherRAF = requestAnimationFrame(weatherLoop);
+    if (document.hidden || S().curtain) return;
+    var c = $('#weather-canvas'), r = $('#stage').getBoundingClientRect();
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (c.width !== Math.round(r.width * dpr)) { c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr); }
+    var ctx = c.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, r.width, r.height);
+    var dt = Math.min((t - lastWeatherT) / 16.7, 3); lastWeatherT = t;
+    particles.forEach(function (p) {
+      if (weatherKind === 'rain') {
+        p.y += 13 * p.s * dt; p.x += 2.2 * dt;
+        ctx.strokeStyle = 'rgba(174,205,255,' + (p.o + .25) + ')'; ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - 3, p.y + 15 * p.s); ctx.stroke();
+      } else if (weatherKind === 'snow') {
+        p.y += 1.5 * p.s * dt; p.x += Math.sin(t / 900 + p.ph) * .7 * dt;
+        ctx.fillStyle = 'rgba(255,255,255,' + (p.o + .35) + ')';
+        ctx.beginPath(); ctx.arc(p.x, p.y, 1.6 + p.s * 2.2, 0, 7); ctx.fill();
+      } else { // névoa / nuvens: borrões lentos
+        p.x += (weatherKind === 'clouds' ? .55 : .3) * p.s * dt;
+        var rad = (weatherKind === 'clouds' ? 150 : 110) * p.s;
+        var g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, rad);
+        var col = weatherKind === 'clouds' ? '210,215,235' : '190,205,195';
+        g.addColorStop(0, 'rgba(' + col + ',' + (p.o * .5) + ')');
+        g.addColorStop(1, 'rgba(' + col + ',0)');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p.x, p.y, rad, 0, 7); ctx.fill();
+      }
+      if (p.y > r.height + 30) { p.y = -30; p.x = Math.random() * r.width; }
+      if (p.x > r.width + 180) p.x = -180;
+    });
+  }
+
+  /* ================= tokens ================= */
+  function renderTokens() {
+    var layer = $('#token-layer');
+    var toks = (S().tokens || []).filter(function (t) {
+      return isMaster() || t.layer !== 'secret'; // secreta nunca p/ jogador (servidor também filtra)
+    });
+    var seen = {};
+    toks.forEach(function (t) {
+      seen[t.id] = true;
+      var el = tokenEls[t.id];
+      if (!el) { el = buildToken(t); tokenEls[t.id] = el; layer.appendChild(el); }
+      var size = tokenSize(t);
+      el.style.width = size + 'px'; el.style.height = size + 'px';
+      if (!dragging || dragging.id !== t.id) {
+        el.style.left = t.x + 'px'; el.style.top = t.y + 'px';
+      }
+      el.style.zIndex = t.layer === 'secret' ? 20 : t.layer === 'map' ? 5 : 15;
+      el.classList.toggle('mine', t.ownerId === me().id);
+      el.classList.toggle('secret', t.layer === 'secret');
+      el.classList.toggle('draggable', canMove(t));
+      el.classList.toggle('selected', t.id === selectedId);
+      el.style.opacity = (t.layer === 'secret' && activeLayer !== 'secret') ? .55 : 1;
+      var sig = (t.name || '') + '|' + (t.image || '') + '|' + size;
+      if (el._sig !== sig) { el._sig = sig; fillToken(el, t, size); }
+      el.setAttribute('aria-label', 'Token ' + (t.name || 'sem nome'));
+    });
+    Object.keys(tokenEls).forEach(function (id) {
+      if (!seen[id]) { tokenEls[id].remove(); delete tokenEls[id]; if (selectedId === id) select(null); }
+    });
+  }
+  function fillToken(el, t, size) {
+    el.innerHTML = '';
+    var body = document.createElement('div'); body.className = 'token-body';
+    var done = false;
+    // corpo inteiro / arte do personagem vem do módulo de ficha, se ele oferecer
+    if (window.FichaToken && typeof window.FichaToken.renderToken === 'function') {
+      try { window.FichaToken.renderToken(body, t); done = body.childNodes.length > 0; } catch (e) {}
+    }
+    if (!done) {
+      if (t.image) {
+        var img = document.createElement('img'); img.src = t.image; img.alt = ''; img.draggable = false;
+        body.appendChild(img);
+      } else {
+        var ini = document.createElement('span'); ini.className = 'token-initial';
+        ini.style.fontSize = Math.max(16, size * .42) + 'px';
+        ini.textContent = (t.name || '?').trim().charAt(0).toUpperCase() || '?';
+        body.appendChild(ini);
+      }
+    }
+    el.appendChild(body);
+    if (t.name) {
+      var nm = document.createElement('span'); nm.className = 'token-name'; nm.textContent = t.name;
+      nm.style.fontSize = Math.max(12, Math.min(17, size * .24)) + 'px';
+      el.appendChild(nm);
+    }
+  }
+  function buildToken(t) {
+    var el = document.createElement('div');
+    el.className = 'token'; el.setAttribute('role', 'button'); el.tabIndex = 0;
+    el.addEventListener('pointerdown', function (ev) {
+      ev.stopPropagation();
+      var tok = currentToken(t.id); if (!tok) return;
+      select(t.id);
+      if (!canMove(tok) || tool !== 'move') return;
+      el.setPointerCapture(ev.pointerId);
+      var p = screenToWorld(ev.clientX, ev.clientY);
+      dragging = { id: t.id, dx: tok.x - p.x, dy: tok.y - p.y, moved: false, lastSent: 0, x: tok.x, y: tok.y };
+      el.classList.add('dragging');
+    });
+    el.addEventListener('pointermove', function (ev) {
+      if (!dragging || dragging.id !== t.id) return;
+      var p = screenToWorld(ev.clientX, ev.clientY);
+      var x = p.x + dragging.dx, y = p.y + dragging.dy;
+      if (snap && grid().visible) {
+        var g = grid();
+        x = Math.round((x - g.offsetX) / g.size) * g.size + g.offsetX;
+        y = Math.round((y - g.offsetY) / g.size) * g.size + g.offsetY;
+      }
+      dragging.x = x; dragging.y = y; dragging.moved = true;
+      el.style.left = x + 'px'; el.style.top = y + 'px';
+      drawFog();
+      var now = Date.now();
+      if (now - dragging.lastSent > 160) {
+        dragging.lastSent = now;
+        App.api('token.move', { id: t.id, tokenId: t.id, x: Math.round(x), y: Math.round(y) }).catch(function () {});
+      }
+    });
+    function endDrag() {
+      if (!dragging || dragging.id !== t.id) return;
+      var d = dragging; dragging = null;
+      el.classList.remove('dragging');
+      if (d.moved) App.act('token.move',
+        { id: t.id, tokenId: t.id, x: Math.round(d.x), y: Math.round(d.y) },
+        'Não consegui mover o token.').catch(function () {});
+    }
+    el.addEventListener('pointerup', endDrag);
+    el.addEventListener('pointercancel', endDrag);
+    el.addEventListener('dblclick', function () { openSheet(t.id); });
+    el.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); select(t.id); }
+    });
+    return el;
+  }
+  function currentToken(id) {
+    return (S().tokens || []).filter(function (t) { return t.id === id; })[0] || null;
+  }
+  function select(id) {
+    selectedId = id;
+    var tools = $('#token-tools'), t = id ? currentToken(id) : null;
+    if (!t || isSpectator()) { tools.hidden = true; }
+    else {
+      tools.hidden = false;
+      $('#token-tools-name').textContent = t.name || 'Token';
+      $('#tt-layer').hidden = !isMaster();
+      var mine = isMaster() || t.ownerId === me().id;
+      $('#tt-remove').hidden = !mine;
+      $('#tt-bigger').hidden = $('#tt-smaller').hidden = !mine;
+    }
+    renderTokens();
+  }
+
+  /* ================= portas ================= */
+  function renderDoors() {
+    var layer = $('#door-layer');
+    layer.innerHTML = '';
+    doors().forEach(function (d) {
+      var btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'door' + (d.open ? ' open' : '');
+      btn.style.left = ((d.x1 + d.x2) / 2) + 'px';
+      btn.style.top = ((d.y1 + d.y2) / 2) + 'px';
+      var hit = Math.max(44, Math.min(120, 46 / view.scale)); // alvo >=44px na tela
+      btn.style.width = hit + 'px'; btn.style.height = hit + 'px';
+      btn.setAttribute('aria-label', d.open ? 'Fechar porta' : 'Abrir porta');
+      btn.title = d.open ? 'Fechar porta' : 'Abrir porta';
+      btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5V21M3.5 21h17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="15" cy="12" r="1.4" fill="currentColor"/></svg>';
+      btn.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
+      btn.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        if (isSpectator()) { App.toast('Espectador só assiste :)'); return; }
+        App.act('door.toggle', { id: d.id, doorId: d.id },
+          'Não consegui mexer na porta.').catch(function () {});
+      });
+      layer.appendChild(btn);
+    });
+  }
+
+  /* ================= presença / topo / cortina ================= */
+  function renderTop() {
+    $('#room-code-label').textContent = App.roomCode() || '';
+    $('#presence').innerHTML = members().map(function (m) {
+      var master = ['master', 'host', 'gm'].indexOf(m.role) >= 0;
+      return '<span class="presence-dot' + (master ? ' master' : '') + '" title="' +
+        esc(m.name) + ' · ' + esc(roleLabel(m.role)) + '"><i>' +
+        esc((m.name || '?').charAt(0).toUpperCase()) + '</i><span>' + esc(m.name) + '</span></span>';
+    }).join('');
+    var curtainOn = !!S().curtain;
+    $('#curtain').hidden = !(curtainOn && !isMaster()); // opaca p/ jogador; mestre continua vendo a cena
+  }
+
+  /* ================= chat ================= */
+  function renderChat() {
+    var log = $('#chat-log'), msgs = S().chat || [];
+    var nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 90;
+    log.innerHTML = msgs.map(function (m) {
+      var from = memberName(m.from) || m.fromName || m.name || (typeof m.from === 'string' && m.from.length < 30 ? m.from : 'Alguém');
+      var mine = m.from === me().id || m.memberId === me().id;
+      if (m.kind === 'system') return '<div class="msg system">' + esc(m.text || '') + '</div>';
+      var card = m.card;
+      if (card || m.kind === 'roll' || m.kind === 'spell') {
+        card = card || {};
+        var title = card.title || card.name || (m.kind === 'spell' ? 'Magia' : 'Rolagem');
+        var total = card.total != null ? card.total : (card.result != null ? card.result : '');
+        var detail = card.detail || card.formula || card.description || m.text || '';
+        return '<div class="msg card' + (mine ? ' mine' : '') + '"><span class="from">' + esc(from) +
+          '</span><span class="card-title">' + esc(title) + '</span>' +
+          (total !== '' ? '<div class="card-total">' + esc(total) + '</div>' : '') +
+          (detail ? '<div class="card-detail">' + esc(detail) + '</div>' : '') + '</div>';
+      }
+      return '<div class="msg' + (mine ? ' mine' : '') + '"><span class="from">' + esc(from) +
+        '</span><span class="text">' + esc(m.text || '') + '</span></div>';
+    }).join('') || '<p class="muted" style="text-align:center">Ninguém falou ainda. Quebra o gelo!</p>';
+    if (nearBottom || !chatInit) log.scrollTop = log.scrollHeight;
+    if (!chatInit) { chatInit = true; chatSeen = msgs.length; }
+    else if (!$('#drawer-chat').hidden) chatSeen = msgs.length;
+    updateBadge(msgs.length);
+  }
+  function updateBadge(total) {
+    var badge = $('#chat-badge'), unread = Math.max(0, (total != null ? total : (S().chat || []).length) - chatSeen);
+    badge.hidden = unread === 0;
+    badge.textContent = unread > 9 ? '9+' : String(unread);
+  }
+
+  /* ================= pistas / handouts ================= */
+  function handoutCard(h) {
+    return '<h3>' + esc(h.title || 'Pista') + '</h3>' +
+      (h.image ? '<img src="' + esc(h.image) + '" alt="">' : '') +
+      (h.text ? '<p>' + esc(h.text) + '</p>' : '');
+  }
+  function renderHandouts() {
+    var list = S().handouts || [];
+    if (handoutsSeen === null) { handoutsSeen = {}; list.forEach(function (h) { handoutsSeen[h.id] = 1; }); return; }
+    var fresh = list.filter(function (h) { return !handoutsSeen[h.id]; });
+    list.forEach(function (h) { handoutsSeen[h.id] = 1; });
+    if (fresh.length && !isMaster()) {
+      var h = fresh[fresh.length - 1];
+      $('#handout-pop-body').innerHTML = handoutCard(h);
+      $('#handout-pop').hidden = false;
+    }
+  }
+
+  /* ================= música ================= */
+  function renderMusic() {
+    var m = S().music;
+    var src = !m ? null : (typeof m === 'string' ? m : (m.url || m.src || null));
+    var audio = $('#music-audio');
+    $('#music-mute').hidden = !src;
+    if (src === musicSrc) { syncMute(); return; }
+    musicSrc = src;
+    if (!src) { audio.pause(); audio.removeAttribute('src'); return; }
+    audio.src = src; audio.loop = true; syncMute();
+    var startedAt = m && m.startedAt;
+    audio.addEventListener('loadedmetadata', function once() {
+      audio.removeEventListener('loadedmetadata', once);
+      if (startedAt && isFinite(audio.duration) && audio.duration > 0) {
+        audio.currentTime = ((Date.now() - startedAt) / 1000) % audio.duration;
+      }
+    });
+    audio.play().catch(function () { App.toast('Tem música na mesa — toca em qualquer lugar pra ouvir.'); });
+  }
+  function syncMute() {
+    var audio = $('#music-audio'); audio.muted = musicMuted;
+    var btn = $('#music-mute');
+    btn.querySelector('.snd-waves').toggleAttribute('hidden', musicMuted);
+    btn.querySelector('.snd-x').toggleAttribute('hidden', !musicMuted);
+    btn.setAttribute('aria-label', musicMuted ? 'Ouvir música' : 'Silenciar música');
+    btn.classList.toggle('active', musicMuted);
+  }
+
+  /* ================= gavetas + navegação só símbolos ================= */
+  function openDrawer(which) { // uma gaveta por vez
+    $('#drawer-chat').hidden = which !== 'chat';
+    $('#drawer-more').hidden = which !== 'more';
+    $('#nav-chat').classList.toggle('active', which === 'chat');
+    $('#nav-more').classList.toggle('active', which === 'more');
+    $('#nav-map').classList.toggle('active', !which);
+    if (which === 'chat') {
+      chatSeen = (S().chat || []).length; updateBadge();
+      renderChat();
+      if (window.innerWidth > 700) $('#chat-input').focus();
+    }
+    if (which === 'more') buildHub(true);
+  }
+  function toggleDrawer(which) {
+    var el = which === 'chat' ? $('#drawer-chat') : $('#drawer-more');
+    openDrawer(el.hidden ? which : null);
+  }
+  function openSheet(tokenId) {
+    if (window.FichaToken && typeof window.FichaToken.abrirFicha === 'function') {
+      try { window.FichaToken.abrirFicha(tokenId); return; }
+      catch (e) { try { window.FichaToken.abrirFicha(); return; } catch (e2) {} }
+    }
+    App.toast('A ficha ainda está carregando… tenta de novo em instantes.');
+  }
+  function openDice() {
+    if (window.Dados && typeof window.Dados.abrir === 'function') {
+      try { window.Dados.abrir(); return; } catch (e) {}
+    }
+    App.toast('Os dados ainda estão carregando… tenta de novo em instantes.');
+  }
+  /* Toque mostra o nome e age; toque longo só mostra o nome. */
+  function wireNavButton(btn, action) {
+    var timer = null, longPressed = false;
+    function showTip() {
+      var tip = $('#nav-tip'), r = btn.getBoundingClientRect(), tr = $('#table').getBoundingClientRect();
+      tip.textContent = btn.getAttribute('data-label') || btn.getAttribute('aria-label');
+      tip.style.left = (r.left - tr.left + r.width / 2) + 'px';
+      tip.style.top = (r.top - tr.top - 10) + 'px';
+      tip.hidden = false;
+      clearTimeout(showTip._t);
+      showTip._t = setTimeout(function () { tip.hidden = true; }, 1100);
+    }
+    btn.addEventListener('pointerdown', function (ev) {
+      if (ev.pointerType === 'mouse') return;
+      longPressed = false; showTip();
+      timer = setTimeout(function () { longPressed = true; showTip(); }, 500);
+    });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (t) {
+      btn.addEventListener(t, function () { clearTimeout(timer); });
+    });
+    btn.addEventListener('click', function () {
+      if (longPressed) { longPressed = false; return; }
+      action();
+    });
+  }
+
+  /* ================= hub "Mais" ================= */
+  function switchRow(id, label, sub, on) {
+    return '<div class="switch-row"><span class="lbl">' + esc(label) +
+      (sub ? '<span class="sub">' + esc(sub) + '</span>' : '') + '</span>' +
+      '<button type="button" class="switch" id="' + id + '" role="switch" aria-checked="' + !!on +
+      '" aria-label="' + esc(label) + '"></button></div>';
+  }
+  function segRow(id, options, current) {
+    return '<div class="seg" id="' + id + '" role="group">' + options.map(function (o) {
+      return '<button type="button" data-val="' + esc(o[0]) + '" class="' + (o[0] === current ? 'active' : '') +
+        '" aria-pressed="' + (o[0] === current) + '">' + esc(o[1]) + '</button>';
+    }).join('') + '</div>';
+  }
+  function fileBtn(id, label, accept) {
+    return '<label class="btn file-btn" style="margin:0">' + esc(label) +
+      '<input type="file" id="' + id + '" accept="' + accept + '"></label>';
+  }
+  function buildHub(force) {
+    var st = S(), master = isMaster();
+    var sig = JSON.stringify([master, isSpectator(), members().map(function (m) { return m.id + m.role; }),
+      (st.handouts || []).map(function (h) { return h.id + (h.revealed ? 1 : 0); }),
+      st.curtain, normWeather(st.weather), st.public, grid(), activeLayer, tool, visionOn(),
+      !!(st.music && (st.music.url || st.music.src || typeof st.music === 'string'))]);
+    if (!force && sig === hubSig) return;
+    var focused = document.activeElement;
+    if (!force && focused && $('#drawer-more').contains(focused) &&
+        /INPUT|TEXTAREA|SELECT/.test(focused.tagName) && focused.type !== 'checkbox') return;
+    hubSig = sig;
+
+    var g = grid(), pub = st.public || {};
+    var html = '';
+
+    if (master) {
+      html += '<section class="hub-section"><h3>Mestre</h3>' +
+        switchRow('hub-curtain', 'Cortina', 'Esconde a cena dos jogadores enquanto você prepara', !!st.curtain) +
+        switchRow('hub-vision', 'Visão dinâmica', 'Paredes e portas fechadas bloqueiam a visão dos jogadores', visionOn()) +
+        '</section>';
+
+      html += '<section class="hub-section"><h3>Mapa</h3><div class="hub-row">' +
+        fileBtn('hub-map-file', 'Importar mapa', 'image/*') +
+        (st.map && st.map.image ? '<button type="button" class="btn ghost" id="hub-map-clear">Tirar mapa</button>' : '') +
+        '</div>' +
+        switchRow('hub-grid-visible', 'Grade visível', '', g.visible) +
+        '<label>Tamanho da grade: <b id="hub-grid-val">' + g.size + '</b>' +
+        '<input type="range" id="hub-grid-size" min="24" max="180" step="2" value="' + g.size + '"></label>' +
+        '<div class="hub-row"><button type="button" class="btn ghost" id="hub-grid-reset">Zerar deslocamento da grade</button></div>' +
+        '</section>';
+
+      html += '<section class="hub-section"><h3>Camada de trabalho</h3>' +
+        segRow('hub-layer', [['map', 'Mapa'], ['tokens', 'Tokens'], ['secret', 'Secreta']], activeLayer) +
+        '<p class="muted" style="margin:.2rem 0">Token novo entra na camada escolhida. A secreta só você vê.</p></section>';
+
+      html += '<section class="hub-section"><h3>Paredes e portas</h3>' +
+        segRow('hub-tool', [['move', 'Mover'], ['wall', 'Parede'], ['door', 'Porta'], ['erase', 'Apagar']], tool) +
+        '<p class="muted" style="margin:.2rem 0">Parede/porta: toca em dois pontos do mapa. Apagar: toca numa parede ou porta. Jogador abre e fecha porta tocando nela.</p>' +
+        '<div class="hub-row"><button type="button" class="btn danger" id="hub-walls-clear">Apagar todas as paredes</button></div></section>';
+
+      html += '<section class="hub-section"><h3>Clima</h3>' +
+        segRow('hub-weather', [['none', 'Limpo'], ['rain', 'Chuva'], ['snow', 'Neve'], ['fog', 'Névoa'], ['clouds', 'Nuvens']],
+          normWeather(st.weather)) + '</section>';
+    }
+
+    if (!isSpectator()) {
+      html += '<section class="hub-section"><h3>' + (master ? 'Novo token' : 'Meu token') + '</h3>' +
+        '<label>Nome<input id="hub-token-name" maxlength="40" placeholder="' +
+          (master ? 'Ex.: Goblin, Baú, NPC…' : 'Nome do seu personagem') + '"></label>' +
+        (master ? '<label>Dono<select id="hub-token-owner"><option value="">Sem dono (você controla)</option>' +
+          members().filter(function (m) { return ['master', 'host', 'gm'].indexOf(m.role) < 0; })
+            .map(function (m) { return '<option value="' + esc(m.id) + '">' + esc(m.name) + '</option>'; }).join('') +
+          '</select></label>' : '') +
+        '<div class="hub-row">' + fileBtn('hub-token-file', 'Foto do token', 'image/*') +
+        '<button type="button" class="btn primary" id="hub-token-add">Pôr no mapa</button></div>' +
+        '<p class="muted" style="margin:.2rem 0" id="hub-token-photo-note">Sem foto, entra com a inicial do nome. Entra no centro da sua tela.</p></section>';
+    }
+
+    // pistas
+    var handouts = st.handouts || [];
+    html += '<section class="hub-section"><h3>Pistas</h3>';
+    if (handouts.length) {
+      html += handouts.map(function (h) {
+        var revealed = h.revealed || h.to === 'all' || (Array.isArray(h.to) && h.to.length);
+        return '<div class="handout-row">' + (h.image ? '<img src="' + esc(h.image) + '" alt="">' : '') +
+          '<span class="who"><b>' + esc(h.title || 'Pista') + '</b><span>' +
+          (master ? (revealed ? 'revelada' : 'escondida') : 'toque para ver') + '</span></span>' +
+          '<button type="button" class="btn small" data-handout-view="' + esc(h.id) + '">Ver</button>' +
+          (master && !revealed ? '<button type="button" class="btn small primary" data-handout-reveal="' + esc(h.id) + '">Revelar</button>' : '') +
+          (master ? '<button type="button" class="btn small danger" data-handout-remove="' + esc(h.id) + '">Apagar</button>' : '') +
+          '</div>';
+      }).join('');
+    } else html += '<p class="muted">Nenhuma pista ainda.</p>';
+    if (master) {
+      html += '<label>Título da pista<input id="hub-handout-title" maxlength="80" placeholder="Ex.: Carta rasgada"></label>' +
+        '<label>Texto<textarea id="hub-handout-text" maxlength="2000" placeholder="O que os jogadores vão ler…"></textarea></label>' +
+        '<label>Revelar para<select id="hub-handout-to"><option value="all">Todos</option>' +
+        members().filter(function (m) { return ['master', 'host', 'gm'].indexOf(m.role) < 0; })
+          .map(function (m) { return '<option value="' + esc(m.id) + '">Só ' + esc(m.name) + '</option>'; }).join('') +
+        '</select></label>' +
+        '<div class="hub-row">' + fileBtn('hub-handout-file', 'Imagem da pista', 'image/*') +
+        '<button type="button" class="btn" id="hub-handout-add">Guardar pista</button>' +
+        '<button type="button" class="btn primary" id="hub-handout-add-reveal">Criar e revelar</button></div>';
+    }
+    html += '</section>';
+
+    if (master) {
+      var musicUrl = st.music && typeof st.music === 'object' ? (st.music.url || '') : '';
+      html += '<section class="hub-section"><h3>Música</h3>' +
+        '<label>URL do áudio (loop pra todo mundo)<input id="hub-music-url" placeholder="https://…/musica.mp3" value="' +
+          esc(/^data:/.test(musicUrl) ? '' : musicUrl) + '"></label>' +
+        '<div class="hub-row"><button type="button" class="btn primary" id="hub-music-play">Tocar</button>' +
+        fileBtn('hub-music-file', 'Arquivo', 'audio/*') +
+        '<button type="button" class="btn ghost" id="hub-music-stop">Parar</button></div>' +
+        '<p class="muted" style="margin:.2rem 0">Cada um pode silenciar no botão de som, no topo.</p></section>';
+
+      html += '<section class="hub-section"><h3>Mesa pública</h3>' +
+        switchRow('hub-public-on', 'Aberta na lista pública', 'Qualquer pessoa pode entrar pelo início', !!pub.on) +
+        '<label>Descrição<input id="hub-public-desc" maxlength="140" placeholder="Ex.: aventura leve, iniciantes bem-vindos" value="' +
+          esc(pub.description || '') + '"></label>' +
+        '<label>Vagas<input id="hub-public-slots" type="number" min="1" max="30" value="' + (pub.slots || 6) + '"></label>' +
+        '<div class="hub-row"><button type="button" class="btn primary" id="hub-public-save">Salvar mesa pública</button></div></section>';
+    }
+
+    html += '<section class="hub-section"><h3>Quem está na mesa</h3>' +
+      members().map(function (m) {
+        return '<div class="member-row"><span class="who"><b>' + esc(m.name) +
+          (m.id === me().id ? ' (você)' : '') + '</b><span>' + esc(roleLabel(m.role)) + '</span></span>' +
+          (master && m.id !== me().id
+            ? '<button type="button" class="btn small danger" data-kick="' + esc(m.id) + '">Expulsar</button>' : '') +
+          '</div>';
+      }).join('') + '</section>';
+
+    html += '<section class="hub-section"><h3>Mesa</h3>' +
+      switchRow('hub-snap', 'Encaixar token na grade', 'Ao arrastar, o token gruda nas casas', snap) +
+      '<div class="hub-row"><button type="button" class="btn" id="hub-copy-link">Copiar link da sala</button>' +
+      '<button type="button" class="btn ghost" id="hub-copy-code">Copiar código</button></div>' +
+      '<div class="hub-row"><a class="btn ghost" href="/" style="text-decoration:none">Sair para o início</a></div></section>';
+
+    $('#more-scroll').innerHTML = html;
+    wireHub();
+  }
+
+  function on(id, ev, fn) { var el = document.getElementById(id); if (el) el.addEventListener(ev, fn); }
+  function segWire(id, fn) {
+    var box = document.getElementById(id); if (!box) return;
+    $$('button', box).forEach(function (b) {
+      b.addEventListener('click', function () { fn(b.getAttribute('data-val')); });
+    });
+  }
+  function readImage(file, maxSide, quality) {
+    return new Promise(function (resolve, reject) {
+      var img = new Image(), url = URL.createObjectURL(file);
+      img.onload = function () {
+        URL.revokeObjectURL(url);
+        var scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+        var c = document.createElement('canvas');
+        c.width = Math.round(img.naturalWidth * scale); c.height = Math.round(img.naturalHeight * scale);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        resolve(c.toDataURL('image/jpeg', quality || .85));
+      };
+      img.onerror = reject;
+      img.src = url;
+    });
+  }
+  function sendMap(patch) {
+    var cur = S().map || {};
+    var next = { image: cur.image || null, grid: grid() };
+    if (patch.image !== undefined) next.image = patch.image;
+    if (patch.grid) next.grid = Object.assign({}, next.grid, patch.grid);
+    return App.act('map.set', next, 'Não consegui atualizar o mapa.');
+  }
+  function sendWalls(nextWalls, nextDoors) {
+    return App.act('walls.set', {
+      walls: nextWalls, doors: nextDoors != null ? nextDoors : (S().doors || []),
+      vision: visionOn()
+    }, 'Não consegui salvar as paredes.');
+  }
+
+  var pendingTokenPhoto = null, pendingHandoutImage = null;
+  function wireHub() {
+    on('hub-curtain', 'click', function () {
+      App.act('curtain', { on: !S().curtain, curtain: !S().curtain }, 'Não consegui mexer na cortina.')
+        .catch(function () {});
+    });
+    on('hub-vision', 'click', function () {
+      visionLocal = !visionOn();
+      sendWalls(S().walls || []).catch(function () {});
+      drawFog(); buildHub(true);
+    });
+    on('hub-map-file', 'change', async function (ev) {
+      var f = ev.target.files[0]; if (!f) return;
+      App.toast('Importando mapa…');
+      try { await sendMap({ image: await readImage(f, 1920, .85) }); fitted = false; App.toast('Mapa no lugar!'); }
+      catch (e) { App.toast('Não consegui importar esse mapa.'); }
+    });
+    on('hub-map-clear', 'click', function () { sendMap({ image: null }).catch(function () {}); });
+    on('hub-grid-visible', 'click', function () {
+      sendMap({ grid: { visible: !grid().visible } }).catch(function () {});
+    });
+    var gridTimer = null;
+    on('hub-grid-size', 'input', function (ev) {
+      $('#hub-grid-val').textContent = ev.target.value;
+      clearTimeout(gridTimer);
+      var size = +ev.target.value;
+      gridTimer = setTimeout(function () { sendMap({ grid: { size: size } }).catch(function () {}); }, 350);
+    });
+    on('hub-grid-reset', 'click', function () {
+      sendMap({ grid: { offsetX: 0, offsetY: 0 } }).catch(function () {});
+    });
+    segWire('hub-layer', function (v) { activeLayer = v; renderTokens(); buildHub(true); });
+    segWire('hub-tool', function (v) {
+      tool = v; draft = null;
+      $('#stage').classList.toggle('drawing', v !== 'move');
+      if (v !== 'move') { openDrawer(null); App.toast(
+        v === 'erase' ? 'Toca numa parede ou porta pra apagar.' : 'Toca em dois pontos do mapa.'); }
+      drawMap(); buildHub(true);
+    });
+    on('hub-walls-clear', 'click', function () {
+      if (!confirm('Apagar todas as paredes e portas?')) return;
+      sendWalls([], []).catch(function () {});
+    });
+    segWire('hub-weather', function (v) {
+      App.act('weather', { kind: v, weather: v }, 'Não consegui mudar o clima.').catch(function () {});
+    });
+
+    on('hub-token-file', 'change', async function (ev) {
+      var f = ev.target.files[0]; if (!f) return;
+      try {
+        pendingTokenPhoto = await readImage(f, 320, .88);
+        $('#hub-token-photo-note').textContent = 'Foto pronta ✓ — agora põe no mapa.';
+      } catch (e) { App.toast('Não consegui ler essa foto.'); }
+    });
+    on('hub-token-add', 'click', async function () {
+      var name = ($('#hub-token-name').value || '').trim() || (isMaster() ? 'Token' : (me().name || 'Personagem'));
+      var c = centerWorld();
+      var payload = {
+        name: name, x: Math.round(c.x), y: Math.round(c.y),
+        size: grid().size, image: pendingTokenPhoto || null,
+        layer: isMaster() ? activeLayer : 'tokens',
+        ownerId: isMaster() ? (($('#hub-token-owner') || {}).value || null) : me().id
+      };
+      try {
+        await App.api('token.add', payload);
+        pendingTokenPhoto = null;
+        App.toast(name + ' entrou no mapa' + (payload.layer === 'secret' ? ' (camada secreta)' : '') + '.');
+        openDrawer(null);
+      } catch (e) { App.toast(e.message || 'Não consegui pôr o token.'); }
+    });
+
+    $$('[data-handout-view]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var h = (S().handouts || []).filter(function (x) { return x.id === b.getAttribute('data-handout-view'); })[0];
+        if (h) { $('#handout-pop-body').innerHTML = handoutCard(h); $('#handout-pop').hidden = false; }
+      });
+    });
+    $$('[data-handout-reveal]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-handout-reveal');
+        App.act('handout.reveal', { id: id, handoutId: id, to: 'all' }, 'Não consegui revelar a pista.')
+          .catch(function () {});
+      });
+    });
+    $$('[data-handout-remove]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-handout-remove');
+        App.act('handout.remove', { id: id, handoutId: id }, 'Não consegui apagar a pista.')
+          .catch(function () {});
+      });
+    });
+    on('hub-handout-file', 'change', async function (ev) {
+      var f = ev.target.files[0]; if (!f) return;
+      try { pendingHandoutImage = await readImage(f, 1200, .85); App.toast('Imagem da pista pronta ✓'); }
+      catch (e) { App.toast('Não consegui ler essa imagem.'); }
+    });
+    function addHandout(revealNow) {
+      var title = ($('#hub-handout-title').value || '').trim();
+      var text = ($('#hub-handout-text').value || '').trim();
+      if (!title && !text && !pendingHandoutImage) { App.toast('Escreve um título ou texto pra pista.'); return; }
+      var to = ($('#hub-handout-to') || {}).value || 'all';
+      App.api('handout.add', {
+        title: title || 'Pista', text: text, image: pendingHandoutImage || null,
+        to: revealNow ? to : null, revealed: !!revealNow
+      }).then(function () {
+        pendingHandoutImage = null;
+        App.toast(revealNow ? 'Pista revelada!' : 'Pista guardada (escondida).');
+      }).catch(function (e) { App.toast(e.message || 'Não consegui criar a pista.'); });
+    }
+    on('hub-handout-add', 'click', function () { addHandout(false); });
+    on('hub-handout-add-reveal', 'click', function () { addHandout(true); });
+
+    on('hub-music-play', 'click', function () {
+      var url = ($('#hub-music-url').value || '').trim();
+      if (!url) { App.toast('Cola a URL do áudio primeiro.'); return; }
+      App.act('music', { url: url, src: url }, 'Não consegui tocar a música.').catch(function () {});
+    });
+    on('hub-music-file', 'change', function (ev) {
+      var f = ev.target.files[0]; if (!f) return;
+      if (f.size > 8 * 1024 * 1024) { App.toast('Arquivo grande demais (máx. ~8 MB). Usa uma URL.'); return; }
+      var reader = new FileReader();
+      reader.onload = function () {
+        App.act('music', { url: reader.result, src: reader.result }, 'Não consegui enviar a música.')
+          .catch(function () {});
+      };
+      reader.readAsDataURL(f);
+    });
+    on('hub-music-stop', 'click', function () {
+      App.act('music', { url: null, src: null }, 'Não consegui parar a música.').catch(function () {});
+    });
+
+    var pubOn = !!(S().public && S().public.on);
+    on('hub-public-on', 'click', function () { pubOn = !pubOn; this.setAttribute('aria-checked', pubOn); });
+    on('hub-public-save', 'click', function () {
+      App.act('public', {
+        on: pubOn,
+        description: ($('#hub-public-desc').value || '').trim(),
+        slots: Math.max(1, Math.min(30, +$('#hub-public-slots').value || 6))
+      }, 'Não consegui salvar a mesa pública.').then(function () {
+        App.toast(pubOn ? 'Mesa aberta na lista pública!' : 'Mesa fechada ao público.');
+      }).catch(function () {});
+    });
+
+    $$('[data-kick]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-kick');
+        if (!confirm('Expulsar ' + (memberName(id) || 'essa pessoa') + ' da mesa?')) return;
+        App.act('kick', { memberId: id, id: id }, 'Não consegui expulsar.').catch(function () {});
+      });
+    });
+    on('hub-snap', 'click', function () {
+      snap = !snap;
+      try { localStorage.setItem('fvtt:snap', snap ? '1' : '0'); } catch (e) {}
+      this.setAttribute('aria-checked', snap);
+    });
+    on('hub-copy-link', 'click', function () {
+      App.copyText(location.origin + '/sala/' + App.roomCode(), 'Link copiado! Manda pra galera.');
+    });
+    on('hub-copy-code', 'click', function () { App.copyText(App.roomCode(), 'Código copiado!'); });
+  }
+
+  /* ================= palco: pan / zoom / desenho ================= */
+  function distToSeg(p, s) {
+    var dx = s.x2 - s.x1, dy = s.y2 - s.y1, len2 = dx * dx + dy * dy || 1;
+    var t = Math.max(0, Math.min(1, ((p.x - s.x1) * dx + (p.y - s.y1) * dy) / len2));
+    var qx = s.x1 + t * dx, qy = s.y1 + t * dy;
+    return Math.hypot(p.x - qx, p.y - qy);
+  }
+  function stageTap(p) { // ferramentas do mestre
+    if (!isMaster() || tool === 'move') return false;
+    if (tool === 'erase') {
+      var tol = 26 / view.scale;
+      var ws = S().walls || [], ds = S().doors || [];
+      var wi = -1, wd = 1e9;
+      ws.forEach(function (w, i) { var s = seg(w); if (s) { var d = distToSeg(p, s); if (d < wd) { wd = d; wi = i; } } });
+      var di = -1, dd = 1e9;
+      doors().forEach(function (d, i) { var dist = distToSeg(p, d); if (dist < dd) { dd = dist; di = i; } });
+      if (wd < tol && wd <= dd) sendWalls(ws.filter(function (_, i) { return i !== wi; })).catch(function () {});
+      else if (dd < tol) sendWalls(ws, ds.filter(function (_, i) { return i !== di; })).catch(function () {});
+      else App.toast('Nada pra apagar aí.');
+      return true;
+    }
+    if (!draft) { draft = { x: Math.round(p.x), y: Math.round(p.y) }; drawMap(); return true; }
+    var a = draft; draft = null;
+    var segment = { x1: a.x, y1: a.y, x2: Math.round(p.x), y2: Math.round(p.y) };
+    if (Math.hypot(segment.x2 - segment.x1, segment.y2 - segment.y1) < 12) { drawMap(); return true; }
+    if (tool === 'wall') {
+      sendWalls((S().walls || []).concat([segment])).catch(function () {});
+      draft = { x: segment.x2, y: segment.y2 }; // continua a parede em cadeia; Esc/toque em Mover encerra
+    } else {
+      var door = Object.assign({ id: 'door-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), open: false }, segment);
+      sendWalls(S().walls || [], (S().doors || []).concat([door])).catch(function () {});
+    }
+    drawMap();
+    return true;
+  }
+  function wireStage() {
+    var stage = $('#stage'), pointers = {}, pinch = null, panStart = null, tapStart = null;
+    stage.addEventListener('pointerdown', function (ev) {
+      pointers[ev.pointerId] = { x: ev.clientX, y: ev.clientY };
+      stage.setPointerCapture(ev.pointerId);
+      var pts = Object.values(pointers);
+      if (pts.length === 2) {
+        pinch = { d: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y),
+                  cx: (pts[0].x + pts[1].x) / 2, cy: (pts[0].y + pts[1].y) / 2 };
+        panStart = null; tapStart = null;
+      } else {
+        panStart = { x: ev.clientX, y: ev.clientY, vx: view.x, vy: view.y };
+        tapStart = { x: ev.clientX, y: ev.clientY, t: Date.now() };
+        stage.classList.add('panning');
+      }
+      var audio = $('#music-audio');
+      if (musicSrc && audio.paused && !musicMuted) audio.play().catch(function () {});
+    });
+    stage.addEventListener('pointermove', function (ev) {
+      if (draft && tool !== 'move') { draft.hover = screenToWorld(ev.clientX, ev.clientY); drawMap(); }
+      if (!pointers[ev.pointerId]) return;
+      pointers[ev.pointerId] = { x: ev.clientX, y: ev.clientY };
+      var pts = Object.values(pointers);
+      if (pinch && pts.length === 2) {
+        var d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        var r = stage.getBoundingClientRect();
+        zoomAt(pinch.cx - r.left, pinch.cy - r.top, d / pinch.d);
+        view.x += (pts[0].x + pts[1].x) / 2 - pinch.cx;
+        view.y += (pts[0].y + pts[1].y) / 2 - pinch.cy;
+        pinch = { d: d, cx: (pts[0].x + pts[1].x) / 2, cy: (pts[0].y + pts[1].y) / 2 };
+        applyView();
+      } else if (panStart && tool === 'move') {
+        view.x = panStart.vx + (ev.clientX - panStart.x);
+        view.y = panStart.vy + (ev.clientY - panStart.y);
+        applyView();
+      }
+    });
+    function endPointer(ev) {
+      var wasTap = tapStart && Date.now() - tapStart.t < 400 &&
+        Math.hypot(ev.clientX - tapStart.x, ev.clientY - tapStart.y) < 9;
+      delete pointers[ev.pointerId];
+      if (Object.keys(pointers).length < 2) pinch = null;
+      if (!Object.keys(pointers).length) { panStart = null; stage.classList.remove('panning'); }
+      if (wasTap && ev.type === 'pointerup') {
+        if (!stageTap(screenToWorld(ev.clientX, ev.clientY))) select(null);
+      }
+      tapStart = null;
+    }
+    stage.addEventListener('pointerup', endPointer);
+    stage.addEventListener('pointercancel', endPointer);
+    stage.addEventListener('wheel', function (ev) {
+      ev.preventDefault();
+      var r = stage.getBoundingClientRect();
+      zoomAt(ev.clientX - r.left, ev.clientY - r.top, ev.deltaY < 0 ? 1.12 : 0.89);
+    }, { passive: false });
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape') {
+        if (draft) { draft = null; drawMap(); }
+        else if (tool !== 'move') { tool = 'move'; stage.classList.remove('drawing'); }
+        else openDrawer(null);
+      }
+    });
+    window.addEventListener('resize', function () { drawFog(); });
+  }
+
+  /* ================= montagem ================= */
+  function render() {
+    if ($('#table').hidden) return;
+    ensureMapImage();
+    renderTop();
+    drawMap();
+    renderTokens();
+    renderDoors();
+    renderChat();
+    renderHandouts();
+    renderMusic();
+    setWeather(normWeather(S().weather));
+    drawFog();
+    if (!fitted && (S().map || S().tokens)) { fitted = true; fitView(); }
+    if (!$('#drawer-more').hidden) buildHub(false);
+    if (selectedId) select(selectedId);
+  }
+
+  function mount() {
+    if (mounted) { render(); return; }
+    mounted = true;
+    sizeWorld(world.w, world.h);
+
+    wireNavButton($('#nav-map'), function () { openDrawer(null); fitView(); });
+    wireNavButton($('#nav-sheet'), function () { openSheet(selectedId || undefined); });
+    wireNavButton($('#nav-dice'), openDice);
+    wireNavButton($('#nav-chat'), function () { toggleDrawer('chat'); });
+    wireNavButton($('#nav-more'), function () { toggleDrawer('more'); });
+    $$('[data-close-drawer]').forEach(function (b) {
+      b.addEventListener('click', function () { openDrawer(null); });
+    });
+    $('#zoom-in').addEventListener('click', function () {
+      var r = $('#stage').getBoundingClientRect(); zoomAt(r.width / 2, r.height / 2, 1.3);
+    });
+    $('#zoom-out').addEventListener('click', function () {
+      var r = $('#stage').getBoundingClientRect(); zoomAt(r.width / 2, r.height / 2, 0.77);
+    });
+    $('#room-chip').addEventListener('click', function () {
+      App.copyText(location.origin + '/sala/' + App.roomCode(), 'Link copiado! Manda pra galera.');
+    });
+    $('#music-mute').addEventListener('click', function () {
+      musicMuted = !musicMuted; syncMute();
+      var audio = $('#music-audio');
+      if (!musicMuted && musicSrc && audio.paused) audio.play().catch(function () {});
+    });
+    $('#handout-pop-close').addEventListener('click', function () { $('#handout-pop').hidden = true; });
+
+    $('#chat-form').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var input = $('#chat-input'), text = input.value.trim();
+      if (!text) return;
+      input.value = '';
+      App.act('chat', { text: text }, 'Mensagem não enviada.').catch(function () { input.value = text; });
+    });
+
+    // ferramentas do token selecionado
+    function resizeToken(factor) {
+      var t = currentToken(selectedId); if (!t) return;
+      var size = Math.max(20, Math.min(600, Math.round(tokenSize(t) * factor)));
+      App.act('token.move', { id: t.id, tokenId: t.id, x: t.x, y: t.y, size: size },
+        'Não consegui redimensionar.').catch(function () {});
+    }
+    $('#tt-bigger').addEventListener('click', function () { resizeToken(1.25); });
+    $('#tt-smaller').addEventListener('click', function () { resizeToken(0.8); });
+    $('#tt-layer').addEventListener('click', function () {
+      var t = currentToken(selectedId); if (!t) return;
+      var next = t.layer === 'secret' ? 'tokens' : 'secret';
+      App.act('token.move', { id: t.id, tokenId: t.id, x: t.x, y: t.y, layer: next },
+        'Não consegui trocar a camada.').then(function () {
+        App.toast(next === 'secret' ? 'Token escondido na camada secreta.' : 'Token visível pra mesa.');
+      }).catch(function () {});
+    });
+    $('#tt-remove').addEventListener('click', function () {
+      var t = currentToken(selectedId); if (!t) return;
+      if (!confirm('Remover o token ' + (t.name || '') + ' do mapa?')) return;
+      App.act('token.remove', { id: t.id, tokenId: t.id }, 'Não consegui remover.')
+        .then(function () { select(null); }).catch(function () {});
+    });
+    $('#tt-close').addEventListener('click', function () { select(null); });
+
+    wireStage();
+    App.onState(render);
+    render();
+  }
+
+  window.Mesa = { mount: mount, fit: fitView };
+})();

@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1512">
+<meta name="description" content="Frontiers VTT — mesa virtual livre, sem login. Crie uma sala, compartilhe o código e jogue.">
+<title>Frontiers VTT</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M32 6c10 12 20 20 20 32a20 20 0 1 1-40 0C12 26 22 18 32 6z' fill='%231a1030' stroke='%237b5cff' stroke-width='3'/%3E%3Ccircle cx='25' cy='38' r='3.4' fill='%23fff'/%3E%3Ccircle cx='39' cy='38' r='3.4' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/css/app.css?v=1">
+</head>
+<body>
+
+<!-- ============ PÁGINA INICIAL ============ -->
+<main id="home" hidden>
+  <div class="home-glow" aria-hidden="true"></div>
+  <header class="home-head">
+    <svg class="logo" viewBox="0 0 64 64" role="img" aria-label="Frontiers VTT">
+      <path d="M32 5c10.5 12.5 20.5 20.5 20.5 33A20.5 20.5 0 1 1 11.5 38C11.5 25.5 21.5 17.5 32 5z" fill="#1a1030" stroke="#8b6cff" stroke-width="2.6"/>
+      <circle cx="25" cy="38" r="3.4" fill="#fff"/><circle cx="39" cy="38" r="3.4" fill="#fff"/>
+      <path d="M20 52c7 3.4 17 3.4 24 0" fill="none" stroke="#c98a4b" stroke-width="2.4" stroke-linecap="round"/>
+    </svg>
+    <h1>Frontiers <span>VTT</span></h1>
+    <p class="tagline">Sua mesa, suas regras. Sem login, sem sistema imposto —<br>cria a sala, manda o código e joga.</p>
+  </header>
+
+  <section class="paths" aria-label="Como entrar">
+    <!-- Criar -->
+    <article class="path-card" id="card-create">
+      <button type="button" class="path-head" data-toggle="create" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 4v5c0 4.6-3 7.6-7 9-4-1.4-7-4.4-7-9V7l7-4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 8v8M8 12h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <span class="path-title">Criar sala</span>
+        <span class="path-sub">Você é o mestre. Ganha um código e um link pra chamar a galera.</span>
+      </button>
+      <form class="path-body" id="form-create" hidden>
+        <label>Seu nome<input name="player" autocomplete="nickname" maxlength="40" placeholder="Como te chamam na mesa?" required></label>
+        <label>Nome da sala <em>(opcional)</em><input name="room" maxlength="60" placeholder="Ex.: Mesa dos amigos"></label>
+        <button class="btn primary" type="submit">Criar e entrar como mestre</button>
+        <div class="created" id="created-box" hidden>
+          <p>Sala criada! Compartilha:</p>
+          <div class="copy-row"><code id="created-link"></code><button type="button" class="btn small" data-copy="link">Copiar link</button></div>
+          <div class="copy-row"><code id="created-code" class="big-code"></code><button type="button" class="btn small" data-copy="code">Copiar código</button></div>
+          <button type="button" class="btn primary" id="created-enter">Entrar na mesa</button>
+        </div>
+      </form>
+    </article>
+
+    <!-- Código -->
+    <article class="path-card" id="card-join">
+      <button type="button" class="path-head" data-toggle="join" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M11.2 11.8L20 3M16.5 6.5l3 3M13.8 9.2l2.4 2.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <span class="path-title">Tenho um código</span>
+        <span class="path-sub">O mestre te passou um código ou link? Entra direto, só com seu nome.</span>
+      </button>
+      <form class="path-body" id="form-join" hidden>
+        <label>Código da sala<input name="code" maxlength="12" placeholder="Ex.: K7QX2M" autocapitalize="characters" autocomplete="off" required></label>
+        <label>Seu nome<input name="player" autocomplete="nickname" maxlength="40" placeholder="Como te chamam na mesa?" required></label>
+        <label class="check"><input type="checkbox" name="spectator"> Entrar só para assistir</label>
+        <button class="btn primary" type="submit">Entrar na mesa</button>
+      </form>
+    </article>
+
+    <!-- Públicas -->
+    <article class="path-card" id="card-public">
+      <button type="button" class="path-head" data-toggle="public" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3 12h18M12 3c2.6 2.6 3.9 5.7 3.9 9S14.6 18.4 12 21c-2.6-2.6-3.9-5.7-3.9-9S9.4 5.6 12 3z" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+        <span class="path-title">Mesas públicas</span>
+        <span class="path-sub">Mesas abertas de outros mestres, esperando jogador.</span>
+      </button>
+      <div class="path-body" id="public-body" hidden>
+        <label>Seu nome<input id="public-name" autocomplete="nickname" maxlength="40" placeholder="Como te chamam na mesa?"></label>
+        <div id="public-list" class="public-list"><p class="muted">Carregando mesas…</p></div>
+        <button type="button" class="btn ghost" id="public-refresh">Atualizar lista</button>
+      </div>
+    </article>
+  </section>
+
+  <footer class="home-foot">Grátis · 2D · funciona no celular e no PC · sua ficha é do personagem</footer>
+</main>
+
+<!-- ============ PORTA DA SALA (/sala/CODE) ============ -->
+<main id="gate" hidden>
+  <div class="gate-card">
+    <svg class="logo small" viewBox="0 0 64 64" aria-hidden="true">
+      <path d="M32 5c10.5 12.5 20.5 20.5 20.5 33A20.5 20.5 0 1 1 11.5 38C11.5 25.5 21.5 17.5 32 5z" fill="#1a1030" stroke="#8b6cff" stroke-width="2.6"/>
+      <circle cx="25" cy="38" r="3.4" fill="#fff"/><circle cx="39" cy="38" r="3.4" fill="#fff"/>
+    </svg>
+    <h1>Frontiers <span>VTT</span></h1>
+    <p class="muted">Você foi chamado para a sala <code id="gate-code" class="big-code"></code></p>
+    <form id="form-gate">
+      <label>Seu nome<input name="player" autocomplete="nickname" maxlength="40" placeholder="Como te chamam na mesa?" required></label>
+      <label class="check"><input type="checkbox" name="spectator"> Entrar só para assistir</label>
+      <button class="btn primary" type="submit">Entrar na mesa</button>
+    </form>
+    <a class="gate-home" href="/">← Voltar para o início</a>
+  </div>
+</main>
+
+<!-- ============ MESA ============ -->
+<div id="table" hidden>
+  <div id="stage" aria-label="Mapa da mesa">
+    <div id="world">
+      <canvas id="map-canvas"></canvas>
+      <div id="door-layer"></div>
+      <div id="token-layer"></div>
+    </div>
+    <canvas id="fog-canvas" aria-hidden="true"></canvas>
+    <canvas id="weather-canvas" aria-hidden="true"></canvas>
+    <div id="empty-map" hidden>
+      <p id="empty-map-text">O mapa ainda está vazio.</p>
+    </div>
+  </div>
+
+  <!-- topo: sala + presença + som -->
+  <header id="table-top">
+    <button type="button" id="room-chip" class="chip" aria-label="Copiar link da sala">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 1 0-5.7-5.7L12 6.6M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 1 0 5.7 5.7L12 17.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      <span id="room-code-label"></span>
+    </button>
+    <div id="presence" aria-label="Quem está na mesa"></div>
+    <button type="button" id="music-mute" class="icon-btn" aria-label="Silenciar música" data-label="Som" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h3.5L12 18.5v-13L7.5 10H4z" fill="currentColor"/><path class="snd-waves" d="M15.5 9.5a4 4 0 0 1 0 5M18 7a7.4 7.4 0 0 1 0 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path class="snd-x" d="M16 9.5l5 5M21 9.5l-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" hidden/></svg>
+    </button>
+    <div id="conn-dot" title="Conexão" aria-label="Estado da conexão"></div>
+  </header>
+
+  <!-- zoom -->
+  <div id="zoom-box" aria-label="Zoom do mapa">
+    <button type="button" class="icon-btn" id="zoom-in" aria-label="Aproximar" data-label="Aproximar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    <button type="button" class="icon-btn" id="zoom-out" aria-label="Afastar" data-label="Afastar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+  </div>
+
+  <!-- token selecionado -->
+  <div id="token-tools" hidden role="toolbar" aria-label="Ações do token selecionado">
+    <span id="token-tools-name"></span>
+    <button type="button" class="icon-btn" id="tt-bigger" aria-label="Aumentar token" data-label="Maior"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 9v6M9 12h6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+    <button type="button" class="icon-btn" id="tt-smaller" aria-label="Diminuir token" data-label="Menor"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9 12h6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+    <button type="button" class="icon-btn master-only" id="tt-layer" aria-label="Mover para camada secreta ou visível" data-label="Camada"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 4.5-9 4.5-9-4.5L12 4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M3.5 13.5L12 17.7l8.5-4.2M3.5 17.5L12 21.7l8.5-4.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" transform="translate(0,-2.4)"/></svg></button>
+    <button type="button" class="icon-btn danger" id="tt-remove" aria-label="Remover token" data-label="Remover"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13M10.5 11v5M13.5 11v5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <button type="button" class="icon-btn" id="tt-close" aria-label="Fechar ações do token" data-label="Fechar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+  </div>
+
+  <!-- cortina -->
+  <div id="curtain" hidden>
+    <svg class="logo" viewBox="0 0 64 64" aria-hidden="true">
+      <path d="M32 5c10.5 12.5 20.5 20.5 20.5 33A20.5 20.5 0 1 1 11.5 38C11.5 25.5 21.5 17.5 32 5z" fill="#1a1030" stroke="#8b6cff" stroke-width="2.6"/>
+      <circle cx="25" cy="38" r="3.4" fill="#fff"/><circle cx="39" cy="38" r="3.4" fill="#fff"/>
+    </svg>
+    <p>O mestre está preparando a próxima cena…</p>
+  </div>
+
+  <!-- gaveta: chat -->
+  <aside id="drawer-chat" class="drawer" hidden aria-label="Chat da mesa">
+    <div class="drawer-head"><h2>Chat</h2>
+      <button type="button" class="icon-btn" data-close-drawer aria-label="Fechar chat" data-label="Fechar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    </div>
+    <div id="chat-log" role="log" aria-live="polite"></div>
+    <form id="chat-form">
+      <input id="chat-input" maxlength="600" placeholder="Fala aí…" autocomplete="off" aria-label="Mensagem">
+      <button class="btn primary" type="submit">Enviar</button>
+    </form>
+  </aside>
+
+  <!-- gaveta: mais (hub) -->
+  <aside id="drawer-more" class="drawer" hidden aria-label="Mais opções da mesa">
+    <div class="drawer-head"><h2>Mais</h2>
+      <button type="button" class="icon-btn" data-close-drawer aria-label="Fechar" data-label="Fechar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    </div>
+    <div class="drawer-scroll" id="more-scroll"><!-- mesa.js monta conforme o papel --></div>
+  </aside>
+
+  <!-- cartão de pista revelada -->
+  <div id="handout-pop" hidden role="dialog" aria-modal="false" aria-label="Pista revelada">
+    <button type="button" class="icon-btn" id="handout-pop-close" aria-label="Fechar pista" data-label="Fechar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    <div id="handout-pop-body"></div>
+  </div>
+
+  <!-- navegação: só símbolos -->
+  <nav id="main-nav" aria-label="Navegação da mesa">
+    <button type="button" class="nav-btn" id="nav-map" aria-label="Mapa" data-label="Mapa">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 4L3 6v14l5.5-2 7 2L21 18V4l-5.5 2-7-2zM8.5 4v14M15.5 6v14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+    </button>
+    <button type="button" class="nav-btn" id="nav-sheet" aria-label="Ficha" data-label="Ficha">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l4 4v14H7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M14 3v4h4M10 12h5M10 15.5h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    </button>
+    <button type="button" class="nav-btn" id="nav-dice" aria-label="Dados" data-label="Dados">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="8.6" cy="8.6" r="1.5" fill="currentColor"/><circle cx="15.4" cy="8.6" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="8.6" cy="15.4" r="1.5" fill="currentColor"/><circle cx="15.4" cy="15.4" r="1.5" fill="currentColor"/></svg>
+    </button>
+    <button type="button" class="nav-btn" id="nav-chat" aria-label="Chat" data-label="Chat">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H9l-5 4.5v-15z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8 8h8M8 11.5h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      <span id="chat-badge" hidden></span>
+    </button>
+    <button type="button" class="nav-btn" id="nav-more" aria-label="Mais" data-label="Mais">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.9" fill="currentColor"/><circle cx="12" cy="12" r="1.9" fill="currentColor"/><circle cx="19" cy="12" r="1.9" fill="currentColor"/></svg>
+    </button>
+  </nav>
+
+  <div id="nav-tip" hidden aria-hidden="true"></div>
+  <audio id="music-audio" loop preload="none"></audio>
+</div>
+
+<div id="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="/js/app.js?v=1" defer></script>
+<script src="/js/mesa.js?v=1" defer></script>
+<script src="/js/ficha.js?v=1" defer></script>
+<script src="/js/dados.js?v=1" defer></script>
+</body>
+</html>

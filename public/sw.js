@@ -1,0 +1,69 @@
+/* Frontiers VTT — service worker com atualização forçada.
+   Regra (lição do cache velho): versão nova assume na hora (skipWaiting +
+   clients.claim), caches antigos são apagados, /api/ NUNCA é guardado e
+   navegação/HTML é rede-primeiro. Cache só como reserva offline do shell. */
+var VERSION = 'fvtt-v1';
+var SHELL = [
+  '/',
+  '/css/app.css?v=1',
+  '/js/app.js?v=1',
+  '/js/mesa.js?v=1',
+  '/js/ficha.js?v=1',
+  '/js/dados.js?v=1',
+  '/manifest.webmanifest'
+];
+
+self.addEventListener('install', function (event) {
+  event.waitUntil(
+    caches.open(VERSION)
+      .then(function (cache) { return cache.addAll(SHELL).catch(function () { /* shell parcial ok */ }); })
+      .then(function () { return self.skipWaiting(); })
+  );
+});
+
+self.addEventListener('activate', function (event) {
+  event.waitUntil(
+    caches.keys()
+      .then(function (keys) {
+        return Promise.all(keys.filter(function (k) { return k !== VERSION; })
+          .map(function (k) { return caches.delete(k); }));
+      })
+      .then(function () { return self.clients.claim(); })
+  );
+});
+
+self.addEventListener('fetch', function (event) {
+  var req = event.request;
+  if (req.method !== 'GET') return;
+  var url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;      // externo: direto
+  if (url.pathname.indexOf('/api/') === 0) return;        // API/SSE: nunca cache
+
+  // Navegação (/, /sala/CODE): rede primeiro p/ nunca servir HTML velho.
+  if (req.mode === 'navigate') {
+    event.respondWith(
+      fetch(req).then(function (res) {
+        var copy = res.clone();
+        caches.open(VERSION).then(function (c) { c.put('/', copy); });
+        return res;
+      }).catch(function () {
+        return caches.match('/', { ignoreSearch: true });
+      })
+    );
+    return;
+  }
+
+  // Assets versionados (?v=): rede primeiro, cache como reserva.
+  event.respondWith(
+    fetch(req).then(function (res) {
+      if (res.ok) {
+        var copy = res.clone();
+        caches.open(VERSION).then(function (c) { c.put(req, copy); });
+      }
+      return res;
+    }).catch(function () {
+      return caches.match(req, { ignoreSearch: false })
+        .then(function (hit) { return hit || caches.match(req, { ignoreSearch: true }); });
+    })
+  );
+});

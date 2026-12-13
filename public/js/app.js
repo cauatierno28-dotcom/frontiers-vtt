@@ -1,0 +1,369 @@
+/* Frontiers VTT — núcleo: rotas, sessão, API, SSE, home.
+   window.App = {api(action,payload), state(), me(), onState(fn), toast(msg)} p/ ficha/dados/mesa. */
+(function () {
+  'use strict';
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+
+  var state = null;            // último estado filtrado vindo do servidor
+  var session = null;          // {code, memberId, hostKey, name}
+  var listeners = [];
+  var es = null, esRetry = 0, esTimer = null;
+  var toastTimer = null;
+
+  /* ---------- util ---------- */
+  function toast(msg) {
+    var el = $('#toast'); if (!el) return;
+    el.textContent = msg; el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.hidden = true; }, 3400);
+  }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function uid() {
+    return (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
+      : 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  }
+  async function fetchJSON(url, opts) {
+    var res = await fetch(url, Object.assign({ headers: { 'Content-Type': 'application/json' } }, opts || {}));
+    var data = null;
+    try { data = await res.json(); } catch (e) { /* sem corpo */ }
+    if (!res.ok) {
+      var err = new Error((data && (data.error || data.message)) || ('Erro ' + res.status));
+      err.status = res.status; err.data = data; throw err;
+    }
+    return data;
+  }
+  function copyText(text, okMsg) {
+    function done() { toast(okMsg || 'Copiado!'); }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, function () { fallback(); });
+    } else fallback();
+    function fallback() {
+      var ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); done(); } catch (e) { toast(text); }
+      ta.remove();
+    }
+  }
+
+  /* ---------- sessão (só neste aparelho; papel quem confirma é o servidor) ---------- */
+  function saveSession() {
+    if (!session) return;
+    try {
+      localStorage.setItem('fvtt:' + session.code, JSON.stringify(session));
+      if (session.name) localStorage.setItem('fvtt:name', session.name);
+    } catch (e) {}
+  }
+  function loadSession(code) {
+    try { return JSON.parse(localStorage.getItem('fvtt:' + code) || 'null'); } catch (e) { return null; }
+  }
+  function savedName() { try { return localStorage.getItem('fvtt:name') || ''; } catch (e) { return ''; } }
+
+  /* ---------- estado ---------- */
+  function setState(next, source) {
+    if (!next || typeof next !== 'object') return;
+    if (state && next.revision != null && state.revision != null && next.revision < state.revision) return;
+    state = next;
+    listeners.slice().forEach(function (fn) { try { fn(state, source); } catch (e) { console.error(e); } });
+  }
+  function me() {
+    if (state && state.me) return state.me;
+    if (session) return { id: session.memberId, role: session.role || 'player', name: session.name };
+    return null;
+  }
+  function isMaster() { var m = me(); return !!m && (m.role === 'master' || m.role === 'host' || m.role === 'gm'); }
+
+  /* ---------- API de ações ---------- */
+  async function api(type, payload) {
+    if (!session || !session.code || !session.memberId) throw new Error('Você ainda não entrou numa sala.');
+    return fetchJSON('/api/rooms/' + encodeURIComponent(session.code) + '/action', {
+      method: 'POST',
+      body: JSON.stringify({ memberId: session.memberId, type: type, payload: payload || {}, clientId: uid() })
+    });
+  }
+  function act(type, payload, errMsg) { // api com toast de erro, p/ UI
+    return api(type, payload).catch(function (e) {
+      toast(errMsg || e.message || 'Não deu certo. Tenta de novo.');
+      throw e;
+    });
+  }
+
+  /* ---------- SSE ---------- */
+  function setConn(cls) { var d = $('#conn-dot'); if (d) d.className = cls; }
+  function connectEvents() {
+    if (!session) return;
+    disconnectEvents();
+    var url = '/api/rooms/' + encodeURIComponent(session.code) + '/events?member=' + encodeURIComponent(session.memberId);
+    es = new EventSource(url);
+    es.addEventListener('open', function () { esRetry = 0; setConn('on'); });
+    es.addEventListener('state', function (ev) {
+      try { setState(JSON.parse(ev.data), 'sse'); } catch (e) {}
+    });
+    es.addEventListener('chat', function (ev) {
+      try {
+        var msg = JSON.parse(ev.data);
+        if (msg && msg.message) msg = msg.message;
+        if (state && msg && msg.id && !(state.chat || []).some(function (m) { return m.id === msg.id; })) {
+          state = Object.assign({}, state, { chat: (state.chat || []).concat([msg]) });
+          listeners.slice().forEach(function (fn) { try { fn(state, 'chat'); } catch (e) {} });
+        } else if (!state) refreshState();
+      } catch (e) {}
+    });
+    es.addEventListener('message', function (ev) { // tolerância: estado sem nome de evento
+      try { var d = JSON.parse(ev.data); if (d && (d.tokens || d.members || d.code)) setState(d, 'sse'); } catch (e) {}
+    });
+    es.addEventListener('error', function () {
+      setConn('off');
+      if (es && es.readyState === EventSource.CLOSED) {
+        esRetry = Math.min(esRetry + 1, 6);
+        clearTimeout(esTimer);
+        esTimer = setTimeout(function () { refreshState().catch(function () {}); connectEvents(); },
+          Math.min(1000 * Math.pow(2, esRetry), 20000));
+      }
+    });
+  }
+  function disconnectEvents() {
+    clearTimeout(esTimer);
+    if (es) { try { es.close(); } catch (e) {} es = null; }
+  }
+  async function refreshState() {
+    if (!session) return null;
+    var s = await fetchJSON('/api/rooms/' + encodeURIComponent(session.code) +
+      '/state?member=' + encodeURIComponent(session.memberId));
+    setState(s, 'fetch');
+    return s;
+  }
+
+  /* ---------- entrar na mesa ---------- */
+  async function enterTable() {
+    $('#home').hidden = true; $('#gate').hidden = true; $('#table').hidden = false;
+    document.title = 'Sala ' + session.code + ' · Frontiers VTT';
+    if (window.Mesa && window.Mesa.mount) window.Mesa.mount();
+    try { await refreshState(); } catch (e) { /* SSE pode trazer; se não, avisa */ 
+      if (!state) toast('Conectando à sala…');
+    }
+    connectEvents();
+  }
+
+  async function createRoom(playerName, roomName) {
+    var data = await fetchJSON('/api/rooms', {
+      method: 'POST',
+      body: JSON.stringify({ name: playerName, roomName: roomName || undefined, title: roomName || undefined })
+    });
+    session = { code: String(data.code).toUpperCase(), memberId: data.memberId,
+                hostKey: data.hostKey || null, name: playerName, role: data.role || 'master' };
+    saveSession();
+    return session;
+  }
+
+  async function joinRoom(code, playerName, spectator) {
+    code = String(code || '').trim().toUpperCase();
+    var prev = loadSession(code);
+    var body = { name: playerName, spectator: !!spectator };
+    if (prev && prev.hostKey) body.hostKey = prev.hostKey; // mestre volta como mestre
+    var data = await fetchJSON('/api/rooms/' + encodeURIComponent(code) + '/join', {
+      method: 'POST', body: JSON.stringify(body)
+    });
+    session = { code: code, memberId: data.memberId, name: playerName,
+                hostKey: (prev && prev.hostKey) || data.hostKey || null, role: data.role || 'player' };
+    saveSession();
+    return session;
+  }
+
+  /* Reconecta com memberId guardado; se o servidor não reconhecer, pede nome de novo. */
+  async function resumeOrGate(code) {
+    var prev = loadSession(code);
+    if (prev && prev.memberId) {
+      session = prev;
+      try {
+        await fetchJSON('/api/rooms/' + encodeURIComponent(code) + '/state?member=' + encodeURIComponent(prev.memberId));
+        history.replaceState(null, '', '/sala/' + code);
+        return enterTable();
+      } catch (e) { session = null; /* membro expirou: cai no gate */ }
+    }
+    showGate(code);
+  }
+
+  /* ---------- HOME ---------- */
+  function showHome() {
+    $('#home').hidden = false; $('#gate').hidden = true; $('#table').hidden = true;
+    var name = savedName();
+    $$('#home input[name="player"], #public-name').forEach(function (i) { if (!i.value) i.value = name; });
+  }
+  function openCard(which) {
+    ['create', 'join', 'public'].forEach(function (k) {
+      var card = $('#card-' + k), body = k === 'public' ? $('#public-body') : $('#form-' + k);
+      var head = card.querySelector('.path-head');
+      var open = k === which && body.hidden;
+      body.hidden = !open;
+      card.classList.toggle('open', open);
+      head.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (open) {
+        var first = body.querySelector('input');
+        if (first && window.innerWidth > 700) first.focus();
+        if (k === 'public') loadPublicRooms();
+      }
+    });
+  }
+  async function loadPublicRooms() {
+    var list = $('#public-list');
+    list.innerHTML = '<p class="muted">Carregando mesas…</p>';
+    try {
+      var data = await fetchJSON('/api/public-rooms');
+      var rooms = Array.isArray(data) ? data : (data.rooms || []);
+      if (!rooms.length) {
+        list.innerHTML = '<p class="muted">Nenhuma mesa pública aberta agora. Que tal criar a sua e abrir as portas?</p>';
+        return;
+      }
+      list.innerHTML = rooms.map(function (r) {
+        var code = String(r.code || '').toUpperCase();
+        var title = r.name || r.title || ('Sala ' + code);
+        var desc = r.description || (r.public && r.public.description) || '';
+        var slots = r.slots != null ? r.slots : (r.public && r.public.slots);
+        var count = r.members != null ? (Array.isArray(r.members) ? r.members.length : r.members)
+                  : (r.players != null ? r.players : r.count);
+        var vagas = slots != null ? (count != null ? count + '/' + slots + ' na mesa' : slots + ' vagas') : '';
+        return '<div class="public-room"><h3>' + esc(title) + '</h3>' +
+          (desc ? '<p>' + esc(desc) + '</p>' : '') +
+          '<div class="row"><span class="slots">' + esc(vagas || code) + '</span>' +
+          '<button type="button" class="btn small primary" data-join-public="' + esc(code) + '">Entrar</button></div></div>';
+      }).join('');
+      $$('[data-join-public]', list).forEach(function (btn) {
+        btn.addEventListener('click', async function () {
+          var name = $('#public-name').value.trim();
+          if (!name) { toast('Coloca seu nome primeiro :)'); $('#public-name').focus(); return; }
+          btn.disabled = true;
+          try {
+            await joinRoom(btn.getAttribute('data-join-public'), name, false);
+            history.pushState(null, '', '/sala/' + session.code);
+            enterTable();
+          } catch (e) { toast(e.message || 'Não deu pra entrar nessa mesa.'); btn.disabled = false; }
+        });
+      });
+    } catch (e) {
+      list.innerHTML = '<p class="muted">Não consegui carregar as mesas públicas agora.</p>';
+    }
+  }
+
+  function wireHome() {
+    $$('#home .path-head').forEach(function (head) {
+      head.addEventListener('click', function () { openCard(head.getAttribute('data-toggle')); });
+    });
+    $('#public-refresh').addEventListener('click', loadPublicRooms);
+
+    $('#form-create').addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      var f = ev.target, btn = f.querySelector('button[type="submit"]');
+      var player = f.player.value.trim(), room = f.room.value.trim();
+      if (!player) return;
+      btn.disabled = true; btn.textContent = 'Criando…';
+      try {
+        await createRoom(player, room);
+        var link = location.origin + '/sala/' + session.code;
+        $('#created-link').textContent = link;
+        $('#created-code').textContent = session.code;
+        $('#created-box').hidden = false;
+        btn.hidden = true;
+        toast('Sala ' + session.code + ' criada!');
+      } catch (e) {
+        toast(e.message || 'Não deu pra criar a sala. Tenta de novo.');
+        btn.disabled = false; btn.textContent = 'Criar e entrar como mestre';
+      }
+    });
+    $$('#created-box [data-copy]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        if (!session) return;
+        if (btn.getAttribute('data-copy') === 'link')
+          copyText(location.origin + '/sala/' + session.code, 'Link copiado! Manda pra galera.');
+        else copyText(session.code, 'Código copiado!');
+      });
+    });
+    $('#created-enter').addEventListener('click', function () {
+      if (!session) return;
+      history.pushState(null, '', '/sala/' + session.code);
+      enterTable();
+    });
+
+    $('#form-join').addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      var f = ev.target, btn = f.querySelector('button[type="submit"]');
+      btn.disabled = true;
+      try {
+        await joinRoom(f.code.value, f.player.value.trim(), f.spectator.checked);
+        history.pushState(null, '', '/sala/' + session.code);
+        enterTable();
+      } catch (e) {
+        toast(e.status === 404 ? 'Sala não encontrada. Confere o código.' : (e.message || 'Não deu pra entrar.'));
+        btn.disabled = false;
+      }
+    });
+  }
+
+  /* ---------- GATE /sala/CODE ---------- */
+  function showGate(code) {
+    $('#home').hidden = true; $('#table').hidden = true; $('#gate').hidden = false;
+    $('#gate-code').textContent = code;
+    var input = $('#form-gate input[name="player"]');
+    if (!input.value) input.value = savedName();
+    if (window.innerWidth > 700) input.focus();
+    $('#form-gate').onsubmit = async function (ev) {
+      ev.preventDefault();
+      var f = ev.target, btn = f.querySelector('button[type="submit"]');
+      btn.disabled = true;
+      try {
+        await joinRoom(code, f.player.value.trim(), f.spectator.checked);
+        enterTable();
+      } catch (e) {
+        toast(e.status === 404 ? 'Essa sala não existe (ou já fechou).' : (e.message || 'Não deu pra entrar.'));
+        btn.disabled = false;
+      }
+    };
+  }
+
+  /* ---------- rotas ---------- */
+  function route() {
+    var m = location.pathname.match(/^\/sala\/([A-Za-z0-9-]+)\/?$/);
+    if (m) { resumeOrGate(m[1].toUpperCase()); return; }
+    showHome();
+  }
+  window.addEventListener('popstate', function () { disconnectEvents(); state = null; route(); });
+
+  /* ---------- PWA: atualização forçada ---------- */
+  if ('serviceWorker' in navigator) {
+    var reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (reloading) return; reloading = true; location.reload();
+    });
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('/sw.js').then(function (reg) { reg.update(); }).catch(function () {});
+    });
+  }
+
+  /* ---------- contrato público ---------- */
+  window.App = {
+    api: api,
+    act: act,
+    state: function () { return state; },
+    me: me,
+    isMaster: isMaster,
+    onState: function (fn) {
+      listeners.push(fn);
+      if (state) { try { fn(state, 'immediate'); } catch (e) {} }
+      return function () { listeners = listeners.filter(function (f) { return f !== fn; }); };
+    },
+    toast: toast,
+    esc: esc,
+    copyText: copyText,
+    roomCode: function () { return session ? session.code : null; },
+    memberId: function () { return session ? session.memberId : null; },
+    refresh: refreshState
+  };
+
+  wireHome();
+  route();
+})();

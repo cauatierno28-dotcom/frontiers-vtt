@@ -1,0 +1,425 @@
+/* Frontiers VTT — bandeja de dados. Tema escuro/roxo, só símbolos na
+   coluna, alvos de toque >= 44px, funciona a partir de 360px. */
+
+.dados-fundo {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  background: rgba(5, 3, 10, 0.62);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+}
+.dados-fundo[hidden] { display: none; }
+body.dados-aberto { overflow: hidden; }
+
+.dados-bandeja {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(720px, 100%);
+  height: min(94dvh, 880px);
+  margin: auto 0;
+  background: #100c18;
+  color: #f3efff;
+  border: 1px solid rgba(167, 139, 250, 0.35);
+  border-radius: 20px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  animation: dados-entrar 180ms ease-out;
+}
+@keyframes dados-entrar {
+  from { opacity: 0; transform: translateY(14px) scale(0.99); }
+  to { opacity: 1; transform: none; }
+}
+@media (max-width: 560px) {
+  .dados-bandeja { height: 96dvh; border-radius: 16px 16px 0 0; margin: auto 0 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dados-bandeja { animation: none; }
+}
+
+/* ---------- topo: só rerrolar, total, fechar ---------- */
+.dados-topo {
+  display: grid;
+  grid-template-columns: 52px 1fr 52px;
+  align-items: center;
+  padding: 6px 10px;
+  background: linear-gradient(180deg, #1a1428, #120d1e);
+  border-bottom: 1px solid rgba(167, 139, 250, 0.18);
+}
+.dados-total {
+  text-align: center;
+  font-size: clamp(30px, 8vw, 44px);
+  font-weight: 850;
+  line-height: 1.05;
+  letter-spacing: 0.01em;
+  color: #ffffff;
+  text-shadow: 0 2px 14px rgba(139, 92, 246, 0.55);
+  font-variant-numeric: tabular-nums;
+}
+.dados-total-critico { color: #ffd95e; text-shadow: 0 2px 18px rgba(232, 185, 62, 0.75); }
+
+.dados-icone-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  background: transparent;
+  color: #cdbffa;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.dados-icone-btn svg {
+  width: 24px; height: 24px;
+  fill: none; stroke: currentColor; stroke-width: 1.9;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.dados-icone-btn:hover:not(:disabled),
+.dados-icone-btn:focus-visible { background: rgba(139, 92, 246, 0.16); color: #fff; }
+.dados-icone-btn:disabled { opacity: 0.32; cursor: default; }
+
+/* ---------- corpo: coluna de símbolos + feltro ---------- */
+.dados-corpo {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.dados-coluna {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+  gap: 2px;
+  padding: 8px 6px;
+  background: linear-gradient(90deg, #171126, #100c18);
+  border-right: 1px solid rgba(167, 139, 250, 0.16);
+}
+.dados-dado-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 2px;
+  border: 1px solid transparent;
+  border-radius: 16px;
+  background: transparent;
+  color: #b9a8e8;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.dados-dado-btn svg {
+  width: 34px; height: 34px;
+  fill: rgba(139, 92, 246, 0.14);
+  stroke: currentColor; stroke-width: 2.2; stroke-linejoin: round;
+}
+.dados-dado-btn .dados-simbolo-par { fill: rgba(139, 92, 246, 0.05); }
+.dados-dado-nome {
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  color: #d9ceff;
+}
+.dados-dado-btn:hover, .dados-dado-btn:focus-visible {
+  background: rgba(139, 92, 246, 0.16); color: #fff;
+}
+.dados-dado-btn:active { transform: scale(0.94); }
+.dados-dado-ativo {
+  border-color: rgba(167, 139, 250, 0.65);
+  background: rgba(139, 92, 246, 0.24);
+  color: #ffffff;
+}
+.dados-dado-contagem {
+  position: absolute;
+  top: 1px; right: 1px;
+  min-width: 22px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: #7c3aed;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.35;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+}
+
+.dados-feltro {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  background: #0a0810; /* feltro quase preto (canvas pinta a vinheta) */
+  box-shadow: inset 0 0 60px rgba(0, 0, 0, 0.85);
+}
+.dados-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.dados-aviso {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 9px 14px;
+  border-radius: 999px;
+  background: rgba(30, 21, 52, 0.94);
+  border: 1px solid rgba(167, 139, 250, 0.5);
+  color: #e9e2ff;
+  font-size: 14px;
+  font-weight: 650;
+  text-align: center;
+}
+.dados-toast {
+  position: absolute;
+  left: 50%;
+  top: 12px;
+  transform: translate(-50%, -8px);
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 9px 14px;
+  border-radius: 12px;
+  background: rgba(24, 16, 42, 0.96);
+  border: 1px solid rgba(167, 139, 250, 0.45);
+  color: #fff;
+  font-size: 14px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms ease, transform 160ms ease;
+}
+.dados-toast-visivel { opacity: 1; transform: translate(-50%, 0); }
+
+/* ---------- histórico curto ---------- */
+.dados-historico {
+  display: flex;
+  gap: 6px;
+  padding: 7px 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  background: #0d0a15;
+  border-top: 1px solid rgba(167, 139, 250, 0.14);
+}
+.dados-historico::-webkit-scrollbar { display: none; }
+.dados-historico[hidden] { display: none; }
+.dados-historico-item {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid rgba(167, 139, 250, 0.22);
+  border-radius: 12px;
+  background: rgba(139, 92, 246, 0.08);
+  color: #d9ceff;
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dados-historico-item:hover, .dados-historico-item:focus-visible {
+  background: rgba(139, 92, 246, 0.2); color: #fff;
+}
+.dados-historico-rotulo { color: #9d8cc9; max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
+.dados-historico-rotulo:empty { display: none; }
+.dados-historico-total { color: #fff; font-size: 16px; font-variant-numeric: tabular-nums; }
+.dados-historico-reservada { border-style: dashed; }
+.dados-historico-cega .dados-historico-total { color: #b9a8e8; font-size: 13px; }
+
+/* ---------- barra inferior ---------- */
+.dados-barra {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  background: linear-gradient(0deg, #1a1428, #120d1e);
+  border-top: 1px solid rgba(167, 139, 250, 0.18);
+}
+.dados-modo-btn, .dados-mod-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 48px;
+  padding: 0 13px;
+  border: 1px solid rgba(167, 139, 250, 0.35);
+  border-radius: 14px;
+  background: rgba(139, 92, 246, 0.1);
+  color: #e9e2ff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.dados-modo-btn svg {
+  width: 22px; height: 22px; flex: none;
+  fill: none; stroke: currentColor; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.dados-modo-btn[data-modo="reservada"] { border-color: rgba(232, 185, 62, 0.55); color: #ffe1a1; }
+.dados-modo-btn[data-modo="cega"] { border-color: rgba(224, 82, 82, 0.5); color: #ffc4c4; }
+.dados-modo-btn:hover, .dados-mod-btn:hover,
+.dados-modo-btn:focus-visible, .dados-mod-btn:focus-visible {
+  background: rgba(139, 92, 246, 0.22); color: #fff;
+}
+.dados-limpar { flex: none; }
+
+.dados-rolar-btn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 58px;
+  min-width: 44px;
+  padding: 8px 18px;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #8b5cf6, #6d28d9 60%, #5b21b6);
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+  box-shadow: 0 10px 28px rgba(109, 40, 217, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+.dados-rolar-btn:hover:not(:disabled), .dados-rolar-btn:focus-visible {
+  background: linear-gradient(135deg, #9d72ff, #7c3aed 60%, #6d28d9);
+}
+.dados-rolar-btn:active:not(:disabled) { transform: scale(0.985); }
+.dados-rolar-btn:disabled { opacity: 0.42; cursor: default; box-shadow: none; }
+.dados-rolar-texto { font-size: 19px; font-weight: 900; letter-spacing: 0.08em; }
+.dados-rolar-formula {
+  font-size: 14px; font-weight: 700; opacity: 0.92;
+  max-width: 38vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.dados-rolar-seta { font-size: 20px; font-weight: 900; }
+
+/* ---------- popup modificador / vantagem ---------- */
+.dados-popup {
+  position: absolute;
+  right: 10px;
+  bottom: 84px;
+  z-index: 5;
+  width: min(340px, calc(100% - 20px));
+  padding: 14px;
+  border: 1px solid rgba(167, 139, 250, 0.45);
+  border-radius: 18px;
+  background: rgba(24, 17, 42, 0.98);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.7);
+}
+.dados-popup[hidden] { display: none; }
+.dados-popup-linha {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.dados-popup-linha + .dados-popup-linha { margin-top: 12px; }
+.dados-popup-rotulo { flex: 1; font-weight: 700; color: #d9ceff; }
+.dados-passo-btn {
+  width: 48px; height: 48px;
+  min-width: 44px; min-height: 44px;
+  border: 1px solid rgba(167, 139, 250, 0.45);
+  border-radius: 14px;
+  background: rgba(139, 92, 246, 0.16);
+  color: #fff;
+  font: inherit; font-size: 24px; font-weight: 800;
+  cursor: pointer;
+}
+.dados-passo-btn:hover, .dados-passo-btn:focus-visible { background: rgba(139, 92, 246, 0.34); }
+.dados-mod-valor {
+  min-width: 52px;
+  text-align: center;
+  font-size: 22px; font-weight: 850;
+  font-variant-numeric: tabular-nums;
+}
+.dados-adv-linha { gap: 6px; }
+.dados-adv-btn {
+  flex: 1;
+  min-height: 48px;
+  padding: 6px 4px;
+  border: 1px solid rgba(167, 139, 250, 0.35);
+  border-radius: 13px;
+  background: transparent;
+  color: #cdbffa;
+  font: inherit; font-size: 13.5px; font-weight: 700;
+  cursor: pointer;
+}
+.dados-adv-btn:hover, .dados-adv-btn:focus-visible { background: rgba(139, 92, 246, 0.18); color: #fff; }
+.dados-adv-ativo {
+  background: #7c3aed; border-color: #a78bfa; color: #fff;
+}
+.dados-popup-nota { margin: 10px 2px 0; font-size: 12.5px; line-height: 1.45; color: #9d8cc9; }
+
+/* ---------- tooltip (hover/foco; nome também no aria-label) ---------- */
+[data-tip] { position: relative; }
+@media (hover: hover) {
+  [data-tip]:hover::after, [data-tip]:focus-visible::after {
+    content: attr(data-tip);
+    position: absolute;
+    left: 50%;
+    bottom: calc(100% + 8px);
+    transform: translateX(-50%);
+    z-index: 20;
+    width: max-content;
+    max-width: 220px;
+    padding: 6px 9px;
+    border-radius: 9px;
+    background: #241a3f;
+    border: 1px solid rgba(167, 139, 250, 0.45);
+    color: #f3efff;
+    font-size: 12px;
+    font-weight: 650;
+    line-height: 1.3;
+    white-space: normal;
+    pointer-events: none;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  }
+  .dados-coluna [data-tip]:hover::after,
+  .dados-coluna [data-tip]:focus-visible::after {
+    left: calc(100% + 8px);
+    bottom: auto;
+    top: 50%;
+    transform: translateY(-50%);
+  }
+  .dados-topo [data-tip]:hover::after,
+  .dados-topo [data-tip]:focus-visible::after {
+    bottom: auto;
+    top: calc(100% + 8px);
+  }
+}
+
+.dados-bandeja :focus-visible {
+  outline: 2px solid #a78bfa;
+  outline-offset: 2px;
+}
+
+/* 360px: coluna estreita, barra continua cabendo sem cortar o ROLAR. */
+@media (max-width: 430px) {
+  .dados-coluna { padding: 6px 3px; }
+  .dados-dado-btn { width: 50px; height: 52px; }
+  .dados-dado-btn svg { width: 30px; height: 30px; }
+  .dados-barra { gap: 6px; padding: 8px; }
+  .dados-modo-btn, .dados-mod-btn { padding: 0 10px; font-size: 13px; }
+  .dados-rolar-formula { display: none; }
+  .dados-rolar-texto { font-size: 17px; }
+  .dados-rolar-btn { padding: 8px 12px; }
+}

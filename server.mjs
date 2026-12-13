@@ -1,0 +1,1162 @@
+// Frontiers VTT — servidor (recomeço do zero, 13/12/2026)
+// Node >= 18, ZERO dependências. HTTP + SSE, persistência em arquivo JSON.
+//
+// Regras que este arquivo garante (docs/LICOES.md):
+//  1. Sigilo é do servidor: estado, SSE, chat e histórico são filtrados POR PESSOA.
+//     Rolagem reservada = autor + mestre. Cega = só mestre (autor recebe recibo
+//     sem total/dados). Terceiro e espectador não recebem nada da rolagem —
+//     nem no estado, nem no SSE, nem depois de salvar/reiniciar.
+//     Camada secreta de token e handout não revelado seguem a mesma regra.
+//  2. Papel é do servidor: ação de mestre vinda de jogador = 403. Espectador só lê.
+//  3. HTML só em rota de página (/ e /sala/CODIGO). Asset inexistente = 404 de
+//     verdade, nunca HTML. Caminhos absolutos a partir de public/.
+//  4. Um registro oficial único de rolagem, sorteado no servidor com crypto.
+//  5. Salvar nunca apaga histórico: escrita atômica (tmp + rename + fsync),
+//     fila de escrita, e a ação só responde depois de persistir.
+
+import http from "node:http";
+import fs from "node:fs";
+import fsp from "node:fs/promises";
+import path from "node:path";
+import crypto from "node:crypto";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC_DIR = process.env.PUBLIC_DIR
+  ? path.resolve(process.env.PUBLIC_DIR)
+  : path.join(ROOT, "public");
+const DATA_DIR = process.env.DATA_DIR
+  ? path.resolve(process.env.DATA_DIR)
+  : path.join(ROOT, "data");
+const DATA_FILE = path.join(DATA_DIR, "frontiers-v2.json");
+const PORT = Number(process.env.PORT || 3000);
+const HOST = process.env.HOST || "0.0.0.0";
+const VERSION = "1.0.0";
+const FORMAT = "frontiers-v2";
+
+const MAX_BODY = 16 * 1024 * 1024; // mapa/handout podem vir como dataURL
+const MAX_CHAT = 1000;
+const MAX_ROLLS = 1000;
+const MAX_MEMBERS = 100;
+const MAX_PROCESSED = 500; // clientIds lembrados por sala (idempotência)
+
+// ---------------------------------------------------------------- utilidades
+
+const now = () => new Date().toISOString();
+const uid = () => crypto.randomUUID();
+const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+
+function str(v, max) {
+  if (typeof v !== "string") return null;
+  const s = v.trim();
+  if (!s || s.length > max) return null;
+  return s;
+}
+function num(v) {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+function intIn(v, min, max) {
+  const n = Number(v);
+  return Number.isInteger(n) && n >= min && n <= max ? n : null;
+}
+const semAcento = (s) =>
+  String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+// (a faixa acima é U+0300–U+036F, marcas combinantes de acento)
+
+class HttpError extends Error {
+  constructor(status, message, code) {
+    super(message);
+    this.status = status;
+    this.code = code || "erro";
+  }
+}
+const bad = (msg) => new HttpError(400, msg, "invalido");
+const forbidden = (msg) => new HttpError(403, msg || "Sem permissão para isso.", "sem_permissao");
+const notFound = (msg) => new HttpError(404, msg || "Não encontrado.", "nao_encontrado");
+
+// ------------------------------------------------------------------- estado
+
+/** @type {Map<string, object>} code -> sala */
+const rooms = new Map();
+/** @type {Map<string, Set<object>>} code -> conexões SSE {res, memberId} */
+const sseClients = new Map();
+let dirty = false; // há mudança em memória ainda não persistida
+
+function novaSala(name, pub) {
+  let code;
+  const alfabeto = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // sem 0/O/1/I/L
+  do {
+    code = Array.from({ length: 6 }, () =>
+      alfabeto[crypto.randomInt(alfabeto.length)]).join("");
+  } while (rooms.has(code));
+  return {
+    code,
+    name,
+    hostKey: crypto.randomBytes(18).toString("base64url"),
+    createdAt: now(),
+    revision: 1,
+    public: !!pub.on,
+    description: pub.description || "",
+    slots: pub.slots ?? null,
+    curtain: false,
+    curtainSinceRevision: null,
+    map: null, // {image, grid:{size,offsetX,offsetY,visible}}
+    tokens: [], // {id, layer:"publica"|"secreta", ownerId, x, y, ...}
+    walls: [], // {x1,y1,x2,y2}
+    doors: [], // {id,x,y,open}
+    handouts: [], // {id,title,body,image,revealedTo:"todos"|[],revealedRevision}
+    sheets: {}, // ownerId -> ficha (do personagem, não da cena)
+    weather: null, // {kind}
+    music: null, // {url,playing,loop}
+    members: [], // {id,name,role,joinedAt,kicked}
+    chat: [], // {id,kind,authorId,authorName,text,rollId?,spell?,createdAt,revision}
+    rolls: [], // registro oficial único {id,authorId,mode,dice,modifier,total,...}
+    processed: {}, // "memberId:clientId" -> {revision,type,...ids} (idempotência)
+  };
+}
+
+const membro = (room, id) => room.members.find((m) => m.id === id) || null;
+const ehMestre = (m) => m && m.role === "mestre";
+
+// -------------------------------------------------------------- persistência
+// Fila de escrita: saves nunca se atropelam. Escrita atômica tmp+rename+fsync.
+// Formato antigo/desconhecido no volume: ignora e começa limpo (sem migrar).
+
+let filaEscrita = Promise.resolve();
+
+function persistir() {
+  const tarefa = filaEscrita.then(async () => {
+    const dados = JSON.stringify({
+      format: FORMAT,
+      version: 1,
+      savedAt: now(),
+      rooms: [...rooms.values()],
+    });
+    await fsp.mkdir(DATA_DIR, { recursive: true });
+    const tmp = `${DATA_FILE}.tmp-${process.pid}-${crypto.randomBytes(4).toString("hex")}`;
+    const fh = await fsp.open(tmp, "w");
+    try {
+      await fh.writeFile(dados);
+      await fh.sync();
+    } finally {
+      await fh.close();
+    }
+    await fsp.rename(tmp, DATA_FILE);
+    // fsync do diretório (best effort: nem todo FS aceita)
+    try {
+      const dh = await fsp.open(DATA_DIR, "r");
+      try { await dh.sync(); } finally { await dh.close(); }
+    } catch { /* segue */ }
+    dirty = false;
+  });
+  // A fila continua viva mesmo se uma escrita falhar.
+  filaEscrita = tarefa.catch(() => {});
+  return tarefa;
+}
+
+async function garantirPersistido() {
+  try {
+    await persistir();
+  } catch {
+    dirty = true;
+    // Erro recuperável, sem caminho interno na resposta.
+    throw new HttpError(
+      500,
+      "Não foi possível salvar agora. Tente de novo em instantes.",
+      "persist_failed",
+    );
+  }
+}
+
+function carregar() {
+  let bruto;
+  try {
+    bruto = fs.readFileSync(DATA_FILE, "utf8");
+  } catch {
+    return; // sem arquivo: começa limpo
+  }
+  try {
+    const dados = JSON.parse(bruto);
+    if (!isObj(dados) || dados.format !== FORMAT || !Array.isArray(dados.rooms)) {
+      console.warn("[frontiers] arquivo de dados em formato desconhecido; começando limpo.");
+      return;
+    }
+    for (const room of dados.rooms) {
+      if (!isObj(room) || typeof room.code !== "string" ||
+          typeof room.hostKey !== "string" || !Array.isArray(room.members)) continue;
+      // Preenche campos que faltarem, sem inventar conteúdo.
+      room.revision = Number.isInteger(room.revision) ? room.revision : 1;
+      room.tokens ||= []; room.walls ||= []; room.doors ||= [];
+      room.handouts ||= []; room.sheets ||= {}; room.chat ||= [];
+      room.rolls ||= []; room.processed ||= {};
+      room.map ??= null; room.weather ??= null; room.music ??= null;
+      room.curtain = !!room.curtain; room.public = !!room.public;
+      rooms.set(room.code, room);
+    }
+  } catch {
+    console.warn("[frontiers] arquivo de dados ilegível; começando limpo.");
+  }
+}
+
+// ------------------------------------------------------- sigilo (lição nº 1)
+
+function podeVerRolagem(member, roll) {
+  if (roll.mode === "publica") return true;
+  if (ehMestre(member)) return true;
+  if (roll.mode === "reservada" && roll.authorId === member.id) return true;
+  return false; // cega: nem o autor vê o total
+}
+
+/** Rolagem como esta pessoa pode ver: completa, recibo (autor da cega) ou null. */
+function filtrarRolagem(member, roll) {
+  if (podeVerRolagem(member, roll)) return clone(roll);
+  if (roll.mode === "cega" && roll.authorId === member.id) {
+    // Recibo: confirma que rolou, sem total, sem dados, sem modificador.
+    return {
+      id: roll.id, authorId: roll.authorId, authorName: roll.authorName,
+      mode: "cega", label: roll.label || null, receipt: true,
+      createdAt: roll.createdAt, revision: roll.revision,
+    };
+  }
+  return null; // terceiro/espectador: nada, nem a existência
+}
+
+function filtrarMensagem(member, room, msg) {
+  const roll = msg.rollId ? room.rolls.find((r) => r.id === msg.rollId) : null;
+  if (msg.kind === "roll") {
+    if (!roll) return null;
+    const visivel = filtrarRolagem(member, roll);
+    if (!visivel) return null;
+    const out = { ...clone(msg), roll: visivel };
+    if (visivel.receipt) out.text = "Rolagem cega enviada ao mestre.";
+    return out;
+  }
+  // Chat comum e cartão de magia são públicos; a rolagem anexada é filtrada.
+  const out = clone(msg);
+  if (roll) {
+    const visivel = filtrarRolagem(member, roll);
+    if (visivel) out.roll = visivel;
+    else delete out.rollId;
+  }
+  return out;
+}
+
+function tokenVisivel(member, room, token) {
+  if (ehMestre(member)) return true;
+  if (room.curtain) return false;
+  return token.layer !== "secreta";
+}
+
+function handoutVisivel(member, room, handout) {
+  if (ehMestre(member)) return true;
+  const revelado = handout.revealedTo === "todos" ||
+    (Array.isArray(handout.revealedTo) && handout.revealedTo.includes(member.id));
+  if (!revelado) return false;
+  // Cortina retém handouts revelados depois que ela fechou.
+  if (room.curtain && room.curtainSinceRevision !== null &&
+      (handout.revealedRevision ?? 0) >= room.curtainSinceRevision) return false;
+  return true;
+}
+
+/** Estado completo da sala, filtrado para esta pessoa. */
+function estadoPara(member, room) {
+  const mestre = ehMestre(member);
+  const cortina = room.curtain && !mestre;
+  const online = new Set([...(sseClients.get(room.code) || [])].map((c) => c.memberId));
+  return {
+    code: room.code,
+    name: room.name,
+    revision: room.revision,
+    curtain: room.curtain,
+    public: room.public,
+    description: room.description || "",
+    slots: room.slots ?? null,
+    you: { memberId: member.id, name: member.name, role: member.role },
+    members: room.members.filter((m) => !m.kicked).map((m) => ({
+      id: m.id, name: m.name, role: m.role, online: online.has(m.id),
+    })),
+    // Com cortina, jogador não recebe mapa/tokens/paredes/portas.
+    map: cortina ? null : clone(room.map),
+    tokens: room.tokens.filter((t) => tokenVisivel(member, room, t)).map(clone),
+    walls: cortina ? [] : clone(room.walls),
+    doors: cortina ? [] : clone(room.doors),
+    handouts: room.handouts.filter((h) => handoutVisivel(member, room, h)).map(clone),
+    sheets: clone(room.sheets),
+    weather: clone(room.weather),
+    music: clone(room.music),
+    chat: room.chat.map((msg) => filtrarMensagem(member, room, msg)).filter(Boolean),
+    rolls: room.rolls.map((r) => filtrarRolagem(member, r)).filter(Boolean),
+  };
+}
+
+// ---------------------------------------------------------------------- SSE
+// Cada evento é montado por destinatário; payload null = não envia nada
+// (é assim que rolagem secreta nem aparece para terceiro/espectador).
+
+function enviarSse(client, event, data) {
+  try {
+    client.res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  } catch { /* conexão morta; o close limpa */ }
+}
+
+function broadcast(room, event, montar) {
+  const clients = sseClients.get(room.code);
+  if (!clients) return;
+  for (const client of [...clients]) {
+    const member = membro(room, client.memberId);
+    if (!member || member.kicked) continue;
+    const payload = montar(member);
+    if (payload === null || payload === undefined) continue;
+    enviarSse(client, event, { type: event, revision: room.revision, ...payload });
+  }
+}
+
+const pingCortina = () => ({ curtain: true });
+
+// ------------------------------------------------------------------- rolagens
+
+function normalizarModo(v) {
+  const m = semAcento(v || "publica");
+  if (["publica", "publico", "aberta"].includes(m)) return "publica";
+  if (["reservada", "reservado", "secreta"].includes(m)) return "reservada";
+  if (["cega", "cego", "oculta"].includes(m)) return "cega";
+  return null;
+}
+
+function sortearRolagem(member, payload) {
+  const bruto = isObj(payload?.roll) ? payload.roll : payload;
+  if (!isObj(bruto) || !Array.isArray(bruto.dice) || bruto.dice.length === 0 ||
+      bruto.dice.length > 20) {
+    throw bad("Rolagem precisa de dice: [{sides, count}].");
+  }
+  const mode = normalizarModo(bruto.mode);
+  if (!mode) throw bad("mode deve ser publica, reservada ou cega.");
+  const modifier = bruto.modifier === undefined ? 0 : intIn(bruto.modifier, -1000, 1000);
+  if (modifier === null) throw bad("modifier inválido.");
+  let vantagem = null;
+  if (bruto.advantage !== undefined && bruto.advantage !== null && bruto.advantage !== "") {
+    const a = semAcento(bruto.advantage);
+    if (["vantagem", "advantage"].includes(a)) vantagem = "vantagem";
+    else if (["desvantagem", "disadvantage"].includes(a)) vantagem = "desvantagem";
+    else throw bad("advantage deve ser vantagem ou desvantagem.");
+  }
+  let totalDados = 0;
+  const dice = bruto.dice.map((grupo) => {
+    const sides = intIn(grupo?.sides, 2, 1000);
+    const count = intIn(grupo?.count ?? 1, 1, 100);
+    if (sides === null || count === null) throw bad("Dado inválido: sides 2–1000, count 1–100.");
+    totalDados += count;
+    const results = Array.from({ length: count }, () => crypto.randomInt(1, sides + 1));
+    return { sides, count, results };
+  });
+  if (totalDados > 200) throw bad("Dados demais numa rolagem só (máx. 200).");
+
+  const roll = {
+    id: uid(),
+    authorId: member.id,
+    authorName: member.name,
+    label: typeof bruto.label === "string" ? bruto.label.trim().slice(0, 120) || null : null,
+    mode,
+    dice,
+    modifier,
+    advantage: vantagem,
+    total: 0,
+    createdAt: now(),
+  };
+  if (vantagem) {
+    // Vantagem/desvantagem: rola o primeiro dado de novo e fica com o melhor/pior.
+    const primeiro = dice[0];
+    const extra = crypto.randomInt(1, primeiro.sides + 1);
+    const original = primeiro.results[0];
+    primeiro.results[0] = vantagem === "vantagem"
+      ? Math.max(original, extra) : Math.min(original, extra);
+    roll.advantageRolls = [original, extra];
+  }
+  // Total = soma das faces de cima + modificador = registro. Sempre.
+  roll.total = dice.reduce((s, g) => s + g.results.reduce((a, b) => a + b, 0), 0) + modifier;
+  return roll;
+}
+
+function registrarRolagem(room, member, roll, textoChat) {
+  roll.revision = room.revision;
+  room.rolls.push(roll);
+  if (room.rolls.length > MAX_ROLLS) room.rolls.splice(0, room.rolls.length - MAX_ROLLS);
+  const msg = {
+    id: uid(), kind: "roll", authorId: member.id, authorName: member.name,
+    text: textoChat || roll.label || "Rolagem", rollId: roll.id,
+    createdAt: roll.createdAt, revision: room.revision,
+  };
+  room.chat.push(msg);
+  if (room.chat.length > MAX_CHAT) room.chat.splice(0, room.chat.length - MAX_CHAT);
+  return msg;
+}
+
+// -------------------------------------------------------------------- ações
+
+const ACOES_MESTRE = new Set([
+  "map.set", "curtain", "walls.set", "handout.add", "handout.reveal",
+  "handout.remove", "weather", "music", "public", "kick",
+]);
+
+function camadaDe(token) {
+  const l = semAcento(token?.layer || token?.camada || "");
+  if (["secreta", "secret", "oculta"].includes(l) || token?.secret === true) return "secreta";
+  return "publica";
+}
+
+function aplicarAcao(room, member, type, payload) {
+  // Retorna {resposta, evento, montar} — montar(member) filtra por pessoa.
+  const mestre = ehMestre(member);
+  const cortinaPara = (m) => room.curtain && !ehMestre(m);
+
+  switch (type) {
+    case "chat": {
+      const text = str(payload.text ?? payload.message, 2000);
+      if (!text) throw bad("Mensagem vazia ou longa demais (máx. 2000).");
+      const msg = {
+        id: uid(), kind: "chat", authorId: member.id, authorName: member.name,
+        text, createdAt: now(), revision: room.revision,
+      };
+      room.chat.push(msg);
+      if (room.chat.length > MAX_CHAT) room.chat.splice(0, room.chat.length - MAX_CHAT);
+      return {
+        resposta: { message: clone(msg), messageId: msg.id },
+        evento: "chat",
+        montar: () => ({ message: clone(msg) }),
+      };
+    }
+
+    case "roll": {
+      const roll = sortearRolagem(member, payload);
+      const msg = registrarRolagem(room, member, roll);
+      return {
+        resposta: { roll: filtrarRolagem(member, roll), rollId: roll.id, messageId: msg.id },
+        evento: "roll",
+        montar: (m) => {
+          const visivel = filtrarRolagem(m, roll);
+          if (!visivel) return null; // terceiro/espectador: nenhum evento
+          return { roll: visivel, message: filtrarMensagem(m, room, msg) };
+        },
+      };
+    }
+
+    case "token.add":
+    case "token.move":
+    case "token.remove": {
+      const bruto = isObj(payload.token) ? payload.token : payload;
+      const id = str(bruto.id ?? payload.tokenId, 80) || (type === "token.add" ? uid() : null);
+      if (!id) throw bad("Token precisa de id.");
+      const existente = room.tokens.find((t) => t.id === id) || null;
+
+      if (type === "token.add") {
+        if (existente) throw new HttpError(409, "Já existe um token com esse id.", "conflito");
+        const token = { ...clone(bruto), id, layer: camadaDe(bruto) };
+        if (token.layer === "secreta" && !mestre) {
+          throw forbidden("Só o mestre coloca token na camada secreta.");
+        }
+        if (!mestre && token.ownerId && token.ownerId !== member.id) {
+          throw forbidden("Jogador só adiciona token dele ou sem dono.");
+        }
+        token.ownerId = token.ownerId ?? null;
+        if (JSON.stringify(token).length > 2 * 1024 * 1024) throw bad("Token grande demais.");
+        room.tokens.push(token);
+        return {
+          resposta: { token: clone(token), tokenId: id },
+          evento: type,
+          montar: (m) => (tokenVisivel(m, room, token)
+            ? { token: clone(token) }
+            : cortinaPara(m) && token.layer !== "secreta" ? pingCortina() : null),
+        };
+      }
+
+      if (!existente) throw notFound("Token não encontrado.");
+      if (!mestre) {
+        if (existente.layer === "secreta") throw forbidden("Token da camada secreta é só do mestre.");
+        if (existente.ownerId && existente.ownerId !== member.id) {
+          throw forbidden("Jogador só move/remove token dele ou sem dono.");
+        }
+      }
+      if (type === "token.remove") {
+        room.tokens = room.tokens.filter((t) => t.id !== id);
+        return {
+          resposta: { tokenId: id },
+          evento: type,
+          montar: (m) => (tokenVisivel(m, room, existente)
+            ? { tokenId: id }
+            : cortinaPara(m) && existente.layer !== "secreta" ? pingCortina() : null),
+        };
+      }
+      // token.move: mescla os campos enviados (x, y, nome, etc.)
+      const { id: _ignora, ...campos } = clone(bruto);
+      if (!mestre && campos.ownerId !== undefined &&
+          campos.ownerId !== null && campos.ownerId !== member.id) {
+        throw forbidden("Jogador não passa token para outra pessoa.");
+      }
+      if (campos.layer !== undefined || campos.camada !== undefined || campos.secret !== undefined) {
+        const novaCamada = camadaDe({ ...existente, ...campos });
+        if (novaCamada === "secreta" && !mestre) {
+          throw forbidden("Só o mestre coloca token na camada secreta.");
+        }
+        existente.layer = novaCamada;
+        delete campos.layer; delete campos.camada; delete campos.secret;
+      }
+      Object.assign(existente, campos);
+      return {
+        resposta: { token: clone(existente), tokenId: id },
+        evento: type,
+        montar: (m) => (tokenVisivel(m, room, existente)
+          ? { token: clone(existente) }
+          : cortinaPara(m) && existente.layer !== "secreta" ? pingCortina() : null),
+      };
+    }
+
+    case "map.set": {
+      const image = payload.image ?? null;
+      if (image !== null) {
+        if (typeof image !== "string" || image.length > 12 * 1024 * 1024 ||
+            !/^(data:image\/|https?:\/\/|\/)/.test(image)) {
+          throw bad("image deve ser dataURL de imagem ou URL.");
+        }
+      }
+      const g = isObj(payload.grid) ? payload.grid : {};
+      room.map = {
+        image,
+        grid: {
+          size: num(g.size) ?? 50,
+          offsetX: num(g.offsetX) ?? 0,
+          offsetY: num(g.offsetY) ?? 0,
+          visible: g.visible !== false,
+        },
+      };
+      return {
+        resposta: { map: clone(room.map) },
+        evento: type,
+        montar: (m) => (cortinaPara(m) ? pingCortina() : { map: clone(room.map) }),
+      };
+    }
+
+    case "curtain": {
+      const on = payload.on ?? payload.curtain ?? payload.value;
+      if (typeof on !== "boolean") throw bad("curtain precisa de {on: true|false}.");
+      room.curtain = on;
+      room.curtainSinceRevision = on ? room.revision : null;
+      return {
+        resposta: { curtain: on },
+        evento: type,
+        // Ao liberar, manda o estado filtrado inteiro: a cena retida chega de uma vez.
+        montar: (m) => (on && !ehMestre(m)
+          ? pingCortina()
+          : { curtain: on, state: estadoPara(m, room) }),
+      };
+    }
+
+    case "walls.set": {
+      const walls = payload.walls ?? [];
+      const doors = payload.doors ?? room.doors;
+      if (!Array.isArray(walls) || walls.length > 2000 ||
+          !Array.isArray(doors) || doors.length > 500) throw bad("walls/doors inválidos.");
+      const paredes = walls.map((w) => {
+        const parede = { x1: num(w?.x1), y1: num(w?.y1), x2: num(w?.x2), y2: num(w?.y2) };
+        if (Object.values(parede).some((v) => v === null)) throw bad("Parede com coordenada inválida.");
+        return parede;
+      });
+      const portas = doors.map((d) => {
+        const id = str(d?.id, 80);
+        const x = num(d?.x), y = num(d?.y);
+        if (!id || x === null || y === null) throw bad("Porta inválida: precisa de id, x, y.");
+        return { id, x, y, open: !!d.open };
+      });
+      room.walls = paredes;
+      room.doors = portas;
+      return {
+        resposta: { walls: clone(room.walls), doors: clone(room.doors) },
+        evento: type,
+        montar: (m) => (cortinaPara(m)
+          ? pingCortina()
+          : { walls: clone(room.walls), doors: clone(room.doors) }),
+      };
+    }
+
+    case "door.toggle": {
+      const id = str(payload.id ?? payload.doorId, 80);
+      const door = room.doors.find((d) => d.id === id);
+      if (!door) throw notFound("Porta não encontrada.");
+      door.open = !door.open;
+      return {
+        resposta: { door: clone(door) },
+        evento: type,
+        montar: (m) => (cortinaPara(m) ? pingCortina() : { door: clone(door) }),
+      };
+    }
+
+    case "handout.add":
+    case "handout.reveal":
+    case "handout.remove": {
+      const bruto = isObj(payload.handout) ? payload.handout : payload;
+      const id = str(bruto.id ?? payload.handoutId, 80) ||
+        (type === "handout.add" ? uid() : null);
+      if (!id) throw bad("Handout precisa de id.");
+      const existente = room.handouts.find((h) => h.id === id) || null;
+
+      const destino = (to) => {
+        if (to === undefined || to === null) return null;
+        if (to === "todos") return "todos";
+        if (typeof to === "string" && membro(room, to) && !membro(room, to).kicked) return [to];
+        throw bad("to deve ser \"todos\" ou o memberId de quem está na mesa.");
+      };
+
+      if (type === "handout.add") {
+        if (existente) throw new HttpError(409, "Já existe um handout com esse id.", "conflito");
+        const title = str(bruto.title, 200);
+        if (!title) throw bad("Handout precisa de title.");
+        const body = typeof bruto.body === "string" ? bruto.body.slice(0, 20000) : "";
+        const image = bruto.image ?? null;
+        if (image !== null && (typeof image !== "string" ||
+            image.length > 6 * 1024 * 1024 || !/^(data:image\/|https?:\/\/|\/)/.test(image))) {
+          throw bad("image do handout deve ser dataURL de imagem ou URL.");
+        }
+        const revealedTo = destino(payload.to ?? bruto.to) ?? [];
+        const handout = {
+          id, title, body, image, revealedTo,
+          revealedRevision: revealedTo === "todos" || revealedTo.length ? room.revision : null,
+          createdAt: now(),
+        };
+        room.handouts.push(handout);
+        return {
+          resposta: { handout: clone(handout), handoutId: id },
+          evento: type,
+          montar: (m) => (handoutVisivel(m, room, handout) ? { handout: clone(handout) } : null),
+        };
+      }
+
+      if (!existente) throw notFound("Handout não encontrado.");
+      if (type === "handout.remove") {
+        const eraVisivel = (m) => handoutVisivel(m, room, existente);
+        room.handouts = room.handouts.filter((h) => h.id !== id);
+        return {
+          resposta: { handoutId: id },
+          evento: type,
+          montar: (m) => (eraVisivel(m) ? { handoutId: id } : null),
+        };
+      }
+      // handout.reveal (só mestre — garantido em ACOES_MESTRE)
+      const revealedTo = destino(payload.to ?? bruto.to);
+      if (revealedTo === null) throw bad("handout.reveal precisa de to: \"todos\" ou memberId.");
+      if (revealedTo === "todos") existente.revealedTo = "todos";
+      else if (existente.revealedTo !== "todos") {
+        existente.revealedTo = [...new Set([...(existente.revealedTo || []), ...revealedTo])];
+      }
+      existente.revealedRevision = room.revision;
+      return {
+        resposta: { handout: clone(existente), handoutId: id },
+        evento: type,
+        montar: (m) => (handoutVisivel(m, room, existente) ? { handout: clone(existente) } : null),
+      };
+    }
+
+    case "sheet.save": {
+      if (!isObj(payload.sheet)) throw bad("sheet.save precisa de {sheet: {...}}.");
+      if (JSON.stringify(payload.sheet).length > 1024 * 1024) throw bad("Ficha grande demais.");
+      const sheet = { ...clone(payload.sheet), ownerId: member.id }; // dono forçado
+      room.sheets[member.id] = sheet;
+      return {
+        resposta: { sheet: clone(sheet) },
+        evento: type,
+        montar: () => ({ sheet: clone(sheet), ownerId: member.id }),
+      };
+    }
+
+    case "spell.use": {
+      const name = str(payload.name, 120);
+      if (!name) throw bad("spell.use precisa de name.");
+      const cost = payload.cost === undefined ? 0 : num(payload.cost);
+      if (cost === null || cost < 0) throw bad("cost inválido.");
+      const resourceBlockId = payload.resourceBlockId ?? null;
+      if (resourceBlockId !== null && !str(resourceBlockId, 80)) {
+        throw bad("resourceBlockId inválido.");
+      }
+      // Se a ficha tem blocos e o bloco existe com valor numérico, valida o
+      // saldo (o débito só acontece depois que tudo validou).
+      let restante = null;
+      let debitar = null;
+      const sheet = room.sheets[member.id];
+      if (resourceBlockId && sheet && Array.isArray(sheet.blocks)) {
+        const bloco = sheet.blocks.find((b) => isObj(b) && b.id === resourceBlockId);
+        if (!bloco) throw bad("Bloco de recurso não encontrado na ficha.");
+        const campo = ["value", "current", "amount"].find((c) => num(bloco[c]) !== null);
+        if (campo) {
+          if (bloco[campo] < cost) {
+            throw new HttpError(422, "Recurso insuficiente para essa magia.", "sem_recurso");
+          }
+          debitar = () => { bloco[campo] -= cost; restante = bloco[campo]; };
+        }
+      }
+      // Rolagem oficial opcional, no mesmo registro único.
+      let roll = null;
+      if (payload.roll) {
+        roll = sortearRolagem(member, payload.roll === true
+          ? { dice: [{ sides: 20, count: 1 }], mode: "publica", label: name }
+          : { label: name, ...payload.roll });
+      }
+      if (debitar) debitar();
+      if (roll) {
+        roll.revision = room.revision;
+        room.rolls.push(roll);
+        if (room.rolls.length > MAX_ROLLS) room.rolls.splice(0, room.rolls.length - MAX_ROLLS);
+      }
+      const msg = {
+        id: uid(), kind: "spell", authorId: member.id, authorName: member.name,
+        text: `${member.name} usou ${name}${cost ? ` (custo ${cost})` : ""}.`,
+        spell: { name, cost, resourceBlockId, remaining: restante },
+        ...(roll ? { rollId: roll.id } : {}),
+        createdAt: now(), revision: room.revision,
+      };
+      room.chat.push(msg);
+      if (room.chat.length > MAX_CHAT) room.chat.splice(0, room.chat.length - MAX_CHAT);
+      return {
+        resposta: {
+          message: filtrarMensagem(member, room, msg), messageId: msg.id,
+          ...(roll ? { roll: filtrarRolagem(member, roll), rollId: roll.id } : {}),
+        },
+        evento: type,
+        montar: (m) => ({ message: filtrarMensagem(m, room, msg) }),
+      };
+    }
+
+    case "weather": {
+      const kind = payload.kind ?? payload.weather ?? null;
+      if (kind !== null && !str(kind, 40)) throw bad("weather precisa de kind (texto curto) ou null.");
+      room.weather = kind === null ? null : { kind: kind.trim() };
+      return {
+        resposta: { weather: clone(room.weather) },
+        evento: type,
+        montar: () => ({ weather: clone(room.weather) }),
+      };
+    }
+
+    case "music": {
+      const bruto = isObj(payload.music) ? payload.music : payload;
+      const url = bruto.url ?? null;
+      if (url !== null && (typeof url !== "string" || url.length > 2048 ||
+          !/^(https?:\/\/|\/)/.test(url))) throw bad("music.url inválida.");
+      room.music = url === null ? null : {
+        url, playing: bruto.playing !== false, loop: !!bruto.loop,
+      };
+      return {
+        resposta: { music: clone(room.music) },
+        evento: type,
+        montar: () => ({ music: clone(room.music) }),
+      };
+    }
+
+    case "public": {
+      const bruto = isObj(payload.public) ? payload.public : payload;
+      if (bruto.on !== undefined && typeof bruto.on !== "boolean") throw bad("public.on deve ser true/false.");
+      let novosSlots = room.slots;
+      if (bruto.slots !== undefined) {
+        novosSlots = bruto.slots === null ? null : intIn(bruto.slots, 1, 100);
+        if (bruto.slots !== null && novosSlots === null) throw bad("slots deve ser 1–100 ou null.");
+      }
+      room.public = bruto.on ?? room.public;
+      room.slots = novosSlots;
+      if (bruto.description !== undefined) {
+        room.description = typeof bruto.description === "string"
+          ? bruto.description.trim().slice(0, 300) : "";
+      }
+      return {
+        resposta: { public: room.public, description: room.description, slots: room.slots },
+        evento: type,
+        montar: () => ({ public: room.public, description: room.description, slots: room.slots }),
+      };
+    }
+
+    case "kick": {
+      const targetId = payload.targetId ?? payload.memberId ?? payload.id;
+      const alvo = membro(room, targetId);
+      if (!alvo || alvo.kicked) throw notFound("Membro não encontrado.");
+      if (alvo.id === member.id) throw bad("O mestre não expulsa a si mesmo.");
+      if (ehMestre(alvo)) throw bad("Não dá para expulsar outro mestre.");
+      alvo.kicked = true;
+      alvo.kickedAt = now();
+      // Fecha o SSE do expulso depois de avisar.
+      const clients = sseClients.get(room.code) || new Set();
+      for (const client of [...clients]) {
+        if (client.memberId === alvo.id) {
+          enviarSse(client, "kicked", { type: "kicked", revision: room.revision });
+          try { client.res.end(); } catch { /* já fechou */ }
+          clients.delete(client);
+        }
+      }
+      return {
+        resposta: { kicked: alvo.id },
+        evento: type,
+        montar: () => ({
+          kicked: alvo.id,
+          members: estadoPara(member, room).members,
+        }),
+      };
+    }
+
+    default:
+      throw bad(`Ação desconhecida: ${type}`);
+  }
+}
+
+// --------------------------------------------------------------------- HTTP
+
+function responderJson(res, status, obj) {
+  const corpo = JSON.stringify(obj);
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Content-Length": Buffer.byteLength(corpo),
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+  });
+  res.end(corpo);
+}
+const responderErro = (res, err) =>
+  responderJson(res, err.status || 500, {
+    ok: false,
+    error: err.status ? err.message : "Erro interno. Tente de novo.",
+    code: err.code || "erro_interno",
+    ...(err.code === "persist_failed" ? { retryable: true } : {}),
+  });
+
+function lerCorpo(req) {
+  return new Promise((resolve, reject) => {
+    const partes = [];
+    let tamanho = 0;
+    req.on("data", (chunk) => {
+      tamanho += chunk.length;
+      if (tamanho > MAX_BODY) {
+        reject(new HttpError(413, "Pedido grande demais.", "grande_demais"));
+        req.destroy();
+        return;
+      }
+      partes.push(chunk);
+    });
+    req.on("end", () => {
+      if (!partes.length) return resolve({});
+      try {
+        const dados = JSON.parse(Buffer.concat(partes).toString("utf8"));
+        resolve(isObj(dados) ? dados : {});
+      } catch {
+        reject(bad("JSON inválido."));
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+function salaOu404(code) {
+  const room = rooms.get(String(code || "").toUpperCase());
+  if (!room) throw notFound("Sala não encontrada. Confira o código.");
+  return room;
+}
+function membroOu403(room, memberId) {
+  const member = membro(room, memberId);
+  if (!member) throw forbidden("Você não está nesta sala. Entre de novo pelo código.");
+  if (member.kicked) throw forbidden("Você foi removido desta mesa.");
+  return member;
+}
+
+function vagas(room) {
+  if (room.slots === null || room.slots === undefined) return null;
+  const jogadores = room.members.filter((m) => !m.kicked && m.role === "jogador").length;
+  return Math.max(0, room.slots - jogadores);
+}
+
+async function rotaApi(req, res, url, partes) {
+  // GET /api/health
+  if (partes.length === 2 && partes[1] === "health" && req.method === "GET") {
+    return responderJson(res, 200, {
+      ok: true, service: "frontiers-vtt", version: VERSION, rooms: rooms.size,
+    });
+  }
+
+  // GET /api/public-rooms
+  if (partes.length === 2 && partes[1] === "public-rooms" && req.method === "GET") {
+    const lista = [...rooms.values()]
+      .filter((r) => r.public && (vagas(r) === null || vagas(r) > 0))
+      .map((r) => ({
+        code: r.code, name: r.name, description: r.description || "",
+        slots: r.slots ?? null, vagas: vagas(r),
+        members: r.members.filter((m) => !m.kicked && m.role !== "espectador").length,
+        createdAt: r.createdAt,
+      }));
+    return responderJson(res, 200, { ok: true, rooms: lista });
+  }
+
+  // POST /api/rooms
+  if (partes.length === 2 && partes[1] === "rooms" && req.method === "POST") {
+    const body = await lerCorpo(req);
+    const name = str(body.name, 80) || "Mesa sem nome";
+    const autorNome = str(body.memberName ?? body.authorName ?? body.hostName, 40) || "Mestre";
+    const pubBruto = isObj(body.public) ? body.public : { on: body.public === true };
+    const pub = {
+      on: !!pubBruto.on,
+      description: typeof (pubBruto.description ?? body.description) === "string"
+        ? (pubBruto.description ?? body.description).trim().slice(0, 300) : "",
+      slots: null,
+    };
+    const slotsBruto = pubBruto.slots ?? body.slots;
+    if (slotsBruto !== undefined && slotsBruto !== null) {
+      pub.slots = intIn(slotsBruto, 1, 100);
+      if (pub.slots === null) throw bad("slots deve ser 1–100 ou null.");
+    }
+    if (rooms.size >= 1000) throw new HttpError(503, "Muitas mesas abertas agora.", "lotado");
+    const room = novaSala(name, pub);
+    const mestre = { id: uid(), name: autorNome, role: "mestre", joinedAt: now(), kicked: false };
+    room.members.push(mestre);
+    rooms.set(room.code, room);
+    dirty = true;
+    try {
+      await garantirPersistido();
+    } catch (err) {
+      rooms.delete(room.code);
+      throw err;
+    }
+    return responderJson(res, 201, {
+      ok: true, code: room.code, hostKey: room.hostKey,
+      memberId: mestre.id, role: "mestre", revision: room.revision,
+    });
+  }
+
+  // /api/rooms/:code/...
+  if (partes.length === 4 && partes[1] === "rooms") {
+    const room = salaOu404(partes[2]);
+    const acao = partes[3];
+
+    if (acao === "join" && req.method === "POST") {
+      const body = await lerCorpo(req);
+      const name = str(body.name, 40);
+      if (!name) throw bad("Informe seu nome para entrar.");
+      // Expulso não volta: sem login, o bloqueio é pelo memberId e pelo nome.
+      if (room.members.some((m) => m.kicked &&
+          semAcento(m.name) === semAcento(name))) {
+        throw forbidden("Você foi removido desta mesa.");
+      }
+      const querEspectador = body.spectator === true || semAcento(body.role) === "espectador";
+      const role = querEspectador ? "espectador"
+        : body.hostKey && body.hostKey === room.hostKey ? "mestre" : "jogador";
+      if (room.members.filter((m) => !m.kicked).length >= MAX_MEMBERS) {
+        throw new HttpError(409, "Mesa cheia.", "lotado");
+      }
+      if (role === "jogador" && room.slots !== null && room.slots !== undefined &&
+          vagas(room) === 0) {
+        throw new HttpError(409, "Sem vagas de jogador nesta mesa.", "sem_vagas");
+      }
+      const member = { id: uid(), name, role, joinedAt: now(), kicked: false };
+      room.members.push(member);
+      room.revision += 1;
+      dirty = true;
+      try {
+        await garantirPersistido();
+      } catch (err) {
+        room.members = room.members.filter((m) => m.id !== member.id);
+        room.revision -= 1;
+        throw err;
+      }
+      broadcast(room, "members", (m) => ({ members: estadoPara(m, room).members }));
+      return responderJson(res, 200, {
+        ok: true, code: room.code, memberId: member.id, role, revision: room.revision,
+      });
+    }
+
+    if (acao === "state" && req.method === "GET") {
+      const member = membroOu403(room, url.searchParams.get("member") || url.searchParams.get("memberId"));
+      const state = estadoPara(member, room);
+      // Estado no topo e também em .state, para o cliente ler do jeito que preferir.
+      return responderJson(res, 200, { ok: true, ...state, state });
+    }
+
+    if (acao === "events" && req.method === "GET") {
+      const member = membroOu403(room, url.searchParams.get("member") || url.searchParams.get("memberId"));
+      res.writeHead(200, {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache, no-transform",
+        Connection: "keep-alive",
+        "X-Accel-Buffering": "no",
+        "X-Content-Type-Options": "nosniff",
+      });
+      const client = { res, memberId: member.id };
+      if (!sseClients.has(room.code)) sseClients.set(room.code, new Set());
+      sseClients.get(room.code).add(client);
+      // Primeiro evento: estado completo já filtrado para esta pessoa.
+      enviarSse(client, "state", {
+        type: "state", revision: room.revision, state: estadoPara(member, room),
+      });
+      const heartbeat = setInterval(() => {
+        try { res.write(": ping\n\n"); } catch { /* fecha no close */ }
+      }, 25000);
+      req.on("close", () => {
+        clearInterval(heartbeat);
+        sseClients.get(room.code)?.delete(client);
+      });
+      return;
+    }
+
+    if (acao === "action" && req.method === "POST") {
+      const body = await lerCorpo(req);
+      const member = membroOu403(room, body.memberId || body.member);
+      const type = str(body.type, 40);
+      if (!type) throw bad("Ação sem type.");
+      const payload = isObj(body.payload) ? body.payload : {};
+      const clientId = typeof body.clientId === "string" && body.clientId
+        ? body.clientId.slice(0, 120) : null;
+
+      // Idempotência: mesmo clientId não aplica duas vezes (nem após reiniciar).
+      const chave = clientId ? `${member.id}:${clientId}` : null;
+      if (chave && room.processed[chave]) {
+        if (dirty) await garantirPersistido();
+        return responderJson(res, 200, {
+          ok: true, duplicate: true, type, ...clone(room.processed[chave]),
+        });
+      }
+
+      if (member.role === "espectador") {
+        throw forbidden("Espectador só assiste: não pode agir na mesa.");
+      }
+      if (ACOES_MESTRE.has(type) && !ehMestre(member)) {
+        throw forbidden("Só o mestre faz isso nesta mesa.");
+      }
+
+      room.revision += 1;
+      let resultado;
+      try {
+        resultado = aplicarAcao(room, member, type, payload);
+      } catch (err) {
+        room.revision -= 1; // ação recusada não consome revisão
+        throw err;
+      }
+      const registro = { revision: room.revision, type, ...resultado.resposta };
+      if (chave) {
+        // Guarda só o resumo (ids/revisão), sem conteúdo que possa vazar depois.
+        const { message, roll, token, sheet, handout, map, walls, doors, ...resumo } = registro;
+        room.processed[chave] = resumo;
+        const chaves = Object.keys(room.processed);
+        if (chaves.length > MAX_PROCESSED) {
+          for (const antiga of chaves.slice(0, chaves.length - MAX_PROCESSED)) {
+            delete room.processed[antiga];
+          }
+        }
+      }
+      dirty = true;
+      await garantirPersistido(); // confirma só depois de salvar
+      broadcast(room, resultado.evento, resultado.montar);
+      return responderJson(res, 200, { ok: true, type, ...registro });
+    }
+  }
+
+  throw notFound("Rota não encontrada.");
+}
+
+// ------------------------------------------------------------- arquivos (public/)
+// HTML só em / e /sala/CODIGO. Todo o resto é arquivo de verdade ou 404.
+
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".webmanifest": "application/manifest+json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+  ".gif": "image/gif", ".webp": "image/webp", ".ico": "image/x-icon",
+  ".woff": "font/woff", ".woff2": "font/woff2",
+  ".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".wav": "audio/wav",
+  ".txt": "text/plain; charset=utf-8", ".md": "text/plain; charset=utf-8",
+};
+
+async function servirArquivo(req, res, caminhoAbs, url) {
+  let stat;
+  try {
+    stat = await fsp.stat(caminhoAbs);
+  } catch {
+    return responderJson(res, 404, { ok: false, error: "Arquivo não encontrado.", code: "nao_encontrado" });
+  }
+  if (!stat.isFile()) {
+    return responderJson(res, 404, { ok: false, error: "Arquivo não encontrado.", code: "nao_encontrado" });
+  }
+  const ext = path.extname(caminhoAbs).toLowerCase();
+  const ehHtml = ext === ".html";
+  const ehSw = path.basename(caminhoAbs) === "sw.js";
+  const versionado = url.searchParams.has("v");
+  // ?v=hash pode ter cache longo; HTML e sw.js nunca (lição do cache velho).
+  const cache = ehHtml || ehSw
+    ? "no-cache"
+    : versionado
+      ? "public, max-age=31536000, immutable"
+      : "no-cache";
+  const etag = `"${stat.size}-${Math.floor(stat.mtimeMs)}"`;
+  if (req.headers["if-none-match"] === etag && !versionado) {
+    res.writeHead(304, { "Cache-Control": cache, ETag: etag });
+    return res.end();
+  }
+  res.writeHead(200, {
+    "Content-Type": MIME[ext] || "application/octet-stream",
+    "Content-Length": stat.size,
+    "Cache-Control": cache,
+    ETag: etag,
+    "X-Content-Type-Options": "nosniff",
+  });
+  if (req.method === "HEAD") return res.end();
+  fs.createReadStream(caminhoAbs).pipe(res);
+}
+
+async function rotaEstatica(req, res, url) {
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    throw new HttpError(405, "Método não permitido.", "metodo");
+  }
+  let pathname;
+  try {
+    pathname = decodeURIComponent(url.pathname);
+  } catch {
+    throw bad("Caminho inválido.");
+  }
+  // Rotas de página (as únicas que devolvem HTML).
+  if (pathname === "/" || /^\/sala\/[A-Za-z0-9]{6}\/?$/.test(pathname)) {
+    return servirArquivo(req, res, path.join(PUBLIC_DIR, "index.html"), url);
+  }
+  // Asset: caminho absoluto dentro de public/, sem escapar da pasta.
+  const alvo = path.resolve(PUBLIC_DIR, `.${pathname}`);
+  if (alvo !== PUBLIC_DIR && !alvo.startsWith(PUBLIC_DIR + path.sep)) {
+    return responderJson(res, 404, { ok: false, error: "Arquivo não encontrado.", code: "nao_encontrado" });
+  }
+  return servirArquivo(req, res, alvo, url);
+}
+
+// -------------------------------------------------------------------- servidor
+
+carregar();
+
+const server = http.createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, "http://localhost");
+    const partes = url.pathname.split("/").filter(Boolean);
+    if (partes[0] === "api") {
+      await rotaApi(req, res, url, partes);
+    } else {
+      await rotaEstatica(req, res, url);
+    }
+  } catch (err) {
+    if (!res.headersSent) responderErro(res, err);
+    else try { res.end(); } catch { /* já fechou */ }
+    if (!err.status) console.error("[frontiers] erro interno:", err.message);
+  }
+});
+
+server.listen(PORT, HOST, () => {
+  const porta = server.address().port;
+  console.log(`[frontiers] frontiers-vtt ${VERSION} ouvindo em http://${HOST}:${porta} (salas: ${rooms.size})`);
+});
+
+for (const sinal of ["SIGTERM", "SIGINT"]) {
+  process.on(sinal, () => {
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 3000).unref();
+  });
+}

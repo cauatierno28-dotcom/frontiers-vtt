@@ -1,0 +1,1223 @@
+/*
+ * Frontiers VTT — Dados (bandeja estilo Owlbear, implementação própria).
+ *
+ * REGRA DE OURO (docs/LICOES.md: "Dado 6 em cima, resultado 12" nunca mais):
+ *   total exibido = face de cima de cada dado = registro do servidor.
+ * O cliente NUNCA sorteia resultado. A rolagem oficial vem de
+ *   App.api('roll', { dice, modifier, mode, label, advantage, clientId })
+ * e a animação apenas pousa cada dado orientado ao valor recebido.
+ * Nem sorteio do cliente existe aqui: o arremesso usa um PRNG visual
+ * semeado por relógio/contador, só para direção/giro — nunca para valor.
+ * Sigilo é do servidor: state.rolls já vem filtrado por pessoa; na cega o
+ * autor recebe recibo sem total e a bandeja mostra os dados cobertos.
+ *
+ * Sem biblioteca externa: canvas 2D com dados pseudo-3D desenhados à mão.
+ * Lógica pura em DadosLogica (testável em tools/test-dados.mjs).
+ */
+(function (global) {
+  'use strict';
+
+  /* ============================ LÓGICA PURA ============================ */
+
+  var LADOS_VALIDOS = [4, 6, 8, 10, 12, 20, 100];
+
+  var FORMAS = {
+    4: 'triangulo',        // vértice para cima
+    6: 'quadrado',
+    8: 'losango',
+    10: 'trapezoide',
+    12: 'pentagono',
+    20: 'hexagono',
+    100: 'par-dezenas-unidades'
+  };
+
+  var MODOS = ['publica', 'reservada', 'cega'];
+  var MAX_DADOS = 30; // teto de seleção: fluidez no celular + leitura
+
+  function ehLadoValido(sides) { return LADOS_VALIDOS.indexOf(Number(sides)) !== -1; }
+
+  function validarValor(sides, valor) {
+    sides = Number(sides); valor = Number(valor);
+    if (!ehLadoValido(sides)) throw new Error('dado inválido: d' + sides);
+    if (!Number.isInteger(valor) || valor < 1 || valor > sides) {
+      throw new Error('valor fora do dado: ' + valor + ' em d' + sides);
+    }
+    return valor;
+  }
+
+  /* Aceita [{sides,count}], [20,6,6] ou {20:2,6:1}. Devolve seleção
+   * agrupada na ordem canônica, sem zeros. */
+  function normalizarSelecao(dice) {
+    var contagem = {};
+    function soma(sides, count) {
+      sides = Number(sides); count = Number(count);
+      if (!ehLadoValido(sides)) throw new Error('dado inválido: d' + sides);
+      if (!Number.isInteger(count) || count < 0) throw new Error('quantidade inválida: ' + count);
+      contagem[sides] = (contagem[sides] || 0) + count;
+    }
+    if (Array.isArray(dice)) {
+      dice.forEach(function (item) {
+        if (item && typeof item === 'object') soma(item.sides, item.count == null ? 1 : item.count);
+        else soma(item, 1);
+      });
+    } else if (dice && typeof dice === 'object') {
+      Object.keys(dice).forEach(function (sides) { soma(sides, dice[sides]); });
+    } else if (dice != null) {
+      throw new Error('seleção de dados inválida');
+    }
+    var selecao = LADOS_VALIDOS
+      .filter(function (s) { return contagem[s] > 0; })
+      .map(function (s) { return { sides: s, count: contagem[s] }; });
+    var total = selecao.reduce(function (a, d) { return a + d.count; }, 0);
+    if (total > MAX_DADOS) throw new Error('máximo de ' + MAX_DADOS + ' dados por rolagem');
+    return selecao;
+  }
+
+  function expandirSelecao(selecao) {
+    var lados = [];
+    normalizarSelecao(selecao).forEach(function (d) {
+      for (var i = 0; i < d.count; i++) lados.push(d.sides);
+    });
+    return lados;
+  }
+
+  /* "2d6+1d20+3" -> { dice:[{sides,count}], modifier:3 } */
+  function parseFormula(texto) {
+    var limpo = String(texto == null ? '' : texto).replace(/\s+/g, '').toLowerCase();
+    if (!limpo) throw new Error('fórmula vazia');
+    var dice = [], modifier = 0, consumido = '';
+    var re = /([+-]?)(\d*)d(\d+)|([+-]?\d+)/g, m;
+    while ((m = re.exec(limpo)) !== null) {
+      consumido += m[0];
+      if (m[3] !== undefined) {
+        if (m[1] === '-') throw new Error('dado negativo não existe: ' + texto);
+        dice.push({ sides: Number(m[3]), count: m[2] === '' ? 1 : Number(m[2]) });
+      } else {
+        modifier += Number(m[4]);
+      }
+    }
+    if (consumido !== limpo) throw new Error('fórmula inválida: ' + texto);
+    return { dice: normalizarSelecao(dice), modifier: modifier };
+  }
+
+  function formulaTextual(selecao, modifier, advantage) {
+    var partes = normalizarSelecao(selecao).map(function (d) { return d.count + 'd' + d.sides; });
+    var texto = partes.join(' + ');
+    modifier = Number(modifier) || 0;
+    if (modifier > 0) texto += (texto ? ' + ' : '') + modifier;
+    if (modifier < 0) texto += (texto ? ' − ' : '−') + Math.abs(modifier);
+    if (advantage === 'vantagem') texto += ' (vantagem)';
+    if (advantage === 'desvantagem') texto += ' (desvantagem)';
+    return texto || '—';
+  }
+
+  /* Total a partir dos dados OFICIAIS (já rolados pelo servidor).
+   * Dado descartado (vantagem/desvantagem) não soma. */
+  function calcularTotal(dados, modifier) {
+    if (!Array.isArray(dados)) throw new Error('dados da rolagem ausentes');
+    var soma = dados.reduce(function (acc, d) {
+      validarValor(d.sides, d.value);
+      return d.dropped ? acc : acc + Number(d.value);
+    }, 0);
+    return soma + (Number(modifier) || 0);
+  }
+
+  function rotulosD100(valor) {
+    validarValor(100, valor);
+    var dezenas = Math.floor(valor / 10) * 10 % 100; // 100 -> 00
+    var unidades = valor % 10;                       // 100 -> 0
+    return {
+      dezenas: dezenas === 0 ? '00' : String(dezenas),
+      unidades: String(unidades)
+    };
+  }
+
+  function rotuloFace(sides, valor) {
+    validarValor(sides, valor);
+    return String(Number(valor)); // d100 pousa como par; ver orientacaoFinal
+  }
+
+  /* Orientação final de um dado pousado: a face de cima É o valor oficial.
+   * anguloFinal 0 = orientação canônica da forma (d4 vértice p/ cima,
+   * d6 quadrado em pé, d20 hexágono em pé...), número legível no centro.
+   * É esta função que a animação obedece ao acomodar — para todo valor. */
+  function orientacaoFinal(sides, valor) {
+    sides = Number(sides); valor = validarValor(sides, valor);
+    var base = {
+      sides: sides,
+      valor: valor,
+      faceTopo: valor,
+      rotulo: rotuloFace(sides, valor),
+      forma: FORMAS[sides],
+      anguloFinal: 0,
+      critico: valor === sides,
+      falha: valor === 1
+    };
+    if (sides === 100) {
+      var r = rotulosD100(valor);
+      base.corpos = [
+        { tipo: 'dezenas', forma: 'trapezoide', rotulo: r.dezenas },
+        { tipo: 'unidades', forma: 'trapezoide', rotulo: r.unidades }
+      ];
+      // O par relê o valor: "00"+"0" = 100, "70"+"3" = 73.
+      base.faceTopo = (Number(r.dezenas) + Number(r.unidades)) || 100;
+    }
+    return base;
+  }
+
+  /* Achata os dados de um registro do servidor para [{sides,value,dropped}].
+   * Aceita o formato plano {sides,value,dropped?} e o agrupado do servidor
+   * {sides,count,results:[...]} (+ advantageRolls:[original,extra], onde o
+   * mantido já está em results[0] do 1º grupo e o outro é o descartado).
+   * Recibo cego (sem dice) devolve []. */
+  function normalizarDadosRegistro(roll) {
+    if (!roll || !Array.isArray(roll.dice)) return [];
+    var planos = [];
+    roll.dice.forEach(function (grupo) {
+      if (grupo && Array.isArray(grupo.results)) {
+        grupo.results.forEach(function (valor) {
+          planos.push({ sides: Number(grupo.sides), value: validarValor(grupo.sides, valor) });
+        });
+      } else if (grupo && grupo.value != null) {
+        planos.push({
+          sides: Number(grupo.sides),
+          value: validarValor(grupo.sides, grupo.value),
+          dropped: !!grupo.dropped
+        });
+      }
+    });
+    var jaTemDescartado = planos.some(function (d) { return d.dropped; });
+    if (!jaTemDescartado && Array.isArray(roll.advantageRolls) && roll.advantageRolls.length === 2 && planos.length) {
+      var mantido = planos[0].value;
+      var descartado = roll.advantageRolls[0] === mantido
+        ? roll.advantageRolls[1] : roll.advantageRolls[0];
+      planos.splice(1, 0, {
+        sides: planos[0].sides,
+        value: validarValor(planos[0].sides, descartado),
+        dropped: true
+      });
+    }
+    return planos;
+  }
+
+  /* Confere um registro do servidor: soma das faces (sem descartados)
+   * + modificador tem de ser o total do servidor. Recibo cego (sem
+   * total/dados) é válido e não expõe nada. */
+  function verificarConsistencia(roll) {
+    if (!roll || typeof roll !== 'object') return { ok: false, motivo: 'registro ausente' };
+    if (!Array.isArray(roll.dice) || roll.total == null) {
+      return { ok: true, cega: true, totalCalculado: null, totalServidor: null };
+    }
+    var calculado;
+    try { calculado = calcularTotal(normalizarDadosRegistro(roll), roll.modifier); }
+    catch (e) { return { ok: false, motivo: e.message }; }
+    return {
+      ok: calculado === Number(roll.total),
+      cega: false,
+      totalCalculado: calculado,
+      totalServidor: Number(roll.total),
+      somaFaces: calculado - (Number(roll.modifier) || 0)
+    };
+  }
+
+  function vantagemDaRolagem(roll) {
+    if (roll && (roll.advantage === 'vantagem' || roll.advantage === 'desvantagem')) {
+      return roll.advantage;
+    }
+    if (!roll || !Array.isArray(roll.dice)) return null;
+    var descartado = null, mantido = null;
+    normalizarDadosRegistro(roll).forEach(function (d) {
+      if (d.dropped) descartado = d.value;
+      else if (mantido == null) mantido = d.value;
+    });
+    if (descartado == null || mantido == null) return null;
+    if (mantido > descartado) return 'vantagem';
+    if (mantido < descartado) return 'desvantagem';
+    return 'vantagem'; // empate: tanto faz, o descartado está esmaecido
+  }
+
+  function formulaDeRolagem(roll) {
+    var planos = normalizarDadosRegistro(roll);
+    if (planos.length) {
+      // Descartado (vantagem) não entra na contagem: a fórmula honesta
+      // é 1d20 (vantagem), não 2d20.
+      var selecao = normalizarSelecao(planos
+        .filter(function (d) { return !d.dropped; })
+        .map(function (d) { return { sides: d.sides, count: 1 }; }));
+      return formulaTextual(selecao, roll.modifier, vantagemDaRolagem(roll));
+    }
+    if (roll && roll.formula) return String(roll.formula);
+    return '—';
+  }
+
+  function nomeDe(from) {
+    if (!from) return '';
+    if (typeof from === 'string') return from;
+    return String(from.name || from.nome || '');
+  }
+
+  /* Linha do histórico curto. Sem total no registro (cega p/ o autor)
+   * não inventa número: mostra "cega". */
+  function formatarHistorico(roll) {
+    var temTotal = roll && roll.total != null && Array.isArray(roll.dice);
+    return {
+      id: roll && roll.id != null ? String(roll.id) : '',
+      label: (roll && roll.label) ? String(roll.label) : '',
+      formula: formulaDeRolagem(roll),
+      total: temTotal ? Number(roll.total) : null,
+      totalTexto: temTotal ? String(Number(roll.total)) : 'cega',
+      mode: roll && MODOS.indexOf(roll.mode) !== -1 ? roll.mode : 'publica',
+      from: nomeDe(roll && (roll.from || roll.authorName))
+    };
+  }
+
+  var contadorId = 0;
+  function gerarClientId() {
+    contadorId += 1;
+    var aleatorio = '';
+    try {
+      var buf = new Uint32Array(2);
+      (global.crypto || {}).getRandomValues && global.crypto.getRandomValues(buf);
+      aleatorio = buf[0].toString(36) + buf[1].toString(36);
+    } catch (e) { /* sem crypto: relógio+contador bastam p/ idempotência */ }
+    return 'roll-' + Date.now().toString(36) + '-' + contadorId + '-' + aleatorio;
+  }
+
+  var DadosLogica = {
+    LADOS_VALIDOS: LADOS_VALIDOS,
+    FORMAS: FORMAS,
+    MODOS: MODOS,
+    MAX_DADOS: MAX_DADOS,
+    ehLadoValido: ehLadoValido,
+    validarValor: validarValor,
+    normalizarSelecao: normalizarSelecao,
+    expandirSelecao: expandirSelecao,
+    parseFormula: parseFormula,
+    formulaTextual: formulaTextual,
+    formulaDeRolagem: formulaDeRolagem,
+    calcularTotal: calcularTotal,
+    rotuloFace: rotuloFace,
+    rotulosD100: rotulosD100,
+    orientacaoFinal: orientacaoFinal,
+    verificarConsistencia: verificarConsistencia,
+    vantagemDaRolagem: vantagemDaRolagem,
+    formatarHistorico: formatarHistorico,
+    normalizarDadosRegistro: normalizarDadosRegistro,
+    gerarClientId: gerarClientId
+    // Propositalmente NÃO há sortear/rolarAleatorio aqui: distribuição
+    // é do servidor. O cliente só orienta a animação ao valor oficial.
+  };
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = DadosLogica;
+  global.DadosLogica = DadosLogica;
+
+  /* ============================ INTERFACE ============================ */
+  if (typeof document === 'undefined') { global.Dados = { abrir: function () {}, rolar: function () { return Promise.reject(new Error('sem DOM')); } }; return; }
+
+  var NOMES_MODO = { publica: 'Pública', reservada: 'Reservada', cega: 'Cega' };
+  var DICA_MODO = {
+    publica: 'Pública: todos veem o resultado',
+    reservada: 'Reservada: só você e o mestre veem',
+    cega: 'Cega: só o mestre vê; você recebe o recibo'
+  };
+
+  var estado = {
+    aberto: false,
+    selecao: {},            // sides -> count
+    modifier: 0,
+    mode: 'publica',
+    advantage: null,        // 'vantagem' | 'desvantagem' | null
+    label: '',
+    rolando: false,
+    ultimaSelecao: null,    // p/ rerrolar
+    corpos: [],             // corpos físicos no canvas
+    raf: 0,
+    ultimoQuadro: 0,
+    sementeVisual: (Date.now() % 2147483647) || 1
+  };
+
+  /* PRNG só visual (direção/giro do arremesso). Nunca decide valor. */
+  function visual() {
+    estado.sementeVisual = (estado.sementeVisual * 48271) % 2147483647;
+    return estado.sementeVisual / 2147483647;
+  }
+  function visualEntre(min, max) { return min + visual() * (max - min); }
+
+  function app() { return global.App || null; }
+  function toast(msg) {
+    var a = app();
+    if (a && a.toast) a.toast(msg);
+    else if (els.toast) {
+      els.toast.textContent = msg;
+      els.toast.classList.add('dados-toast-visivel');
+      clearTimeout(toast._t);
+      toast._t = setTimeout(function () { els.toast.classList.remove('dados-toast-visivel'); }, 2600);
+    }
+  }
+
+  function el(tag, classe, texto) {
+    var n = document.createElement(tag);
+    if (classe) n.className = classe;
+    if (texto != null) n.textContent = texto;
+    return n;
+  }
+  function svgSimbolo(sides) {
+    // Símbolo da forma do dado (desenho próprio, traço simples).
+    var pontos = {
+      4: '24,7 41,38 7,38',
+      6: '10,10 38,10 38,38 10,38',
+      8: '24,5 39,24 24,43 9,24',
+      10: '15,9 33,9 41,39 7,39',
+      12: '24,5 42,18 35,40 13,40 6,18',
+      20: '24,4 41,14 41,34 24,44 7,34 7,14',
+      100: '14,10 28,10 34,38 8,38'
+    }[sides];
+    var extra = sides === 100
+      ? '<polygon points="26,10 40,10 46,38 20,38" class="dados-simbolo-par"/>'
+      : '';
+    return '<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false">' + extra +
+      '<polygon points="' + pontos + '"/></svg>';
+  }
+  var SVG_OLHO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
+  var SVG_OLHO_FECHADO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5l18 14M9.9 6.2A9.6 9.6 0 0 1 12 6c6.5 0 10 6 10 6a17 17 0 0 1-3.2 3.7M6 8.4A16.4 16.4 0 0 0 2 12s3.5 6 10 6c1.5 0 2.9-.3 4.1-.9"/></svg>';
+  var SVG_RERROLAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 3v4h-4"/></svg>';
+  var SVG_FECHAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+  var SVG_LIXEIRA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>';
+
+  var els = {};
+  var construido = false;
+
+  function construir() {
+    if (construido) return;
+    construido = true;
+
+    var fundo = el('div', 'dados-fundo');
+    fundo.hidden = true;
+
+    var bandeja = el('section', 'dados-bandeja');
+    bandeja.setAttribute('role', 'dialog');
+    bandeja.setAttribute('aria-modal', 'true');
+    bandeja.setAttribute('aria-label', 'Bandeja de dados');
+
+    /* Topo: SÓ rerrolar, total, fechar. */
+    var topo = el('header', 'dados-topo');
+    els.rerrolar = el('button', 'dados-icone-btn');
+    els.rerrolar.type = 'button';
+    els.rerrolar.innerHTML = SVG_RERROLAR;
+    els.rerrolar.setAttribute('aria-label', 'Rerrolar a mesma seleção');
+    els.rerrolar.dataset.tip = 'Rerrolar';
+    els.total = el('div', 'dados-total', '—');
+    els.total.setAttribute('aria-live', 'polite');
+    els.total.setAttribute('aria-label', 'Total da rolagem');
+    els.fechar = el('button', 'dados-icone-btn');
+    els.fechar.type = 'button';
+    els.fechar.innerHTML = SVG_FECHAR;
+    els.fechar.setAttribute('aria-label', 'Fechar a bandeja');
+    els.fechar.dataset.tip = 'Fechar';
+    topo.append(els.rerrolar, els.total, els.fechar);
+
+    /* Corpo: coluna de símbolos + feltro (canvas). */
+    var corpo = el('div', 'dados-corpo');
+    var coluna = el('nav', 'dados-coluna');
+    coluna.setAttribute('aria-label', 'Adicionar dados');
+    els.botoesDado = {};
+    LADOS_VALIDOS.forEach(function (sides) {
+      var b = el('button', 'dados-dado-btn');
+      b.type = 'button';
+      b.dataset.sides = String(sides);
+      b.dataset.tip = 'Adicionar d' + sides + ' (segurar remove)';
+      b.setAttribute('aria-label', 'Adicionar d' + sides + '. Segurar para remover um.');
+      b.innerHTML = svgSimbolo(sides) +
+        '<span class="dados-dado-nome">d' + sides + '</span>' +
+        '<span class="dados-dado-contagem" hidden></span>';
+      coluna.appendChild(b);
+      els.botoesDado[sides] = b;
+      ligarBotaoDado(b, sides);
+    });
+
+    var feltro = el('div', 'dados-feltro');
+    els.canvas = el('canvas', 'dados-canvas');
+    els.canvas.setAttribute('aria-hidden', 'true');
+    els.aviso = el('div', 'dados-aviso');
+    els.aviso.hidden = true;
+    els.toast = el('div', 'dados-toast');
+    els.toast.setAttribute('role', 'status');
+    feltro.append(els.canvas, els.aviso, els.toast);
+    corpo.append(coluna, feltro);
+    els.feltro = feltro;
+
+    /* Histórico curto (state.rolls, já filtrado pelo servidor). */
+    els.historico = el('div', 'dados-historico');
+    els.historico.setAttribute('aria-label', 'Rolagens recentes');
+
+    /* Barra inferior: olho, modificador/vantagem, limpar, ROLAR. */
+    var barra = el('footer', 'dados-barra');
+    els.modo = el('button', 'dados-modo-btn');
+    els.modo.type = 'button';
+    els.modificador = el('button', 'dados-mod-btn');
+    els.modificador.type = 'button';
+    els.modificador.dataset.tip = 'Modificador e vantagem';
+    els.limpar = el('button', 'dados-icone-btn dados-limpar');
+    els.limpar.type = 'button';
+    els.limpar.innerHTML = SVG_LIXEIRA;
+    els.limpar.setAttribute('aria-label', 'Limpar a seleção (não fecha a bandeja)');
+    els.limpar.dataset.tip = 'Limpar';
+    els.rolar = el('button', 'dados-rolar-btn');
+    els.rolar.type = 'button';
+    barra.append(els.modo, els.modificador, els.limpar, els.rolar);
+
+    /* Popup +/- modificador e vantagem/desvantagem. */
+    els.popup = el('div', 'dados-popup');
+    els.popup.hidden = true;
+    els.popup.setAttribute('role', 'group');
+    els.popup.setAttribute('aria-label', 'Modificador e vantagem');
+    var linhaMod = el('div', 'dados-popup-linha');
+    els.modMenos = el('button', 'dados-passo-btn', '−');
+    els.modMenos.type = 'button'; els.modMenos.setAttribute('aria-label', 'Diminuir modificador');
+    els.modValor = el('output', 'dados-mod-valor', '+0');
+    els.modValor.setAttribute('aria-label', 'Modificador atual');
+    els.modMais = el('button', 'dados-passo-btn', '+');
+    els.modMais.type = 'button'; els.modMais.setAttribute('aria-label', 'Aumentar modificador');
+    linhaMod.append(el('span', 'dados-popup-rotulo', 'Modificador'), els.modMenos, els.modValor, els.modMais);
+    var linhaAdv = el('div', 'dados-popup-linha dados-adv-linha');
+    els.advBotoes = {};
+    [[null, 'Normal'], ['vantagem', 'Vantagem'], ['desvantagem', 'Desvantagem']].forEach(function (par) {
+      var b = el('button', 'dados-adv-btn', par[1]);
+      b.type = 'button';
+      b.dataset.adv = par[0] || '';
+      b.setAttribute('aria-pressed', 'false');
+      b.addEventListener('click', function () { definirVantagem(par[0]); });
+      els.advBotoes[par[0] || 'normal'] = b;
+      linhaAdv.appendChild(b);
+    });
+    els.popup.append(linhaMod, linhaAdv,
+      el('p', 'dados-popup-nota', 'Vantagem/desvantagem rola um d20 extra e descarta um (esmaecido).'));
+
+    bandeja.append(topo, corpo, els.historico, barra, els.popup);
+    fundo.appendChild(bandeja);
+    document.body.appendChild(fundo);
+    Object.assign(els, { fundo: fundo, bandeja: bandeja });
+
+    els.fechar.addEventListener('click', fechar);
+    fundo.addEventListener('pointerdown', function (e) { if (e.target === fundo) fechar(); });
+    els.rerrolar.addEventListener('click', function () {
+      if (estado.rolando) return;
+      if (!selecaoAtual().length && estado.ultimaSelecao) {
+        estado.selecao = {};
+        estado.ultimaSelecao.forEach(function (d) { estado.selecao[d.sides] = d.count; });
+      }
+      executarRolagem();
+    });
+    els.limpar.addEventListener('click', limpar);
+    els.rolar.addEventListener('click', executarRolagem);
+    els.modo.addEventListener('click', function () {
+      var i = MODOS.indexOf(estado.mode);
+      estado.mode = MODOS[(i + 1) % MODOS.length];
+      atualizarBarra();
+    });
+    els.modificador.addEventListener('click', function (e) {
+      e.stopPropagation();
+      els.popup.hidden = !els.popup.hidden;
+      atualizarBarra();
+    });
+    bandeja.addEventListener('pointerdown', function (e) {
+      if (!els.popup.hidden && !els.popup.contains(e.target) && e.target !== els.modificador) {
+        els.popup.hidden = true;
+      }
+    });
+    els.modMenos.addEventListener('click', function () { definirModificador(estado.modifier - 1); });
+    els.modMais.addEventListener('click', function () { definirModificador(estado.modifier + 1); });
+    document.addEventListener('keydown', function (e) {
+      if (!estado.aberto) return;
+      if (e.key === 'Escape') {
+        if (!els.popup.hidden) els.popup.hidden = true; else fechar();
+      }
+      if ((e.key === 'Enter' || e.key === ' ') && document.activeElement === els.canvas) {
+        e.preventDefault(); executarRolagem();
+      }
+    });
+
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(function () { dimensionarCanvas(); }).observe(els.feltro);
+    }
+    window.addEventListener('resize', dimensionarCanvas);
+
+    var a = app();
+    if (a && a.onState) a.onState(function () { if (estado.aberto) renderHistorico(); });
+  }
+
+  function ligarBotaoDado(botao, sides) {
+    var temporizador = 0, removeu = false;
+    botao.addEventListener('pointerdown', function () {
+      removeu = false;
+      temporizador = setTimeout(function () { removeu = true; removerDado(sides); }, 450);
+    });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (ev) {
+      botao.addEventListener(ev, function () { clearTimeout(temporizador); });
+    });
+    botao.addEventListener('click', function () { if (!removeu) adicionarDado(sides); });
+    botao.addEventListener('contextmenu', function (e) { e.preventDefault(); removerDado(sides); });
+  }
+
+  function selecaoAtual() {
+    try { return normalizarSelecao(estado.selecao); } catch (e) { return []; }
+  }
+  function totalSelecionado() {
+    return selecaoAtual().reduce(function (a, d) { return a + d.count; }, 0);
+  }
+
+  function adicionarDado(sides) {
+    if (estado.rolando) return;
+    if (totalSelecionado() >= MAX_DADOS) { toast('Máximo de ' + MAX_DADOS + ' dados por rolagem.'); return; }
+    estado.selecao[sides] = (estado.selecao[sides] || 0) + 1;
+    aoMudarSelecao();
+  }
+  function removerDado(sides) {
+    if (estado.rolando || !estado.selecao[sides]) return;
+    estado.selecao[sides] -= 1;
+    if (!estado.selecao[sides]) delete estado.selecao[sides];
+    aoMudarSelecao();
+  }
+  function aoMudarSelecao() {
+    els.total.textContent = '—';
+    els.aviso.hidden = true;
+    mostrarPrevia();
+    atualizarBarra();
+  }
+  function limpar() {
+    if (estado.rolando) return;
+    estado.selecao = {};
+    estado.modifier = 0;
+    estado.advantage = null;
+    estado.label = '';
+    aoMudarSelecao(); // 1 toque, sem fechar
+  }
+  function definirModificador(valor) {
+    estado.modifier = Math.max(-99, Math.min(99, valor | 0));
+    atualizarBarra();
+  }
+  function definirVantagem(adv) {
+    estado.advantage = adv;
+    if (adv && !estado.selecao[20]) {
+      estado.selecao[20] = 1; // vantagem é sobre o d20: garante um
+      mostrarPrevia();
+    }
+    atualizarBarra();
+  }
+
+  function atualizarBarra() {
+    LADOS_VALIDOS.forEach(function (sides) {
+      var n = estado.selecao[sides] || 0;
+      var selo = els.botoesDado[sides].querySelector('.dados-dado-contagem');
+      selo.hidden = n === 0;
+      selo.textContent = '×' + n;
+      els.botoesDado[sides].classList.toggle('dados-dado-ativo', n > 0);
+    });
+    els.modo.innerHTML = (estado.mode === 'cega' ? SVG_OLHO_FECHADO : SVG_OLHO) +
+      '<span>' + NOMES_MODO[estado.mode] + '</span>';
+    els.modo.dataset.modo = estado.mode;
+    els.modo.dataset.tip = DICA_MODO[estado.mode];
+    els.modo.setAttribute('aria-label', DICA_MODO[estado.mode] + '. Toque para trocar.');
+    var modTexto = (estado.modifier > 0 ? '+' : '') + estado.modifier;
+    els.modificador.textContent = modTexto +
+      (estado.advantage === 'vantagem' ? ' · Vant.' : estado.advantage === 'desvantagem' ? ' · Desv.' : '');
+    els.modificador.setAttribute('aria-label',
+      'Modificador ' + modTexto + (estado.advantage ? ', ' + estado.advantage : '') + '. Toque para ajustar.');
+    els.modValor.textContent = modTexto;
+    Object.keys(els.advBotoes).forEach(function (chave) {
+      var ativo = (estado.advantage || 'normal') === chave;
+      els.advBotoes[chave].classList.toggle('dados-adv-ativo', ativo);
+      els.advBotoes[chave].setAttribute('aria-pressed', ativo ? 'true' : 'false');
+    });
+    var formula = formulaTextual(selecaoAtual(), estado.modifier, estado.advantage);
+    els.rolar.innerHTML = '<span class="dados-rolar-texto">ROLAR</span>' +
+      '<span class="dados-rolar-formula">' + formula + '</span>' +
+      '<span class="dados-rolar-seta" aria-hidden="true">→</span>';
+    els.rolar.disabled = estado.rolando || totalSelecionado() === 0;
+    els.rolar.setAttribute('aria-label', 'Rolar ' + formula + ', rolagem ' + NOMES_MODO[estado.mode].toLowerCase());
+    els.rerrolar.disabled = estado.rolando || (totalSelecionado() === 0 && !estado.ultimaSelecao);
+  }
+
+  function renderHistorico() {
+    var a = app();
+    var rolls = [];
+    try { rolls = (a && a.state && a.state() && a.state().rolls) || []; } catch (e) { rolls = []; }
+    els.historico.textContent = '';
+    if (!rolls.length) { els.historico.hidden = true; return; }
+    els.historico.hidden = false;
+    rolls.slice(-5).reverse().forEach(function (roll) {
+      var item = formatarHistorico(roll);
+      var linha = el('button', 'dados-historico-item');
+      linha.type = 'button';
+      var rotulo = [item.from, item.label].filter(Boolean).join(' · ');
+      linha.innerHTML = '<span class="dados-historico-rotulo"></span>' +
+        '<span class="dados-historico-formula"></span>' +
+        '<strong class="dados-historico-total"></strong>';
+      linha.querySelector('.dados-historico-rotulo').textContent = rotulo;
+      linha.querySelector('.dados-historico-formula').textContent = item.formula;
+      linha.querySelector('.dados-historico-total').textContent = item.totalTexto;
+      if (item.mode !== 'publica') linha.classList.add('dados-historico-' + item.mode);
+      linha.setAttribute('aria-label',
+        (rotulo ? rotulo + ', ' : '') + item.formula + ', total ' + item.totalTexto + '. Toque para carregar a seleção.');
+      linha.addEventListener('click', function () {
+        var planos = normalizarDadosRegistro(roll);
+        if (estado.rolando || !planos.length) return;
+        estado.selecao = {};
+        planos.forEach(function (d) {
+          if (d.dropped) return; // o extra da vantagem volta pela flag
+          estado.selecao[d.sides] = (estado.selecao[d.sides] || 0) + 1;
+        });
+        var adv = vantagemDaRolagem(roll);
+        estado.modifier = Number(roll.modifier) || 0;
+        estado.advantage = adv;
+        estado.label = roll.label || '';
+        aoMudarSelecao();
+      });
+      els.historico.appendChild(linha);
+    });
+  }
+
+  /* ============================ CANVAS / FÍSICA ============================ */
+  var ctx = null, largura = 0, altura = 0, dpr = 1;
+
+  function dimensionarCanvas() {
+    if (!els.canvas || !els.feltro) return;
+    var r = els.feltro.getBoundingClientRect();
+    if (r.width < 10 || r.height < 10) return;
+    dpr = Math.min(window.devicePixelRatio || 1, 2); // teto p/ fluidez
+    largura = r.width; altura = r.height;
+    els.canvas.width = Math.round(largura * dpr);
+    els.canvas.height = Math.round(altura * dpr);
+    ctx = els.canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    estado.corpos.forEach(function (c) {
+      c.x = Math.max(c.r, Math.min(largura - c.r, c.x));
+      c.y = Math.max(c.r, Math.min(altura - c.r, c.y));
+    });
+    desenhar(performance.now());
+  }
+
+  function raioPara(quantidadeCorpos) {
+    var base = Math.min(largura, altura);
+    var r = base * 0.16;                       // dado grande
+    if (quantidadeCorpos > 4) r = base * 0.13;
+    if (quantidadeCorpos > 8) r = base * 0.105;
+    if (quantidadeCorpos > 14) r = base * 0.085;
+    if (quantidadeCorpos > 22) r = base * 0.07;
+    return Math.max(24, Math.min(58, r));
+  }
+
+  function novoCorpo(sides, rotulo, opcoes) {
+    opcoes = opcoes || {};
+    return {
+      sides: sides,
+      rotulo: rotulo,               // face de cima quando pousado (oficial ou prévia)
+      valor: opcoes.valor != null ? opcoes.valor : null,
+      dropped: !!opcoes.dropped,
+      coberto: !!opcoes.coberto,    // cega: pousa coberto, sem número
+      previa: !!opcoes.previa,
+      critico: !!opcoes.critico,
+      falha: !!opcoes.falha,
+      x: opcoes.x || largura / 2, y: opcoes.y || altura / 2,
+      vx: 0, vy: 0, angulo: 0, va: 0,
+      r: opcoes.r || 44,
+      fase: 'pousado',              // pousado | voando | acomodando
+      nasceu: performance.now(),
+      semente: Math.floor(visual() * 1e9),
+      alturaVisual: 0               // pseudo-3D: sombra/escala no voo
+    };
+  }
+
+  /* Prévia pousada: dados da seleção descansando no feltro, sem grade
+   * (posições com jitter determinístico), face "dN" — não é resultado. */
+  function mostrarPrevia() {
+    if (!largura) { estado.corpos = []; return; }
+    var lados = expandirSelecao(selecaoAtual());
+    var corpos = [];
+    lados.forEach(function (sides) {
+      if (sides === 100) { corpos.push({ sides: 10, rotulo: '00' }, { sides: 10, rotulo: '0' }); }
+      else corpos.push({ sides: sides, rotulo: 'd' + sides });
+    });
+    var r = raioPara(corpos.length);
+    var cols = Math.max(1, Math.ceil(Math.sqrt(corpos.length * (largura / Math.max(altura, 1)))));
+    estado.corpos = corpos.map(function (c, i) {
+      var col = i % cols, lin = Math.floor(i / cols);
+      var linhas = Math.ceil(corpos.length / cols);
+      var x = largura * (col + 0.5) / cols + visualEntre(-r * 0.22, r * 0.22);
+      var y = altura * (lin + 0.5) / Math.max(linhas, 1) + visualEntre(-r * 0.22, r * 0.22);
+      var corpo = novoCorpo(c.sides, c.rotulo, { previa: true, r: r });
+      corpo.x = Math.max(r + 4, Math.min(largura - r - 4, x));
+      corpo.y = Math.max(r + 4, Math.min(altura - r - 4, y));
+      corpo.angulo = visualEntre(-0.14, 0.14);
+      return corpo;
+    });
+    desenhar(performance.now());
+  }
+
+  function verticesForma(sides, r) {
+    function polar(angulo, raio) { return [Math.cos(angulo) * raio, Math.sin(angulo) * raio]; }
+    var i, pts = [];
+    if (sides === 4) {           // triângulo, vértice p/ cima
+      for (i = 0; i < 3; i++) pts.push(polar(-Math.PI / 2 + i * 2 * Math.PI / 3, r));
+    } else if (sides === 6) {    // quadrado em pé
+      for (i = 0; i < 4; i++) pts.push(polar(Math.PI / 4 + i * Math.PI / 2, r * 0.92));
+    } else if (sides === 8) {    // losango alongado
+      pts = [[0, -r], [r * 0.74, 0], [0, r], [-r * 0.74, 0]];
+    } else if (sides === 10) {   // trapezoide
+      pts = [[-r * 0.52, -r * 0.82], [r * 0.52, -r * 0.82], [r * 0.92, r * 0.82], [-r * 0.92, r * 0.82]];
+    } else if (sides === 12) {   // pentágono, vértice p/ cima
+      for (i = 0; i < 5; i++) pts.push(polar(-Math.PI / 2 + i * 2 * Math.PI / 5, r));
+    } else {                     // d20 (e reserva): hexágono em pé
+      for (i = 0; i < 6; i++) pts.push(polar(-Math.PI / 2 + i * Math.PI / 3, r));
+    }
+    return pts;
+  }
+
+  function caminhoPoligono(pts, escala) {
+    ctx.beginPath();
+    pts.forEach(function (p, i) {
+      var x = p[0] * escala, y = p[1] * escala;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.closePath();
+  }
+
+  /* Grafite marmorizado determinístico por dado (semente do corpo). */
+  function marmore(corpo, pts) {
+    var s = corpo.semente || 1;
+    function rnd() { s = (s * 48271) % 2147483647; return s / 2147483647; }
+    ctx.save();
+    caminhoPoligono(pts, 1);
+    ctx.clip();
+    for (var i = 0; i < 16; i++) {
+      var x = (rnd() * 2 - 1) * corpo.r, y = (rnd() * 2 - 1) * corpo.r;
+      ctx.beginPath();
+      ctx.arc(x, y, corpo.r * (0.03 + rnd() * 0.09), 0, Math.PI * 2);
+      ctx.fillStyle = rnd() > 0.5 ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.22)';
+      ctx.fill();
+    }
+    ctx.strokeStyle = 'rgba(190,170,255,0.13)';
+    ctx.lineWidth = 1;
+    for (var v = 0; v < 3; v++) {
+      ctx.beginPath();
+      var vx = (rnd() * 2 - 1) * corpo.r, vy = -corpo.r;
+      ctx.moveTo(vx, vy);
+      ctx.bezierCurveTo(vx + corpo.r * 0.4, -corpo.r * 0.3, vx - corpo.r * 0.4, corpo.r * 0.3, vx + corpo.r * 0.2, corpo.r);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function desenharCorpo(corpo, agora) {
+    var voando = corpo.fase !== 'pousado';
+    var escala = 1 + corpo.alturaVisual * 0.16;
+    var r = corpo.r * escala;
+
+    /* Sombra: desloca e suaviza com a "altura" do voo. */
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(corpo.x + 4 + corpo.alturaVisual * 10, corpo.y + r * 0.72 + corpo.alturaVisual * 8,
+      r * 0.86, r * 0.3, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(0,0,0,' + (0.5 - corpo.alturaVisual * 0.22) + ')';
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(corpo.x, corpo.y);
+    ctx.rotate(corpo.angulo);
+    if (corpo.dropped) ctx.globalAlpha = 0.38;
+
+    var pts = verticesForma(corpo.sides, r);
+    /* Corpo: grafite com luz vindo do alto-esquerda. */
+    var grad = ctx.createRadialGradient(-r * 0.35, -r * 0.45, r * 0.1, 0, 0, r * 1.25);
+    grad.addColorStop(0, corpo.dropped ? '#4a4a52' : '#5b5568');
+    grad.addColorStop(0.55, corpo.dropped ? '#33333a' : '#37323f');
+    grad.addColorStop(1, '#17141d');
+    caminhoPoligono(pts, 1);
+    ctx.fillStyle = grad;
+    ctx.fill();
+    marmore({ semente: corpo.semente, r: r }, pts);
+
+    /* Facetas: linhas do centro aos vértices + face de cima menor. */
+    ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+    ctx.lineWidth = Math.max(1, r * 0.03);
+    pts.forEach(function (p) {
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(p[0], p[1]); ctx.stroke();
+    });
+    var gradTopo = ctx.createRadialGradient(-r * 0.2, -r * 0.3, r * 0.05, 0, 0, r * 0.8);
+    gradTopo.addColorStop(0, 'rgba(255,255,255,0.20)');
+    gradTopo.addColorStop(1, 'rgba(255,255,255,0.02)');
+    caminhoPoligono(pts, 0.68);
+    ctx.fillStyle = gradTopo;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    /* Borda: crítica dourada, falha vermelha discreta, normal roxa sutil. */
+    var pousado = corpo.fase === 'pousado' && !corpo.previa && !corpo.coberto;
+    caminhoPoligono(pts, 1);
+    ctx.strokeStyle = pousado && corpo.critico ? '#e8b93e'
+      : pousado && corpo.falha ? 'rgba(224,82,82,0.85)'
+      : 'rgba(167,139,250,0.55)';
+    ctx.lineWidth = pousado && (corpo.critico || corpo.falha) ? Math.max(2, r * 0.06) : Math.max(1.2, r * 0.035);
+    if (pousado && corpo.critico) { ctx.shadowColor = 'rgba(232,185,62,0.8)'; ctx.shadowBlur = 16; }
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    /* Número: durante o voo as faces "passam" (borrão visual, não é
+     * resultado); ao acomodar/pousar, trava no valor oficial. */
+    var rotulo;
+    if (corpo.coberto && corpo.fase === 'pousado') rotulo = '?';
+    else if (voando && corpo.fase === 'voando' && !corpo.previa) {
+      var ciclo = Math.floor((agora - corpo.nasceu) / 70 + corpo.semente % 7);
+      rotulo = corpo.coberto ? '?' : String(1 + (ciclo % corpo.sides));
+      ctx.globalAlpha *= 0.75;
+    } else rotulo = corpo.rotulo;
+
+    /* Contra-rotação parcial: número legível mesmo com o dado girado
+     * na prévia; pousado oficial está em ângulo 0 por construção. */
+    ctx.rotate(-corpo.angulo * (corpo.previa ? 0.85 : 0));
+    var tamanho = r * (rotulo.length >= 3 ? 0.52 : rotulo.length === 2 ? 0.66 : 0.82);
+    if (corpo.previa) tamanho = r * 0.5;
+    ctx.font = '800 ' + tamanho + 'px system-ui, -apple-system, "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    /* Margem nas faces: encolhe até caber com folga. */
+    var larguraTexto = ctx.measureText(rotulo).width;
+    var maxTexto = r * 1.05;
+    if (larguraTexto > maxTexto) {
+      tamanho *= maxTexto / larguraTexto;
+      ctx.font = '800 ' + tamanho + 'px system-ui, -apple-system, "Segoe UI", sans-serif';
+    }
+    var yTexto = corpo.sides === 4 ? r * 0.16 : r * 0.03; // centro visual do triângulo
+    ctx.fillStyle = 'rgba(0,0,0,0.55)';
+    ctx.fillText(rotulo, 0, yTexto + Math.max(1, r * 0.035));
+    ctx.fillStyle = pousado && corpo.critico ? '#ffd95e'
+      : pousado && corpo.falha ? '#f08a8a'
+      : corpo.previa ? 'rgba(255,255,255,0.72)' : '#ffffff';
+    ctx.fillText(rotulo, 0, yTexto);
+    ctx.restore();
+  }
+
+  function desenhar(agora) {
+    if (!ctx || !largura) return;
+    ctx.clearRect(0, 0, largura, altura);
+    /* Feltro quase preto com vinheta roxa bem discreta. */
+    var fundo = ctx.createRadialGradient(largura / 2, altura * 0.42, 40, largura / 2, altura / 2, Math.max(largura, altura) * 0.75);
+    fundo.addColorStop(0, '#17131f');
+    fundo.addColorStop(1, '#0a0810');
+    ctx.fillStyle = fundo;
+    ctx.fillRect(0, 0, largura, altura);
+    estado.corpos.forEach(function (c) { desenharCorpo(c, agora); });
+  }
+
+  /* Física top-down: arremesso atravessando a bandeja, quique nas
+   * paredes, colisão dado-dado (círculos), atrito e acomodação livre.
+   * Posição final é onde parar — sem grade. Ângulo final é forçado à
+   * orientação canônica (0) para a face oficial ficar legível. */
+  var aoPousarTudo = null;
+  function passoFisica(dt, agora) {
+    var algumMovendo = false;
+    estado.corpos.forEach(function (c) {
+      if (c.fase === 'pousado') return;
+      algumMovendo = true;
+      var idade = agora - c.nasceu;
+      var atrito = c.fase === 'acomodando' ? 6.5 : 1.55;
+      var amortecimento = Math.exp(-atrito * dt);
+      c.vx *= amortecimento; c.vy *= amortecimento;
+      c.va *= Math.exp(-(c.fase === 'acomodando' ? 7 : 1.4) * dt);
+      c.x += c.vx * dt; c.y += c.vy * dt;
+      c.angulo += c.va * dt;
+      c.alturaVisual = Math.max(0, Math.min(1, Math.hypot(c.vx, c.vy) / 900));
+
+      var margem = c.r * 0.94;
+      if (c.x < margem) { c.x = margem; c.vx = Math.abs(c.vx) * 0.72; c.va += c.vy * 0.002; }
+      if (c.x > largura - margem) { c.x = largura - margem; c.vx = -Math.abs(c.vx) * 0.72; c.va -= c.vy * 0.002; }
+      if (c.y < margem) { c.y = margem; c.vy = Math.abs(c.vy) * 0.72; c.va -= c.vx * 0.002; }
+      if (c.y > altura - margem) { c.y = altura - margem; c.vy = -Math.abs(c.vy) * 0.72; c.va += c.vx * 0.002; }
+
+      var velocidade = Math.hypot(c.vx, c.vy);
+      if (c.fase === 'voando' && ((idade > 650 && velocidade < 85) || idade > 2000)) {
+        c.fase = 'acomodando';
+        c.acomodandoDesde = agora;
+        /* Alvo: múltiplo de 2π mais próximo — pousa "em pé". */
+        c.anguloAlvo = Math.round(c.angulo / (Math.PI * 2)) * Math.PI * 2;
+      }
+      if (c.fase === 'acomodando') {
+        var k = Math.min(1, dt * 9);
+        c.angulo += (c.anguloAlvo - c.angulo) * k;
+        if ((Math.abs(c.anguloAlvo - c.angulo) < 0.01 && velocidade < 26) || agora - c.acomodandoDesde > 650) {
+          c.fase = 'pousado';
+          c.angulo = 0;               // orientaçãoFinal(sides, valor).anguloFinal
+          c.vx = c.vy = c.va = 0;
+          c.alturaVisual = 0;
+        }
+      }
+    });
+
+    /* Colisão dado-dado simples (elástica, massas iguais). */
+    for (var i = 0; i < estado.corpos.length; i++) {
+      for (var j = i + 1; j < estado.corpos.length; j++) {
+        var a = estado.corpos[i], b = estado.corpos[j];
+        if (a.fase === 'pousado' && b.fase === 'pousado') continue;
+        var dx = b.x - a.x, dy = b.y - a.y;
+        var dist = Math.hypot(dx, dy), minDist = (a.r + b.r) * 0.92;
+        if (dist === 0 || dist >= minDist) continue;
+        var nx = dx / dist, ny = dy / dist, sobreposicao = (minDist - dist) / 2;
+        if (a.fase !== 'pousado') { a.x -= nx * sobreposicao; a.y -= ny * sobreposicao; }
+        if (b.fase !== 'pousado') { b.x += nx * sobreposicao; b.y += ny * sobreposicao; }
+        var rel = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+        if (rel < 0) {
+          var impulso = -rel * 0.82;
+          if (a.fase !== 'pousado') { a.vx -= impulso * nx; a.vy -= impulso * ny; a.va += impulso * 0.004; }
+          if (b.fase !== 'pousado') { b.vx += impulso * nx; b.vy += impulso * ny; b.va -= impulso * 0.004; }
+          /* Dado pousado atingido por outro em voo só desliza um pouco;
+           * nunca muda de face — o valor oficial já está travado. */
+          if (a.fase === 'pousado' && b.fase !== 'pousado') {
+            a.x = Math.max(a.r, Math.min(largura - a.r, a.x - nx * sobreposicao));
+            a.y = Math.max(a.r, Math.min(altura - a.r, a.y - ny * sobreposicao));
+          }
+          if (b.fase === 'pousado' && a.fase !== 'pousado') {
+            b.x = Math.max(b.r, Math.min(largura - b.r, b.x + nx * sobreposicao));
+            b.y = Math.max(b.r, Math.min(altura - b.r, b.y + ny * sobreposicao));
+          }
+        }
+      }
+    }
+    return algumMovendo;
+  }
+
+  function laco(agora) {
+    if (!estado.aberto) { estado.raf = 0; return; }
+    var dt = Math.min(0.033, Math.max(0.001, (agora - estado.ultimoQuadro) / 1000 || 0.016));
+    estado.ultimoQuadro = agora;
+    var movendo = passoFisica(dt, agora);
+    desenhar(agora);
+    if (movendo) {
+      estado.raf = requestAnimationFrame(laco);
+    } else {
+      estado.raf = 0;
+      if (aoPousarTudo) { var cb = aoPousarTudo; aoPousarTudo = null; cb(); }
+    }
+  }
+  function iniciarLaco() {
+    if (!estado.raf && estado.aberto) {
+      estado.ultimoQuadro = performance.now();
+      estado.raf = requestAnimationFrame(laco);
+    }
+  }
+
+  /* Arremesso: nasce na borda esquerda/inferior e atravessa a bandeja.
+   * Só direção/velocidade/giro são visuais; cada corpo já nasce com o
+   * valor oficial travado em `rotulo`/`valor`. */
+  function arremessar(corpos) {
+    var reduzido = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    estado.corpos = corpos;
+    corpos.forEach(function (c, i) {
+      if (reduzido || !estado.aberto) { // fechou esperando o servidor: pousa direto
+        c.fase = 'pousado'; c.angulo = 0;
+        c.x = Math.max(c.r + 4, Math.min(largura - c.r - 4, largura * (0.25 + 0.5 * ((i * 0.37) % 1))));
+        c.y = Math.max(c.r + 4, Math.min(altura - c.r - 4, altura * (0.3 + 0.4 * ((i * 0.53) % 1))));
+        return;
+      }
+      c.fase = 'voando';
+      c.nasceu = performance.now() + i * 45;
+      c.x = c.r + visualEntre(0, 30);
+      c.y = altura - c.r - visualEntre(0, altura * 0.35);
+      var forca = Math.max(largura, altura);
+      c.vx = visualEntre(0.85, 1.35) * forca;
+      c.vy = visualEntre(-1.05, -0.45) * forca;
+      c.angulo = visualEntre(0, Math.PI * 2);
+      c.va = visualEntre(-11, 11);
+      c.alturaVisual = 1;
+    });
+    desenhar(performance.now());
+    iniciarLaco();
+  }
+
+  /* Corpos a partir do registro oficial. d100 vira par dezenas/unidades.
+   * Na cega (recibo sem dados p/ o autor) anima a seleção coberta. */
+  function corposDoRegistro(roll, selecaoPedida) {
+    var corpos = [];
+    var planos = normalizarDadosRegistro(roll);
+    if (planos.length) {
+      planos.forEach(function (d) {
+        var o = orientacaoFinal(d.sides, d.value);
+        if (d.sides === 100) {
+          o.corpos.forEach(function (parte) {
+            corpos.push({ sides: 10, rotulo: parte.rotulo, valor: d.value,
+              dropped: !!d.dropped, critico: o.critico, falha: o.falha });
+          });
+        } else {
+          corpos.push({ sides: d.sides, rotulo: o.rotulo, valor: d.value,
+            dropped: !!d.dropped, critico: o.critico, falha: o.falha });
+        }
+      });
+    } else {
+      expandirSelecao(selecaoPedida).forEach(function (sides) {
+        if (sides === 100) {
+          corpos.push({ sides: 10, rotulo: '?', coberto: true }, { sides: 10, rotulo: '?', coberto: true });
+        } else corpos.push({ sides: sides, rotulo: '?', coberto: true });
+      });
+      /* Vantagem cega também tem o d20 extra no servidor. */
+      if (estado.advantage) corpos.push({ sides: 20, rotulo: '?', coberto: true });
+    }
+    var r = raioPara(corpos.length);
+    return corpos.map(function (c) { return novoCorpo(c.sides, c.rotulo, Object.assign({ r: r }, c)); });
+  }
+
+  /* ============================ ROLAGEM OFICIAL ============================ */
+  function executarRolagem() {
+    var selecao = selecaoAtual();
+    if (!selecao.length) { toast('Toque num dado para adicionar.'); return Promise.resolve(null); }
+    return rolarInterno(selecao, {
+      modifier: estado.modifier, mode: estado.mode,
+      label: estado.label, advantage: estado.advantage
+    }).catch(function () { /* toast já mostrado; clique não rejeita */ });
+  }
+
+  function rolarInterno(selecao, opts) {
+    construir();
+    abrir();
+    if (estado.rolando) return Promise.reject(new Error('já há uma rolagem em andamento'));
+    var a = app();
+    if (!a || !a.api) {
+      toast('Sem conexão com a mesa — nada foi rolado.');
+      return Promise.reject(new Error('App.api indisponível'));
+    }
+    dimensionarCanvas(); // layout já disponível: física nasce com tamanho real
+    estado.rolando = true;
+    estado.ultimaSelecao = selecao;
+    els.popup.hidden = true;
+    els.aviso.hidden = true;
+    els.total.textContent = '…';
+    atualizarBarra();
+
+    /* Servidor aplica vantagem ao 1º grupo: d20 vai primeiro. */
+    var dicePedido = opts.advantage
+      ? selecao.slice().sort(function (a, b) { return (b.sides === 20) - (a.sides === 20); })
+      : selecao;
+    var pedido = {
+      dice: dicePedido,
+      modifier: opts.modifier || 0,
+      mode: opts.mode || 'publica',
+      label: opts.label || '',
+      advantage: opts.advantage || null,
+      clientId: gerarClientId()
+    };
+
+    return Promise.resolve()
+      .then(function () { return a.api('roll', pedido); })
+      .then(function (resposta) {
+        var roll = (resposta && resposta.roll) || resposta || {};
+        var cegaParaAutor = pedido.mode === 'cega' && (roll.total == null || !Array.isArray(roll.dice));
+        /* Mesmo se o servidor mandasse dados na cega, o autor não vê. */
+        var registroVisivel = cegaParaAutor || pedido.mode === 'cega'
+          ? { id: roll.id, mode: 'cega' }
+          : roll;
+        var conferencia = verificarConsistencia(registroVisivel);
+        if (!conferencia.ok) {
+          /* Nunca exibir total que discorda das faces: avisa e mostra o
+           * registro como veio, sem inventar correção no cliente. */
+          toast('Registro inconsistente recebido do servidor.');
+        }
+        return new Promise(function (resolve) {
+          aoPousarTudo = function () {
+            estado.rolando = false;
+            if (pedido.mode === 'cega') {
+              els.total.textContent = '—';
+              els.aviso.textContent = 'Rolagem cega enviada — só o mestre vê o resultado.';
+              els.aviso.hidden = false;
+            } else {
+              /* Total exibido = total do servidor (= soma das faces). */
+              els.total.textContent = roll.total != null ? String(roll.total)
+                : String(calcularTotal(normalizarDadosRegistro(roll), roll.modifier));
+              els.total.classList.toggle('dados-total-critico',
+                normalizarDadosRegistro(roll).some(function (d) {
+                  return !d.dropped && d.value === d.sides && d.sides === 20;
+                }));
+            }
+            atualizarBarra();
+            renderHistorico();
+            resolve(resposta);
+          };
+          arremessar(corposDoRegistro(registroVisivel, selecao));
+          /* Reduced-motion / sem movimento: pousa na hora. */
+          if (!estado.corpos.some(function (c) { return c.fase !== 'pousado'; })) {
+            var cb = aoPousarTudo; aoPousarTudo = null; if (cb) cb();
+          }
+        });
+      })
+      .catch(function (erro) {
+        estado.rolando = false;
+        els.total.textContent = '—';
+        mostrarPrevia();
+        atualizarBarra();
+        toast('Não rolou: ' + (erro && erro.message ? erro.message : 'erro de conexão') + '. Tente de novo.');
+        throw erro;
+      });
+  }
+
+  function abrir() {
+    construir();
+    els.fundo.hidden = false;
+    estado.aberto = true;
+    document.body.classList.add('dados-aberto');
+    requestAnimationFrame(function () {
+      dimensionarCanvas();
+      if (!estado.rolando && !estado.corpos.some(function (c) { return !c.previa; })) mostrarPrevia();
+      else { desenhar(performance.now()); iniciarLaco(); }
+    });
+    atualizarBarra();
+    renderHistorico();
+    els.fechar.focus({ preventScroll: true });
+  }
+
+  function fechar() {
+    estado.aberto = false;
+    els.fundo.hidden = true;
+    els.popup.hidden = true;
+    document.body.classList.remove('dados-aberto');
+    if (estado.raf) { cancelAnimationFrame(estado.raf); estado.raf = 0; }
+    /* Fechar no meio do voo não cancela a rolagem oficial já pedida:
+     * ao reabrir, os dados aparecem pousados no valor do servidor. */
+    estado.corpos.forEach(function (c) {
+      if (c.fase !== 'pousado') { c.fase = 'pousado'; c.angulo = 0; c.vx = c.vy = c.va = 0; c.alturaVisual = 0; }
+    });
+    if (aoPousarTudo) { var cb = aoPousarTudo; aoPousarTudo = null; cb(); }
+  }
+
+  /* API pública.
+   * rolar([{sides:20,count:1}], {modifier, mode, label, advantage})
+   * rolar([20,6], {...}) · rolar('2d6+3', {...}) — abre a bandeja,
+   * pede a rolagem oficial e anima pousando no valor do servidor.
+   * Resolve com a resposta do servidor; rejeita se não rolou. */
+  function rolar(dice, opts) {
+    opts = opts || {};
+    var selecao, modifier = opts.modifier;
+    if (typeof dice === 'string') {
+      var parsed = parseFormula(dice);
+      selecao = parsed.dice;
+      if (modifier == null) modifier = parsed.modifier;
+    } else {
+      selecao = normalizarSelecao(dice);
+    }
+    if (!selecao.length) return Promise.reject(new Error('nenhum dado selecionado'));
+    construir();
+    estado.selecao = {};
+    selecao.forEach(function (d) { estado.selecao[d.sides] = d.count; });
+    estado.modifier = Math.max(-99, Math.min(99, Number(modifier) || 0));
+    estado.mode = MODOS.indexOf(opts.mode) !== -1 ? opts.mode : 'publica';
+    estado.advantage = (opts.advantage === 'vantagem' || opts.advantage === 'desvantagem')
+      ? opts.advantage : null;
+    estado.label = opts.label ? String(opts.label) : '';
+    if (estado.advantage && !estado.selecao[20]) estado.selecao[20] = 1;
+    return rolarInterno(selecaoAtual(), {
+      modifier: estado.modifier, mode: estado.mode,
+      label: estado.label, advantage: estado.advantage
+    });
+  }
+
+  global.Dados = { abrir: abrir, rolar: rolar };
+})(typeof window !== 'undefined' ? window : globalThis);
