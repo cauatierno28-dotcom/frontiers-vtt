@@ -24,6 +24,9 @@
   var musicSrc = null, musicMuted = false;
   var hubSig = '';
   var snap = false;
+  var measureOn = false, measureShape = 'line', measureDraft = null, ruler = null;
+  var selectedAreaId = null, areaDrag = null, presetArea = null; // {meters,label}
+  var undoStack = [], undoing = false; // só ações próprias; rolagem/chat nunca entram
   try { snap = localStorage.getItem('fvtt:snap') === '1'; } catch (e) {}
 
   function S() { return App.state() || {}; }
@@ -42,7 +45,8 @@
   function grid() {
     var g = (S().map && S().map.grid) || {};
     return { size: g.size || 64, offsetX: g.offsetX || 0, offsetY: g.offsetY || 0,
-             visible: g.visible !== false };
+             visible: g.visible !== false,
+             metersPerCell: (g.metersPerCell > 0 ? +g.metersPerCell : 1.5) };
   }
   function tokenSize(t) {
     var s = t.size || 64;
@@ -52,6 +56,32 @@
     if (isSpectator()) return false;
     return isMaster() || t.ownerId === me().id || !t.ownerId;
   }
+
+  /* ================= voltar (Alt+Z): só a última ação própria ================= */
+  function registrarDesfazer(rotulo, desfazer) {
+    if (undoing) return;
+    undoStack.push({ rotulo: rotulo, desfazer: desfazer });
+    if (undoStack.length > 40) undoStack.shift();
+    atualizarUndo();
+  }
+  function atualizarUndo() {
+    var btn = $('#undo-btn'); if (!btn) return;
+    btn.disabled = !undoStack.length;
+    btn.setAttribute('data-label', undoStack.length
+      ? 'Voltar: ' + undoStack[undoStack.length - 1].rotulo + ' (Alt+Z)' : 'Voltar (Alt+Z)');
+    btn.setAttribute('aria-label', btn.getAttribute('data-label'));
+  }
+  async function voltar() {
+    var item = undoStack.pop(); atualizarUndo();
+    if (!item) { App.toast('Nada pra voltar.'); return; }
+    undoing = true;
+    try { await item.desfazer(); App.toast('Voltou: ' + item.rotulo + '.'); }
+    catch (e) {
+      undoStack.push(item); atualizarUndo();
+      App.toast('Não consegui voltar isso agora.');
+    } finally { undoing = false; atualizarUndo(); }
+  }
+  function snapshotToken(t) { return t ? JSON.parse(JSON.stringify(t)) : null; }
 
   /* ================= normalização paredes/portas ================= */
   function seg(w) {
@@ -81,6 +111,7 @@
     $('#world').style.transform =
       'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.scale + ')';
     drawFog();
+    if (typeof renderAreas === 'function') renderAreas();
   }
   function fitView() {
     var stage = $('#stage'), r = stage.getBoundingClientRect();
@@ -129,6 +160,9 @@
     var c = $('#map-canvas');
     c.width = w; c.height = h; c.style.width = w + 'px'; c.style.height = h + 'px';
     $('#world').style.width = w + 'px'; $('#world').style.height = h + 'px';
+    var svg = $('#area-layer');
+    if (svg) { svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
+      svg.style.width = w + 'px'; svg.style.height = h + 'px'; }
   }
   function drawMap() {
     var c = $('#map-canvas'); if (!c.width) sizeWorld(world.w, world.h);
@@ -369,10 +403,11 @@
       ev.stopPropagation();
       var tok = currentToken(t.id); if (!tok) return;
       select(t.id);
-      if (!canMove(tok) || tool !== 'move') return;
+      if (!canMove(tok) || tool !== 'move' || measureOn) return;
       el.setPointerCapture(ev.pointerId);
       var p = screenToWorld(ev.clientX, ev.clientY);
-      dragging = { id: t.id, dx: tok.x - p.x, dy: tok.y - p.y, moved: false, lastSent: 0, x: tok.x, y: tok.y };
+      dragging = { id: t.id, dx: tok.x - p.x, dy: tok.y - p.y, moved: false, lastSent: 0,
+        x: tok.x, y: tok.y, prevX: tok.x, prevY: tok.y, nome: tok.name || 'token' };
       el.classList.add('dragging');
     });
     el.addEventListener('pointermove', function (ev) {
@@ -399,7 +434,12 @@
       el.classList.remove('dragging');
       if (d.moved) App.act('token.move',
         { id: t.id, tokenId: t.id, x: Math.round(d.x), y: Math.round(d.y) },
-        'Não consegui mover o token.').catch(function () {});
+        'Não consegui mover o token.').then(function () {
+          registrarDesfazer('mover ' + d.nome, function () {
+            return App.api('token.move', { id: t.id, tokenId: t.id,
+              x: Math.round(d.prevX), y: Math.round(d.prevY) });
+          });
+        }).catch(function () {});
     }
     el.addEventListener('pointerup', endDrag);
     el.addEventListener('pointercancel', endDrag);
@@ -444,6 +484,7 @@
       btn.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
       btn.addEventListener('click', function (ev) {
         ev.stopPropagation();
+        if (measureOn) return;
         if (isSpectator()) { App.toast('Espectador só assiste :)'); return; }
         App.act('door.toggle', { id: d.id, doorId: d.id },
           'Não consegui mexer na porta.').catch(function () {});
@@ -759,6 +800,233 @@
     });
   }
 
+
+  /* ================= régua e área de magia ================= */
+  function areas() { return S().areas || []; }
+  function podeEditarArea(a) {
+    return !isSpectator() && (isMaster() || a.ownerId === me().id);
+  }
+  function fmtNum(n) {
+    return (Math.round(n * 10) / 10).toLocaleString('pt-BR',
+      { minimumFractionDigits: 0, maximumFractionDigits: 1 });
+  }
+  function medidaTexto(distPx, prefixo) {
+    var casas = distPx / grid().size;
+    return (prefixo || '') + fmtNum(casas) + (casas === 1 ? ' casa' : ' casas') +
+      ' · ' + fmtNum(casas * grid().metersPerCell) + ' m';
+  }
+  function areaDist(a) { return Math.hypot(a.x2 - a.x, a.y2 - a.y); }
+  function areaRotulo(a) {
+    var base;
+    if (a.shape === 'circle') base = medidaTexto(areaDist(a), 'r ');
+    else if (a.shape === 'cone') base = medidaTexto(areaDist(a));
+    else {
+      var w = Math.abs(a.x2 - a.x) / grid().size, h = Math.abs(a.y2 - a.y) / grid().size;
+      base = fmtNum(w) + '×' + fmtNum(h) + ' casas · ' +
+        fmtNum(w * grid().metersPerCell) + '×' + fmtNum(h * grid().metersPerCell) + ' m';
+    }
+    return (a.label ? a.label + ' · ' : '') + base;
+  }
+  function conePontos(a) {
+    var ang = Math.atan2(a.y2 - a.y, a.x2 - a.x), r = areaDist(a), meio = Math.PI / 6;
+    var pts = [[a.x, a.y]];
+    for (var i = 0; i <= 12; i++) {
+      var t = ang - meio + (2 * meio * i) / 12;
+      pts.push([a.x + Math.cos(t) * r, a.y + Math.sin(t) * r]);
+    }
+    return pts.map(function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(' ');
+  }
+  function formaSvg(a, extra) {
+    var cls = 'area-shape' + (a.layer === 'secreta' ? ' secret' : '') +
+      (a.id === selectedAreaId ? ' selected' : '') +
+      (measureOn && podeEditarArea(a) ? ' editable' : '');
+    var attrs = ' class="' + cls + '" data-area-id="' + esc(a.id || '') + '"' + (extra || '');
+    if (a.shape === 'circle') return '<circle' + attrs + ' cx="' + a.x + '" cy="' + a.y +
+      '" r="' + areaDist(a) + '"></circle>';
+    if (a.shape === 'cone') return '<polygon' + attrs + ' points="' + conePontos(a) + '"></polygon>';
+    return '<rect' + attrs + ' x="' + Math.min(a.x, a.x2) + '" y="' + Math.min(a.y, a.y2) +
+      '" width="' + Math.abs(a.x2 - a.x) + '" height="' + Math.abs(a.y2 - a.y) + '"></rect>';
+  }
+  function rotuloSvg(x, y, texto) {
+    var fs = Math.max(13, Math.min(34, 16 / Math.max(view.scale, .2)));
+    return '<text class="measure-label" x="' + x + '" y="' + y + '" font-size="' + fs + '">' +
+      esc(texto) + '</text>';
+  }
+  function renderAreas() {
+    var svg = $('#area-layer'); if (!svg) return;
+    if (!svg.getAttribute('viewBox')) sizeWorld(world.w, world.h);
+    var html = '';
+    var lista = areas().slice();
+    if (areaDrag && areaDrag.preview) {
+      lista = lista.map(function (a) { return a.id === areaDrag.id ? areaDrag.preview : a; });
+    }
+    lista.forEach(function (a) {
+      html += formaSvg(a);
+      var lx = a.shape === 'square' ? (a.x + a.x2) / 2 : a.x;
+      var ly = a.shape === 'square' ? (a.y + a.y2) / 2 : a.y;
+      html += rotuloSvg(lx, ly, areaRotulo(a));
+      if (measureOn && podeEditarArea(a)) {
+        var hr = Math.max(9, 11 / Math.max(view.scale, .2));
+        html += '<circle class="area-handle" data-area-handle="' + esc(a.id) + '" cx="' + a.x2 +
+          '" cy="' + a.y2 + '" r="' + hr + '"></circle>';
+      }
+    });
+    var d = measureDraft || ruler;
+    if (d) {
+      if (d.shape === 'line') {
+        html += '<line class="ruler-line" x1="' + d.x + '" y1="' + d.y + '" x2="' + d.x2 +
+          '" y2="' + d.y2 + '"></line>' +
+          '<circle class="measure-dot" cx="' + d.x + '" cy="' + d.y + '" r="7"></circle>' +
+          '<circle class="measure-dot" cx="' + d.x2 + '" cy="' + d.y2 + '" r="7"></circle>' +
+          rotuloSvg((d.x + d.x2) / 2, (d.y + d.y2) / 2, medidaTexto(areaDist(d)));
+      } else {
+        html += formaSvg(Object.assign({ id: '__draft' }, d)) +
+          rotuloSvg(d.x, d.y, areaRotulo(d));
+      }
+    }
+    svg.innerHTML = html;
+    var del = $('#measure-delete');
+    if (del) {
+      var sel = areas().filter(function (a) { return a.id === selectedAreaId; })[0];
+      del.disabled = !(sel && podeEditarArea(sel));
+    }
+  }
+  function setMeasure(on, shape) {
+    if (shape) measureShape = shape;
+    measureOn = !!on;
+    if (!measureOn) { measureDraft = null; presetArea = null; selectedAreaId = null; }
+    $('#measure-tools').hidden = !measureOn;
+    $('#measure-btn').classList.toggle('active', measureOn);
+    $('#measure-btn').setAttribute('aria-pressed', measureOn);
+    $('#stage').classList.toggle('measuring', measureOn);
+    $$('#measure-tools [data-measure-shape]').forEach(function (b) {
+      var ativo = b.getAttribute('data-measure-shape') === measureShape;
+      b.classList.toggle('active', ativo);
+      b.setAttribute('aria-pressed', ativo);
+      if (isSpectator() && b.getAttribute('data-measure-shape') !== 'line') b.hidden = true;
+    });
+    if (measureOn) {
+      openDrawer(null);
+      App.toast(measureShape === 'line'
+        ? 'Arrasta no mapa pra medir.'
+        : 'Arrasta no mapa pra marcar a área. Toca numa área tua pra mover.');
+    }
+    renderAreas();
+  }
+  function pontoComPreset(inicio, p) {
+    if (!presetArea || measureShape === 'line') return p;
+    var dx = p.x - inicio.x, dy = p.y - inicio.y;
+    var dist = Math.hypot(dx, dy) || 1;
+    var alvo = presetArea.meters / grid().metersPerCell * grid().size;
+    if (measureShape === 'square') {
+      return { x: inicio.x + Math.sign(dx || 1) * alvo, y: inicio.y + Math.sign(dy || 1) * alvo };
+    }
+    return { x: inicio.x + dx / dist * alvo, y: inicio.y + dy / dist * alvo };
+  }
+  async function concluirDesenho(d) {
+    if (areaDist(d) < 8) return;
+    if (d.shape === 'line') { ruler = d; renderAreas(); return; }
+    if (isSpectator()) return;
+    var payload = { shape: d.shape, x: Math.round(d.x), y: Math.round(d.y),
+      x2: Math.round(d.x2), y2: Math.round(d.y2),
+      layer: isMaster() && activeLayer === 'secret' ? 'secreta' : 'publica',
+      label: presetArea ? presetArea.label : null };
+    presetArea = null;
+    try {
+      var r = await App.api('area.add', payload);
+      var id = r.areaId || (r.area && r.area.id);
+      selectedAreaId = id;
+      registrarDesfazer('marcar área', function () {
+        return App.api('area.remove', { id: id });
+      });
+      await App.refresh();
+    } catch (e) { App.toast(e.message || 'Não consegui marcar a área.'); }
+  }
+  function wireMeasure() {
+    wireNavButton($('#measure-btn'), function () { setMeasure(!measureOn); });
+    wireNavButton($('#undo-btn'), function () { voltar(); });
+    $$('#measure-tools [data-measure-shape]').forEach(function (b) {
+      wireNavButton(b, function () {
+        presetArea = null;
+        setMeasure(true, b.getAttribute('data-measure-shape'));
+      });
+    });
+    wireNavButton($('#measure-close'), function () { setMeasure(false); });
+    wireNavButton($('#measure-delete'), async function () {
+      var a = areas().filter(function (x) { return x.id === selectedAreaId; })[0];
+      if (!a || !podeEditarArea(a)) return;
+      var copia = JSON.parse(JSON.stringify(a));
+      try {
+        await App.api('area.remove', { id: a.id });
+        selectedAreaId = null;
+        registrarDesfazer('apagar área', function () { return App.api('area.add', copia); });
+        await App.refresh();
+      } catch (e) { App.toast(e.message || 'Não consegui apagar a área.'); }
+    });
+    wireNavButton($('#measure-clear'), async function () {
+      ruler = null; renderAreas();
+      var minhas = areas().filter(function (a) { return isMaster() || a.ownerId === me().id; });
+      if (!minhas.length || isSpectator()) return;
+      if (!confirm(isMaster() ? 'Limpar todas as áreas da mesa?' : 'Limpar as tuas áreas?')) return;
+      var copias = JSON.parse(JSON.stringify(minhas));
+      try {
+        await App.api('area.clear', {});
+        selectedAreaId = null;
+        registrarDesfazer('limpar áreas', async function () {
+          for (var i = 0; i < copias.length; i++) await App.api('area.add', copias[i]);
+        });
+        await App.refresh();
+      } catch (e) { App.toast(e.message || 'Não consegui limpar as áreas.'); }
+    });
+    var svg = $('#area-layer');
+    svg.addEventListener('pointerdown', function (ev) {
+      if (!measureOn || isSpectator()) return;
+      var handle = ev.target.getAttribute && ev.target.getAttribute('data-area-handle');
+      var id = handle || (ev.target.getAttribute && ev.target.getAttribute('data-area-id'));
+      if (!id || id === '__draft') return;
+      var a = areas().filter(function (x) { return x.id === id; })[0];
+      if (!a || !podeEditarArea(a)) return;
+      ev.stopPropagation(); ev.preventDefault();
+      selectedAreaId = id;
+      var p = screenToWorld(ev.clientX, ev.clientY);
+      areaDrag = { id: id, handle: !!handle, start: p, original: JSON.parse(JSON.stringify(a)),
+        preview: JSON.parse(JSON.stringify(a)), moved: false };
+      renderAreas();
+    });
+    window.addEventListener('pointermove', function (ev) {
+      if (!areaDrag) return;
+      var p = screenToWorld(ev.clientX, ev.clientY);
+      var o = areaDrag.original, prev = JSON.parse(JSON.stringify(o));
+      if (areaDrag.handle) { prev.x2 = p.x; prev.y2 = p.y; }
+      else {
+        var dx = p.x - areaDrag.start.x, dy = p.y - areaDrag.start.y;
+        prev.x = o.x + dx; prev.y = o.y + dy; prev.x2 = o.x2 + dx; prev.y2 = o.y2 + dy;
+      }
+      areaDrag.preview = prev;
+      areaDrag.moved = areaDrag.moved || Math.hypot(p.x - areaDrag.start.x, p.y - areaDrag.start.y) > 3;
+      renderAreas();
+    });
+    window.addEventListener('pointerup', async function () {
+      if (!areaDrag) return;
+      var d = areaDrag; areaDrag = null;
+      if (!d.moved) { renderAreas(); return; }
+      try {
+        await App.api('area.move', Object.assign({}, d.preview, { id: d.id }));
+        registrarDesfazer(d.handle ? 'redimensionar área' : 'mover área', function () {
+          return App.api('area.move', Object.assign({}, d.original, { id: d.id }));
+        });
+        await App.refresh();
+      } catch (e) { App.toast(e.message || 'Não consegui mover a área.'); renderAreas(); }
+    });
+    window.addEventListener('frontiers:marcar-area', function (ev) {
+      var d = ev.detail || {};
+      if (isSpectator()) return;
+      presetArea = { meters: d.meters, label: d.label || null };
+      setMeasure(true, d.shape || 'circle');
+      App.toast('Marca a área de ' + (d.label || 'magia') + ': arrasta no mapa.');
+    });
+  }
+
   /* ================= hub "Mais" ================= */
   function switchRow(id, label, sub, on) {
     return '<div class="switch-row"><span class="lbl">' + esc(label) +
@@ -804,6 +1072,7 @@
         switchRow('hub-grid-visible', 'Grade visível', '', g.visible) +
         '<label>Tamanho da grade: <b id="hub-grid-val">' + g.size + '</b>' +
         '<input type="range" id="hub-grid-size" min="24" max="180" step="2" value="' + g.size + '"></label>' +
+        '<label>Metros por casa (régua e área)<input id="hub-grid-meters" type="number" min="0.1" max="100" step="0.5" value="' + g.metersPerCell + '"></label>' +
         '<div class="hub-row"><button type="button" class="btn ghost" id="hub-grid-reset">Zerar deslocamento da grade</button></div>' +
         '</section>';
 
@@ -978,6 +1247,13 @@
       var size = +ev.target.value;
       gridTimer = setTimeout(function () { sendMap({ grid: { size: size } }).catch(function () {}); }, 350);
     });
+    on('hub-grid-meters', 'change', function (ev) {
+      var metros = Math.max(0.1, Math.min(100, +ev.target.value || 1.5));
+      ev.target.value = metros;
+      sendMap({ grid: { metersPerCell: metros } })
+        .then(function () { App.toast('Grade: ' + fmtNum(metros) + ' m por casa.'); })
+        .catch(function () {});
+    });
     on('hub-grid-reset', 'click', function () {
       sendMap({ grid: { offsetX: 0, offsetY: 0 } }).catch(function () {});
     });
@@ -1014,7 +1290,11 @@
         ownerId: isMaster() ? (($('#hub-token-owner') || {}).value || null) : me().id
       };
       try {
-        await App.api('token.add', payload);
+        var criado = await App.api('token.add', payload);
+        var criadoId = criado.tokenId || (criado.token && criado.token.id);
+        if (criadoId) registrarDesfazer('colocar ' + name, function () {
+          return App.api('token.remove', { id: criadoId, tokenId: criadoId });
+        });
         pendingTokenPhoto = null;
         App.toast(name + ' entrou no mapa' + (payload.layer === 'secret' ? ' (camada secreta)' : '') + '.');
         openDrawer(null);
@@ -1030,12 +1310,16 @@
         var c = centerWorld();
         var svg = A.svgIcone(iconeId);
         try {
-          await App.api('token.add', {
+          var marcador = await App.api('token.add', {
             name: item.nome, x: Math.round(c.x), y: Math.round(c.y),
             size: Math.round(grid().size * 0.7),
             image: A.dataUrl(svg),
             layer: isMaster() ? activeLayer : 'tokens',
             ownerId: isMaster() ? null : me().id
+          });
+          var marcadorId = marcador.tokenId || (marcador.token && marcador.token.id);
+          if (marcadorId) registrarDesfazer('colocar marcador ' + item.nome, function () {
+            return App.api('token.remove', { id: marcadorId, tokenId: marcadorId });
           });
           App.toast(item.nome + ' entrou na mesa.');
           openDrawer(null);
@@ -1174,7 +1458,14 @@
       pointers[ev.pointerId] = { x: ev.clientX, y: ev.clientY };
       stage.setPointerCapture(ev.pointerId);
       var pts = Object.values(pointers);
-      if (pts.length === 2) {
+      if (measureOn && pts.length === 1 && !areaDrag) {
+        var inicio = screenToWorld(ev.clientX, ev.clientY);
+        measureDraft = { shape: measureShape, x: inicio.x, y: inicio.y, x2: inicio.x, y2: inicio.y };
+        ruler = null; selectedAreaId = null;
+        panStart = null; tapStart = null;
+        renderAreas();
+      } else if (pts.length === 2) {
+        measureDraft = null;
         pinch = { d: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y),
                   cx: (pts[0].x + pts[1].x) / 2, cy: (pts[0].y + pts[1].y) / 2 };
         panStart = null; tapStart = null;
@@ -1187,6 +1478,11 @@
       if (musicSrc && audio.paused && !musicMuted) audio.play().catch(function () {});
     });
     stage.addEventListener('pointermove', function (ev) {
+      if (measureDraft && pointers[ev.pointerId]) {
+        var fim = pontoComPreset(measureDraft, screenToWorld(ev.clientX, ev.clientY));
+        measureDraft.x2 = fim.x; measureDraft.y2 = fim.y;
+        renderAreas();
+      }
       if (draft && tool !== 'move') { draft.hover = screenToWorld(ev.clientX, ev.clientY); drawMap(); }
       if (!pointers[ev.pointerId]) return;
       pointers[ev.pointerId] = { x: ev.clientX, y: ev.clientY };
@@ -1199,13 +1495,20 @@
         view.y += (pts[0].y + pts[1].y) / 2 - pinch.cy;
         pinch = { d: d, cx: (pts[0].x + pts[1].x) / 2, cy: (pts[0].y + pts[1].y) / 2 };
         applyView();
-      } else if (panStart && tool === 'move') {
+      } else if (panStart && tool === 'move' && !measureOn) {
         view.x = panStart.vx + (ev.clientX - panStart.x);
         view.y = panStart.vy + (ev.clientY - panStart.y);
         applyView();
       }
     });
     function endPointer(ev) {
+      if (measureDraft && ev.type === 'pointerup') {
+        var desenho = measureDraft; measureDraft = null;
+        delete pointers[ev.pointerId];
+        concluirDesenho(desenho);
+        return;
+      }
+      if (measureDraft && ev.type === 'pointercancel') measureDraft = null;
       var wasTap = tapStart && Date.now() - tapStart.t < 400 &&
         Math.hypot(ev.clientX - tapStart.x, ev.clientY - tapStart.y) < 9;
       delete pointers[ev.pointerId];
@@ -1224,8 +1527,15 @@
       zoomAt(ev.clientX - r.left, ev.clientY - r.top, ev.deltaY < 0 ? 1.12 : 0.89);
     }, { passive: false });
     document.addEventListener('keydown', function (ev) {
+      var alvo = ev.target;
+      var digitando = alvo && (/INPUT|TEXTAREA|SELECT/.test(alvo.tagName) || alvo.isContentEditable);
+      if (!digitando && ev.altKey && !ev.ctrlKey && !ev.metaKey &&
+          String(ev.key).toLowerCase() === 'z') {
+        ev.preventDefault(); voltar(); return;
+      }
       if (ev.key === 'Escape') {
-        if (draft) { draft = null; drawMap(); }
+        if (measureOn) setMeasure(false);
+        else if (draft) { draft = null; drawMap(); }
         else if (tool !== 'move') { tool = 'move'; stage.classList.remove('drawing'); }
         else openDrawer(null);
       }
@@ -1240,6 +1550,7 @@
     renderTop();
     drawMap();
     renderTokens();
+    renderAreas();
     renderDoors();
     renderChat();
     renderIniCall();
@@ -1302,29 +1613,48 @@
     // ferramentas do token selecionado
     function resizeToken(factor) {
       var t = currentToken(selectedId); if (!t) return;
+      var antes = snapshotToken(t);
       var size = Math.max(20, Math.min(600, Math.round(tokenSize(t) * factor)));
       App.act('token.move', { id: t.id, tokenId: t.id, x: t.x, y: t.y, size: size },
-        'Não consegui redimensionar.').catch(function () {});
+        'Não consegui redimensionar.').then(function () {
+          registrarDesfazer('redimensionar ' + (antes.name || 'token'), function () {
+            return App.api('token.move', { id: antes.id, tokenId: antes.id,
+              x: antes.x, y: antes.y, size: antes.size });
+          });
+        }).catch(function () {});
     }
     $('#tt-bigger').addEventListener('click', function () { resizeToken(1.25); });
     $('#tt-smaller').addEventListener('click', function () { resizeToken(0.8); });
     $('#tt-layer').addEventListener('click', function () {
       var t = currentToken(selectedId); if (!t) return;
-      var next = t.layer === 'secret' ? 'tokens' : 'secret';
+      var antes = snapshotToken(t);
+      var next = t.layer === 'secret' || t.layer === 'secreta' ? 'tokens' : 'secret';
       App.act('token.move', { id: t.id, tokenId: t.id, x: t.x, y: t.y, layer: next },
         'Não consegui trocar a camada.').then(function () {
+        registrarDesfazer('trocar camada de ' + (antes.name || 'token'), function () {
+          return App.api('token.move', { id: antes.id, tokenId: antes.id,
+            x: antes.x, y: antes.y, layer: antes.layer });
+        });
         App.toast(next === 'secret' ? 'Token escondido na camada secreta.' : 'Token visível pra mesa.');
       }).catch(function () {});
     });
     $('#tt-remove').addEventListener('click', function () {
       var t = currentToken(selectedId); if (!t) return;
       if (!confirm('Remover o token ' + (t.name || '') + ' do mapa?')) return;
+      var copia = snapshotToken(t);
       App.act('token.remove', { id: t.id, tokenId: t.id }, 'Não consegui remover.')
-        .then(function () { select(null); }).catch(function () {});
+        .then(function () {
+          registrarDesfazer('remover ' + (copia.name || 'token'), function () {
+            return App.api('token.add', copia);
+          });
+          select(null);
+        }).catch(function () {});
     });
     $('#tt-close').addEventListener('click', function () { select(null); });
 
     wireStage();
+    wireMeasure();
+    atualizarUndo();
     App.onState(render);
     render();
   }

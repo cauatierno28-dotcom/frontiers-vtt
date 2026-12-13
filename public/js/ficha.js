@@ -676,6 +676,18 @@ if (typeof document !== 'undefined') {
       await api('spell.use', { name: b.nome, cost: b.custo, resourceBlockId: b.resourceBlockId,
         roll: b.roll ? L.converterRolagem(b.roll.dice, b.roll.modifier, b.roll.mode, b.nome) : null });
       toast(b.nome + ' usada!');
+      // Área da magia: oferece marcar no mapa já com forma e tamanho dela.
+      const areaTxt = String(b.area || '').toLowerCase();
+      const metrosMatch = areaTxt.match(/(\d+(?:[.,]\d+)?)\s*m\b/);
+      if (metrosMatch) {
+        const forma = /cone/.test(areaTxt) ? 'cone'
+          : /quadrado|cubo/.test(areaTxt) ? 'square' : 'circle';
+        fechar();
+        window.dispatchEvent(new CustomEvent('frontiers:marcar-area', {
+          detail: { shape: forma, meters: Number(metrosMatch[1].replace(',', '.')),
+            label: b.nome }
+        }));
+      }
       // Servidor já debitou em blocks[].value. Se o estado novo ainda não
       // chegou, debita local e sincroniza; se já chegou, não debita de novo.
       const recursoAgora = L.recursoDaMagia(ficha, b);

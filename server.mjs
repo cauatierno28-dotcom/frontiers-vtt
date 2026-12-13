@@ -114,6 +114,7 @@ function novaSala(name, pub) {
     chat: [], // {id,kind,authorId,authorName,text,rollId?,spell?,createdAt,revision}
     rolls: [], // registro oficial único {id,authorId,mode,dice,modifier,total,...}
     initiative: { round: 1, turnId: null, entries: [], call: null }, // ordem de turno simples
+    areas: [], // áreas de magia {id,ownerId,shape,x,y,x2,y2,layer,label}
     processed: {}, // "memberId:clientId" -> {revision,type,...ids} (idempotência)
   };
 }
@@ -191,7 +192,7 @@ function carregar() {
       room.revision = Number.isInteger(room.revision) ? room.revision : 1;
       room.tokens ||= []; room.walls ||= []; room.doors ||= [];
       room.handouts ||= []; room.sheets ||= {}; room.chat ||= [];
-      room.rolls ||= []; room.processed ||= {};
+      room.rolls ||= []; room.processed ||= {}; room.areas ||= [];
       if (!isObj(room.initiative) || !Array.isArray(room.initiative.entries))
         room.initiative = { round: 1, turnId: null, entries: [], call: null };
       room.initiative.call ??= null;
@@ -329,6 +330,15 @@ function criarEntradaIniciativa(room, autor, { token, name, ownerId, memberId, s
   return { entry, msg, roll };
 }
 
+function areaVisivel(member, room, area) {
+  if (ehMestre(member)) return true;
+  if (room.curtain) return false;
+  return area.layer !== "secreta";
+}
+function areasPara(member, room) {
+  return (room.areas || []).filter((a) => areaVisivel(member, room, a)).map(clone);
+}
+
 /** Estado completo da sala, filtrado para esta pessoa. */
 function estadoPara(member, room) {
   const mestre = ehMestre(member);
@@ -358,6 +368,7 @@ function estadoPara(member, room) {
     chat: room.chat.map((msg) => filtrarMensagem(member, room, msg)).filter(Boolean),
     rolls: room.rolls.map((r) => filtrarRolagem(member, r)).filter(Boolean),
     initiative: iniciativaPara(member, room),
+    areas: areasPara(member, room),
   };
 }
 
@@ -613,6 +624,10 @@ function aplicarAcao(room, member, type, payload) {
         }
       }
       const g = isObj(payload.grid) ? payload.grid : {};
+      const metros = g.metersPerCell ?? g.meters ?? room.map?.grid?.metersPerCell ?? 1.5;
+      if (num(metros) === null || num(metros) < 0.1 || num(metros) > 100) {
+        throw bad("grid.metersPerCell deve ficar entre 0,1 e 100.");
+      }
       room.map = {
         image,
         grid: {
@@ -620,6 +635,7 @@ function aplicarAcao(room, member, type, payload) {
           offsetX: num(g.offsetX) ?? 0,
           offsetY: num(g.offsetY) ?? 0,
           visible: g.visible !== false,
+          metersPerCell: num(metros),
         },
       };
       return {
@@ -1046,6 +1062,73 @@ function aplicarAcao(room, member, type, payload) {
       };
     }
 
+    case "area.add":
+    case "area.move":
+    case "area.remove":
+    case "area.clear": {
+      room.areas ||= [];
+      const respostaAreas = (extra = {}) => ({
+        resposta: { areas: areasPara(member, room), ...extra },
+        evento: "areas",
+        montar: (m) => ({ areas: areasPara(m, room) }),
+      });
+      if (type === "area.clear") {
+        const antes = room.areas.length;
+        room.areas = mestre ? [] : room.areas.filter((a) => a.ownerId !== member.id);
+        return respostaAreas({ removed: antes - room.areas.length });
+      }
+      const bruto = isObj(payload.area) ? payload.area : payload;
+      const id = str(bruto.id ?? payload.areaId, 80) || (type === "area.add" ? uid() : null);
+      if (!id) throw bad("Área precisa de id.");
+      const existente = room.areas.find((a) => a.id === id) || null;
+      const coordenada = (v) => {
+        const n = num(v);
+        return n !== null && n >= -20000 && n <= 40000 ? Math.round(n * 10) / 10 : null;
+      };
+      const geometria = (base = {}) => {
+        const shape = semAcento(bruto.shape ?? base.shape ?? "");
+        const forma = { circulo: "circle", circle: "circle", cone: "cone",
+          quadrado: "square", square: "square" }[shape];
+        const x = coordenada(bruto.x ?? base.x), y = coordenada(bruto.y ?? base.y);
+        const x2 = coordenada(bruto.x2 ?? base.x2), y2 = coordenada(bruto.y2 ?? base.y2);
+        if (!forma || [x, y, x2, y2].some((v) => v === null)) {
+          throw bad("Área precisa de shape circle/cone/square e coordenadas válidas.");
+        }
+        const distancia = Math.hypot(x2 - x, y2 - y);
+        if (distancia < 4 || distancia > 10000) throw bad("Tamanho da área inválido.");
+        return { shape: forma, x, y, x2, y2 };
+      };
+      if (type === "area.add") {
+        if (existente) throw new HttpError(409, "Já existe uma área com esse id.", "conflito");
+        if (room.areas.length >= 100) throw bad("Áreas demais na mesa (máx. 100).");
+        const layer = camadaDe(bruto);
+        if (layer === "secreta" && !mestre) {
+          throw forbidden("Só o mestre marca área na camada secreta.");
+        }
+        const area = {
+          id, ownerId: member.id, layer,
+          label: typeof bruto.label === "string" ? bruto.label.trim().slice(0, 60) || null : null,
+          ...geometria(), createdAt: now(),
+        };
+        room.areas.push(area);
+        return respostaAreas({ area: clone(area), areaId: id });
+      }
+      if (!existente) throw notFound("Área não encontrada.");
+      if (!mestre && existente.ownerId !== member.id) {
+        throw forbidden("Jogador só move/apaga a própria área.");
+      }
+      if (type === "area.remove") {
+        room.areas = room.areas.filter((a) => a.id !== id);
+        return respostaAreas({ areaId: id });
+      }
+      Object.assign(existente, geometria(existente));
+      if (bruto.label !== undefined) {
+        existente.label = typeof bruto.label === "string"
+          ? bruto.label.trim().slice(0, 60) || null : null;
+      }
+      return respostaAreas({ area: clone(existente), areaId: id });
+    }
+
     default:
       throw bad(`Ação desconhecida: ${type}`);
   }
@@ -1281,7 +1364,7 @@ async function rotaApi(req, res, url, partes) {
       const registro = { revision: room.revision, type, ...resultado.resposta };
       if (chave) {
         // Guarda só o resumo (ids/revisão), sem conteúdo que possa vazar depois.
-        const { message, roll, token, sheet, handout, map, walls, doors, initiative, entry, ...resumo } = registro;
+        const { message, roll, token, sheet, handout, map, walls, doors, initiative, entry, areas, area, ...resumo } = registro;
         room.processed[chave] = resumo;
         const chaves = Object.keys(room.processed);
         if (chaves.length > MAX_PROCESSED) {

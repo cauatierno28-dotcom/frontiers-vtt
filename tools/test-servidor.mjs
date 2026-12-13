@@ -539,6 +539,63 @@ async function main() {
     check("limpar zera lista, rodada e chamado",
       st.initiative.entries.length === 0 && st.initiative.round === 1 && !st.initiative.call);
 
+    // --- régua/área de magia + voltar (ações inversas) ----------------------
+    const mapaMetros = await acao(base, code, mestre, "map.set",
+      { image: null, grid: { size: 64, metersPerCell: 1.5 } });
+    check("metros por casa salva na grade (padrão 1,5 editável)",
+      mapaMetros.json.map.grid.metersPerCell === 1.5);
+    const areaAna = await acao(base, code, ana.memberId, "area.add",
+      { shape: "circle", x: 100, y: 100, x2: 228, y2: 100, label: "Bola de fogo" });
+    check("jogadora marca área circular e recebe a lista",
+      areaAna.status === 200 && areaAna.json.areas.some((a) => a.id === areaAna.json.areaId));
+    const evAreaBeto = await sseBeto.esperar((e) => e.event === "areas" &&
+      e.data.areas?.some((a) => a.id === areaAna.json.areaId));
+    check("área sincroniza por SSE para outro jogador", !!evAreaBeto);
+    st = await estado(base, code, espia.memberId);
+    check("espectador vê a área pública", st.areas.some((a) => a.id === areaAna.json.areaId));
+    const areaAlheia = await acao(base, code, beto.memberId, "area.move",
+      { id: areaAna.json.areaId, x: 0, y: 0, x2: 64, y2: 0 });
+    check("jogador não move área alheia (403)", areaAlheia.status === 403);
+    const areaMovida = await acao(base, code, ana.memberId, "area.move",
+      { id: areaAna.json.areaId, x: 164, y: 100, x2: 292, y2: 100 });
+    check("dona move/redimensiona a própria área",
+      areaMovida.status === 200 && areaMovida.json.area.x === 164);
+    const areaSecreta = await acao(base, code, mestre, "area.add",
+      { shape: "cone", x: 10, y: 10, x2: 138, y2: 10, layer: "secreta", label: "Armadilha" });
+    st = await estado(base, code, beto.memberId);
+    check("área secreta não vaza para jogador nem espectador",
+      !st.areas.some((a) => a.id === areaSecreta.json.areaId) &&
+      !JSON.stringify(st).includes("Armadilha"));
+    const areaSecretaJogador = await acao(base, code, ana.memberId, "area.add",
+      { shape: "square", x: 0, y: 0, x2: 64, y2: 64, layer: "secreta" });
+    check("jogador não marca área secreta (403)", areaSecretaJogador.status === 403);
+    const areaEspia = await acao(base, code, espia.memberId, "area.add",
+      { shape: "circle", x: 0, y: 0, x2: 64, y2: 0 });
+    check("espectador não marca área (403)", areaEspia.status === 403);
+    const areaInvalida = await acao(base, code, ana.memberId, "area.add",
+      { shape: "triangulo", x: 0, y: 0, x2: 64, y2: 0 });
+    check("forma de área inválida é 400", areaInvalida.status === 400);
+    // Voltar (Alt+Z) no cliente = ação inversa própria no servidor:
+    const desfeita = await acao(base, code, ana.memberId, "area.remove",
+      { id: areaAna.json.areaId });
+    check("voltar marcar área = remover a própria área",
+      desfeita.status === 200 && !desfeita.json.areas.some((a) => a.id === areaAna.json.areaId));
+    const refeita = await acao(base, code, ana.memberId, "area.add",
+      { id: areaAna.json.areaId, shape: "circle", x: 164, y: 100, x2: 292, y2: 100,
+        label: "Bola de fogo" });
+    check("voltar apagar área = recolocar com o mesmo id", refeita.status === 200);
+    const limparAna = await acao(base, code, ana.memberId, "area.clear", {});
+    check("limpar da jogadora tira só as dela, secreta do mestre fica",
+      limparAna.status === 200 &&
+      !limparAna.json.areas.some((a) => a.ownerId === ana.memberId));
+    st = await estado(base, code, mestre);
+    check("mestre segue vendo a área secreta após limpar da jogadora",
+      st.areas.some((a) => a.id === areaSecreta.json.areaId));
+    // área pública persistente p/ provar cortina + reinício abaixo
+    await acao(base, code, ana.memberId, "area.add",
+      { id: "area-persistente", shape: "square", x: 0, y: 0, x2: 128, y2: 128,
+        label: "Zona" });
+
     // --- cortina --------------------------------------------------------------
     await acao(base, code, mestre, "curtain", { on: true });
     // Mestre prepara a próxima sala atrás da cortina:
@@ -550,7 +607,8 @@ async function main() {
     st = await estado(base, code, ana.memberId);
     check("cortina: jogador recebe curtain:true sem mapa/tokens/paredes",
       st.curtain === true && st.map === null && st.tokens.length === 0 &&
-      st.walls.length === 0 && st.doors.length === 0);
+      st.walls.length === 0 && st.doors.length === 0 && st.areas.length === 0 &&
+      !JSON.stringify(st).includes("Zona"));
     check("cortina: handout novo não vaza, antigo continua",
       !st.handouts.some((h) => h.id === "novo") &&
       st.handouts.some((h) => h.id === "carta") &&
@@ -569,6 +627,7 @@ async function main() {
     check("cortina aberta devolve mapa, tokens e handout",
       st.curtain === false && st.map?.image.includes("mapa-secreto") &&
       st.tokens.some((t) => t.id === "tok-ana") &&
+      st.areas.some((a) => a.id === "area-persistente") &&
       st.handouts.some((h) => h.id === "novo"));
 
     // --- kick bloqueia retorno -------------------------------------------------
@@ -613,6 +672,8 @@ async function main() {
     check("após reiniciar, mestre segue vendo tudo",
       typeof stMestreR.rolls.find((r) => r.id === cega.json.rollId)?.total === "number" &&
       stMestreR.tokens.some((t) => t.id === "tok-secreto") &&
+      stMestreR.areas.some((a) => a.id === "area-persistente") &&
+      stMestreR.map.grid.metersPerCell === 1.5 &&
       stMestreR.sheets[ana.memberId]?.name === "Ana, a maga");
     const dupAposRestart = await acao(base, code, ana.memberId, "chat",
       { text: "só uma vez" }, "chat-1");

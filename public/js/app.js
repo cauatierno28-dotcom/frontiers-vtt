@@ -130,6 +130,24 @@
         listeners.slice().forEach(function (fn) { try { fn(state, 'initiative'); } catch (e) {} });
       } catch (e) {}
     });
+    es.addEventListener('areas', function (ev) {
+      try {
+        var d = JSON.parse(ev.data);
+        if (!state || !d || !Array.isArray(d.areas)) return;
+        state = Object.assign({}, state, { areas: d.areas,
+          revision: d.revision != null ? d.revision : state.revision });
+        listeners.slice().forEach(function (fn) { try { fn(state, 'areas'); } catch (e) {} });
+      } catch (e) {}
+    });
+    es.addEventListener('map.set', function (ev) {
+      try {
+        var d = JSON.parse(ev.data);
+        if (!state || !d || !('map' in d)) return;
+        state = Object.assign({}, state, { map: d.map,
+          revision: d.revision != null ? d.revision : state.revision });
+        listeners.slice().forEach(function (fn) { try { fn(state, 'map'); } catch (e) {} });
+      } catch (e) {}
+    });
     es.addEventListener('message', function (ev) { // tolerância: estado sem nome de evento
       try { var d = JSON.parse(ev.data); if (d && (d.tokens || d.members || d.code)) setState(d, 'sse'); } catch (e) {}
     });
