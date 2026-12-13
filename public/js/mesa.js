@@ -19,7 +19,7 @@
   var tool = 'move';           // move | wall | door | erase (só mestre)
   var draft = null;            // {x,y} primeiro ponto da parede/porta
   var visionLocal = null;      // null = segue estado/paredes; true/false = escolha do mestre
-  var chatSeen = 0, chatInit = false;
+  var chatSeen = 0, chatInit = false, chatTo = ''; // '' = todos; id = sussurro
   var handoutsSeen = null;     // Set de ids já conhecidos (p/ pop só de pista nova)
   var musicSrc = null, musicMuted = false;
   var hubSig = '';
@@ -507,13 +507,40 @@
   }
 
   /* ================= chat ================= */
+  function syncChatTo() {
+    var sel = $('#chat-to'); if (!sel) return;
+    var pessoas = members().filter(function (m) {
+      return m.id !== me().id && m.role !== 'espectador' && m.role !== 'spectator';
+    });
+    if (chatTo && !pessoas.some(function (m) { return m.id === chatTo; })) chatTo = '';
+    var html = '<option value="">👥 Todos</option>' + pessoas.map(function (m) {
+      return '<option value="' + esc(m.id) + '">🤫 ' + esc(m.name) + '</option>';
+    }).join('');
+    if (sel.innerHTML !== html) sel.innerHTML = html;
+    sel.value = chatTo;
+    sel.classList.toggle('whispering', !!chatTo);
+    var input = $('#chat-input');
+    if (input) input.placeholder = chatTo
+      ? 'Sussurrar para ' + (memberName(chatTo) || 'alguém') + '…' : 'Fala aí…';
+  }
   function renderChat() {
+    syncChatTo();
     var log = $('#chat-log'), msgs = S().chat || [];
     var nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 90;
     log.innerHTML = msgs.map(function (m) {
-      var from = memberName(m.from) || m.fromName || m.name || (typeof m.from === 'string' && m.from.length < 30 ? m.from : 'Alguém');
-      var mine = m.from === me().id || m.memberId === me().id;
+      var fromId = m.authorId || m.from || m.memberId;
+      var from = m.authorName || memberName(fromId) || m.fromName || m.name || 'Alguém';
+      var mine = fromId === me().id;
       if (m.kind === 'system') return '<div class="msg system">' + esc(m.text || '') + '</div>';
+      if (m.kind === 'whisper') {
+        var outro = mine ? m.toId : fromId;
+        var rotulo = mine ? '🤫 para ' + (m.toName || memberName(m.toId) || 'alguém')
+          : '🤫 de ' + from + ' · só você';
+        return '<div class="msg whisper' + (mine ? ' mine' : '') + '" tabindex="0" role="button" ' +
+          'data-whisper-to="' + esc(outro || '') + '" title="Tocar para responder no sussurro">' +
+          '<span class="from">' + esc(rotulo) + '</span>' +
+          '<span class="text">' + esc(m.text || '') + '</span></div>';
+      }
       var card = m.card;
       if (card || m.kind === 'roll' || m.kind === 'spell') {
         card = card || {};
@@ -1602,12 +1629,33 @@
     });
     $('#handout-pop-close').addEventListener('click', function () { $('#handout-pop').hidden = true; });
 
+    $('#chat-to').addEventListener('change', function (ev) {
+      chatTo = ev.target.value || '';
+      syncChatTo();
+      $('#chat-input').focus();
+    });
+    // Tocar num sussurro já deixa o outro lado selecionado p/ responder.
+    function responderSussurro(el) {
+      var id = el && el.getAttribute('data-whisper-to');
+      if (!id || id === me().id) return;
+      chatTo = id; syncChatTo();
+      $('#chat-input').focus();
+    }
+    $('#chat-log').addEventListener('click', function (ev) {
+      responderSussurro(ev.target.closest ? ev.target.closest('[data-whisper-to]') : null);
+    });
+    $('#chat-log').addEventListener('keydown', function (ev) {
+      if (ev.key !== 'Enter' && ev.key !== ' ') return;
+      var el = ev.target.closest ? ev.target.closest('[data-whisper-to]') : null;
+      if (el) { ev.preventDefault(); responderSussurro(el); }
+    });
     $('#chat-form').addEventListener('submit', function (ev) {
       ev.preventDefault();
       var input = $('#chat-input'), text = input.value.trim();
       if (!text) return;
       input.value = '';
-      App.act('chat', { text: text }, 'Mensagem não enviada.').catch(function () { input.value = text; });
+      var payload = chatTo ? { text: text, toId: chatTo } : { text: text };
+      App.act('chat', payload, 'Mensagem não enviada.').catch(function () { input.value = text; });
     });
 
     // ferramentas do token selecionado

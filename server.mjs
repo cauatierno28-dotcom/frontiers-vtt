@@ -229,6 +229,11 @@ function filtrarRolagem(member, roll) {
 }
 
 function filtrarMensagem(member, room, msg) {
+  // Sussurro: só remetente e destinatário. Mestre fora da conversa não
+  // espiona; terceiro/espectador nem sabe que existiu (state, SSE, histórico).
+  if (msg.kind === "whisper" && member.id !== msg.authorId && member.id !== msg.toId) {
+    return null;
+  }
   const roll = msg.rollId ? room.rolls.find((r) => r.id === msg.rollId) : null;
   if (msg.kind === "roll") {
     if (!roll) return null;
@@ -497,16 +502,37 @@ function aplicarAcao(room, member, type, payload) {
     case "chat": {
       const text = str(payload.text ?? payload.message, 2000);
       if (!text) throw bad("Mensagem vazia ou longa demais (máx. 2000).");
-      const msg = {
-        id: uid(), kind: "chat", authorId: member.id, authorName: member.name,
-        text, createdAt: now(), revision: room.revision,
-      };
+      // Sem destinatário = todos. Com toId = sussurro só p/ os dois.
+      const toId = str(payload.toId ?? payload.recipientId ?? payload.whisperTo, 80);
+      let msg;
+      if (toId) {
+        const destino = membro(room, toId);
+        if (!destino || destino.kicked) throw bad("Essa pessoa não está mais na sala.");
+        if (destino.id === member.id) throw bad("Sussurrar para você mesmo não precisa :)");
+        if (destino.role === "espectador") {
+          throw bad("Espectador só assiste e não recebe sussurro.");
+        }
+        msg = {
+          id: uid(), kind: "whisper", authorId: member.id, authorName: member.name,
+          toId: destino.id, toName: destino.name,
+          text, createdAt: now(), revision: room.revision,
+        };
+      } else {
+        msg = {
+          id: uid(), kind: "chat", authorId: member.id, authorName: member.name,
+          text, createdAt: now(), revision: room.revision,
+        };
+      }
       room.chat.push(msg);
       if (room.chat.length > MAX_CHAT) room.chat.splice(0, room.chat.length - MAX_CHAT);
       return {
         resposta: { message: clone(msg), messageId: msg.id },
         evento: "chat",
-        montar: () => ({ message: clone(msg) }),
+        // Filtrado por pessoa: sussurro alheio não gera evento nenhum.
+        montar: (m) => {
+          const visivel = filtrarMensagem(m, room, msg);
+          return visivel ? { message: visivel } : null;
+        },
       };
     }
 

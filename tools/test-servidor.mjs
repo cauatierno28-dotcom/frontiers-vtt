@@ -249,6 +249,49 @@ async function main() {
     const inicial = await sseBeto.esperar((e) => e.event === "state");
     check("SSE começa com state filtrado", !!inicial && inicial.data.state.code === code);
 
+    // --- sussurro: só remetente + destinatário, mestre não espiona -------
+    const segredoSussurro = "sussurro-secreto-ana-beto";
+    const sussurro = await acao(base, code, ana.memberId, "chat",
+      { text: segredoSussurro, toId: beto.memberId });
+    check("sussurro aceito e marcado com destinatário",
+      sussurro.status === 200 && sussurro.json.message?.kind === "whisper" &&
+      sussurro.json.message?.toId === beto.memberId, JSON.stringify(sussurro.json));
+    const evSussurro = await sseBeto.esperar((e) => e.event === "chat" &&
+      e.data.message?.text === segredoSussurro);
+    check("destinatário recebe sussurro por SSE", !!evSussurro);
+    await espera(350);
+    check("mestre e espectador não recebem sussurro alheio por SSE",
+      !JSON.stringify(sseMestre.eventos).includes(segredoSussurro) &&
+      !JSON.stringify(sseEspia.eventos).includes(segredoSussurro));
+    for (const [quem, id, ve] of [
+      ["remetente", ana.memberId, true], ["destinatário", beto.memberId, true],
+      ["terceiro", duda.memberId, false], ["espectador", espia.memberId, false],
+      ["mestre fora da conversa", mestre, false],
+    ]) {
+      const stQ = await estado(base, code, id);
+      check(`state do ${quem} ${ve ? "tem" : "não tem"} o sussurro`,
+        JSON.stringify(stQ).includes(segredoSussurro) === ve &&
+        stQ.chat.some((m) => m.kind === "whisper") === ve);
+    }
+    const sussurroSi = await acao(base, code, ana.memberId, "chat",
+      { text: "eu comigo", toId: ana.memberId });
+    const sussurroEsp = await acao(base, code, ana.memberId, "chat",
+      { text: "oi espectador", toId: espia.memberId });
+    const sussurroNinguem = await acao(base, code, ana.memberId, "chat",
+      { text: "oi ninguém", toId: "nao-existe" });
+    check("sussurro para si, espectador ou inexistente é recusado",
+      sussurroSi.status === 400 && sussurroEsp.status === 400 &&
+      sussurroNinguem.status === 400);
+    await acao(base, code, duda.memberId, "chat", { text: "chat público continua" });
+    st = await estado(base, code, espia.memberId);
+    check("chat público segue para todos, inclusive espectador",
+      st.chat.some((m) => m.text === "chat público continua"));
+    const sseDudaReconexao = conectarSse(base, code, duda.memberId);
+    sses.push(sseDudaReconexao);
+    const estadoReconexao = await sseDudaReconexao.esperar((e) => e.event === "state");
+    check("terceiro reconectando não recebe sussurro no state inicial",
+      !!estadoReconexao && !JSON.stringify(estadoReconexao.data).includes(segredoSussurro));
+
     // pública: todo mundo vê, total confere com as faces
     const pub = await acao(base, code, ana.memberId, "roll",
       { dice: [{ sides: 20, count: 1 }, { sides: 6, count: 2 }], modifier: 3, mode: "publica", label: "ataque" });
@@ -660,6 +703,8 @@ async function main() {
       !JSON.stringify(st).includes("segredo-reservado") &&
       !JSON.stringify(st).includes("segredo-cego") &&
       !st.tokens.some((t) => t.id === "tok-secreto"));
+    check("sussurro sobrevive ao reinício só para os dois",
+      st.chat.some((m) => m.kind === "whisper" && m.text === segredoSussurro));
     const stEsp2 = await estado(base, code, espia.memberId);
     check("sigilo após reiniciar: espectador idem",
       !JSON.stringify(stEsp2).includes("segredo-reservado") &&
@@ -669,6 +714,8 @@ async function main() {
     check("após reiniciar, autora da cega segue só com recibo",
       recibo2?.receipt === true && !("total" in recibo2));
     const stMestreR = await estado(base, code, mestre);
+    check("após reiniciar, mestre continua sem espionar sussurro alheio",
+      !JSON.stringify(stMestreR).includes(segredoSussurro));
     check("após reiniciar, mestre segue vendo tudo",
       typeof stMestreR.rolls.find((r) => r.id === cega.json.rollId)?.total === "number" &&
       stMestreR.tokens.some((t) => t.id === "tok-secreto") &&
