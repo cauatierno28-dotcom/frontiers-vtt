@@ -302,4 +302,9 @@ teste('exportar/importar campanha atrás do plugin, só mestre', () => {
   assert.ok(js.includes('campaign.import') && js.includes('Sem senha, sem sessão'));
 });
 
+teste('árvore de habilidades custom atrás do plugin', () => {
+  assert.ok(js.includes("pluginOn('skilltree')") && js.includes('skillTreeSectionHtml'));
+  assert.ok(js.includes('sem sistema imposto') && css.includes('.skilltree-node'));
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');

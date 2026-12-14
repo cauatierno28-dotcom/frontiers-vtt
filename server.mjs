@@ -1124,6 +1124,48 @@ function exigirPlugin(room, plugin) {
     throw new HttpError(403, `Plugin "${PLUGINS[plugin]}" está desligado nesta mesa. O mestre liga em Mais > Plugins.`, "plugin_desligado");
   }
 }
+
+function normalizarSkillTree(bruto) {
+  const nodes = [];
+  const ids = new Set();
+  for (const n of Array.isArray(bruto?.nodes) ? bruto.nodes : []) {
+    if (!isObj(n)) continue;
+    const id = str(n.id, 80), name = str(n.name ?? n.nome, 80);
+    const cost = intIn(n.cost ?? n.custo ?? 1, 0, 99);
+    if (!id || !name || cost === null || ids.has(id)) continue;
+    ids.add(id);
+    nodes.push({ id, name, icon: str(n.icon ?? n.icone, 8) || "🌿", cost,
+      requires: (Array.isArray(n.requires) ? n.requires : [])
+        .map((r) => str(r, 80)).filter((r) => r && r !== id).slice(0, 6),
+      effect: str(n.effect ?? n.efeito, 300) || "" });
+    if (nodes.length >= 120) break;
+  }
+  const validos = new Set(nodes.map((n) => n.id));
+  for (const n of nodes) n.requires = n.requires.filter((r) => validos.has(r));
+  const unlocked = {};
+  if (isObj(bruto?.unlocked)) for (const [mid, lista] of Object.entries(bruto.unlocked)) {
+    if (!Array.isArray(lista)) continue;
+    unlocked[mid] = [...new Set(lista.map((x) => str(x, 80)).filter((x) => validos.has(x)))];
+  }
+  return { nodes, unlocked };
+}
+function skillTreePara(member, room) {
+  if (!normalizarPlugins(room.plugins).skilltree) return null;
+  const tree = normalizarSkillTree(room.skillTree);
+  if (ehMestre(member)) return tree;
+  return { nodes: tree.nodes, unlocked: { [member.id]: tree.unlocked[member.id] || [] } };
+}
+function pontosHabilidade(room, memberId) {
+  const sheet = room.sheets?.[memberId];
+  if (!isObj(sheet)) return { sheet: null, bloco: null, pontos: 0 };
+  for (const lista of [sheet.blocos || [], sheet.blocks || []]) {
+    const bloco = lista.find((b) => isObj(b) &&
+      semAcento(b.nome || b.name || "") === "pontos de habilidade");
+    if (bloco) return { sheet, bloco, pontos: Math.max(0, num(bloco.valor ?? bloco.value) ?? 0) };
+  }
+  return { sheet, bloco: null, pontos: 0 };
+}
+
 function normalizarBestiario(lista) {
   if (!Array.isArray(lista)) return [];
   const out = [];
@@ -1348,6 +1390,7 @@ function exportarCampanha(room) {
     plugins: normalizarPlugins(room.plugins),
     bestiary: clone(normalizarBestiario(room.bestiary)),
     worldMap: clone(normalizarMapaMundi(room.worldMap)),
+    skillTree: clone(normalizarSkillTree(room.skillTree)),
     abilities: clone(normalizarHabilidades(room.abilities)),
     equipment: clone(normalizarEquipamentos(room.equipment)),
   };
@@ -1487,6 +1530,7 @@ function estadoPara(member, room) {
     plugins: pluginsPara(member, room),
     bestiary: mestre && normalizarPlugins(room.plugins).bestiary ? clone(normalizarBestiario(room.bestiary)) : [],
     worldMap: mapaMundiPara(member, room),
+    skillTree: skillTreePara(member, room),
     history: historicoPara(member, room),
     abilities: habilidadesPara(member, room),
     abilityUses: usosHabilidadePara(member, room),
@@ -3051,6 +3095,73 @@ function aplicarAcao(room, member, type, payload) {
     }
 
 
+
+    case "skilltree.node.add":
+    case "skilltree.node.remove":
+    case "skilltree.unlock":
+    case "skilltree.reset": {
+      exigirPlugin(room, "skilltree");
+      room.skillTree = normalizarSkillTree(room.skillTree);
+      const tree = room.skillTree;
+      const respostaTree = (extra = {}) => ({
+        resposta: { skillTree: skillTreePara(member, room), ...extra },
+        evento: "skilltree",
+        montar: (m) => ({ skillTree: skillTreePara(m, room), history: historicoPara(m, room) }),
+      });
+      if (type === "skilltree.node.add") {
+        if (!mestre) throw forbidden("Só o mestre monta a árvore.");
+        const name = str(payload.name ?? payload.nome, 80);
+        if (!name) throw bad("Nó precisa de nome.");
+        const cost = intIn(payload.cost ?? payload.custo ?? 1, 0, 99);
+        if (cost === null) throw bad("Custo deve ser 0–99 pontos.");
+        const existentes = new Set(tree.nodes.map((n) => n.id));
+        const requires = (Array.isArray(payload.requires) ? payload.requires : [payload.requires])
+          .map((r) => str(r, 80)).filter(Boolean);
+        if (requires.some((r) => !existentes.has(r)))
+          throw bad("Pré-requisito precisa ser um nó que já existe.");
+        if (tree.nodes.length >= 120) throw bad("Árvore cheia (120 nós).");
+        const node = { id: uid(), name, icon: str(payload.icon, 8) || "🌿",
+          cost, requires: [...new Set(requires)].slice(0, 6),
+          effect: str(payload.effect ?? payload.efeito, 300) || "" };
+        tree.nodes.push(node);
+        return respostaTree({ node });
+      }
+      if (type === "skilltree.node.remove") {
+        if (!mestre) throw forbidden("Só o mestre monta a árvore.");
+        const id = str(payload.nodeId ?? payload.id, 80);
+        tree.nodes = tree.nodes.filter((n) => n.id !== id);
+        for (const n of tree.nodes) n.requires = n.requires.filter((r) => r !== id);
+        for (const mid of Object.keys(tree.unlocked))
+          tree.unlocked[mid] = tree.unlocked[mid].filter((x) => x !== id);
+        return respostaTree();
+      }
+      if (type === "skilltree.reset") {
+        const alvo = mestre ? str(payload.memberId, 80) || member.id : member.id;
+        tree.unlocked[alvo] = [];
+        return respostaTree();
+      }
+      // unlock: gasta ponto da ficha, valida pré-requisitos no servidor
+      const node = tree.nodes.find((n) => n.id === str(payload.nodeId ?? payload.id, 80));
+      if (!node) throw notFound("Nó não encontrado.");
+      const meus = tree.unlocked[member.id] || (tree.unlocked[member.id] = []);
+      if (meus.includes(node.id)) throw bad("Já desbloqueado.");
+      const faltando = node.requires.filter((r) => !meus.includes(r));
+      if (faltando.length) {
+        const nomes = faltando.map((r) => tree.nodes.find((n) => n.id === r)?.name || r);
+        throw bad(`Falta desbloquear antes: ${nomes.join(", ")}.`);
+      }
+      const { sheet, bloco, pontos } = pontosHabilidade(room, member.id);
+      if (node.cost > 0 && pontos < node.cost)
+        throw bad(`Pontos insuficientes: tem ${pontos}, custa ${node.cost}. Suba de nível ou peça ao mestre.`);
+      if (node.cost > 0 && bloco) {
+        for (const lista of blocosDaFicha(sheet)) for (const b of lista)
+          if (isObj(b) && b.id === bloco.id) { b.valor = pontos - node.cost; b.value = b.valor; }
+      }
+      meus.push(node.id);
+      registrarHistorico(room, "habilidade",
+        `🌿 ${member.name} desbloqueou ${node.icon} ${node.name}.`);
+      return respostaTree({ node, pointsLeft: pontos - node.cost });
+    }
 
     case "bestiary.add":
     case "bestiary.remove":

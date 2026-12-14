@@ -1898,6 +1898,31 @@ async function main() {
       stMapa.rolls.some((r) => r.displayMode === "mapa"));
     await acao(base, code, ana.memberId, "dice.mode.set", { mode: "bandeja" });
 
+    // --- árvore de habilidades custom (plugin) ---------------------------
+    const treeSem = await acao(base, code, mestre, "skilltree.node.add", { name: "Raiz" });
+    check("árvore sem plugin é recusada", treeSem.status === 403);
+    await acao(base, code, mestre, "plugin.set", { plugin: "skilltree", on: true });
+    const noRaiz = await acao(base, code, mestre, "skilltree.node.add",
+      { name: "Golpe firme", icon: "⚔", cost: 1, effect: "+1 no dano (regra da mesa)" });
+    const filho = await acao(base, code, mestre, "skilltree.node.add",
+      { name: "Golpe duplo", cost: 1, requires: [noRaiz.json.node.id] });
+    check("mestre monta nós custom com pré-requisito",
+      raiz.status === 200 && filho.json.node.requires[0] === noRaiz.json.node.id);
+    const semReq = await acao(base, code, beto.memberId, "skilltree.unlock",
+      { nodeId: filho.json.node.id });
+    check("desbloquear sem pré-requisito é recusado", semReq.status === 400);
+    const abriu = await acao(base, code, beto.memberId, "skilltree.unlock",
+      { nodeId: noRaiz.json.node.id });
+    check("desbloquear gasta ponto da ficha",
+      abriu.status === 200 && abriu.json.pointsLeft >= 0);
+    const deNovo = await acao(base, code, beto.memberId, "skilltree.unlock",
+      { nodeId: noRaiz.json.node.id });
+    check("desbloquear de novo não gasta outra vez", deNovo.status === 400);
+    const stTreeAna = await estado(base, code, ana.memberId);
+    check("progresso alheio não vaza (só o próprio)",
+      !(stTreeAna.skillTree.unlocked[beto.memberId] || []).length &&
+      stTreeAna.skillTree.nodes.length === 2);
+
     // --- exportar/importar campanha (plugin) -------------------------------
     const expSem = await acao(base, code, mestre, "campaign.export", {});
     check("exportar sem plugin é recusado", expSem.status === 403);

@@ -3496,7 +3496,8 @@
     ['worldmap', '🌍 Mapa-múndi', 'Regiões clicáveis sobre a imagem do mundo'],
     ['search', '🔎 Busca na mesa', 'Achar token, item, pista e prop pelo nome'],
     ['history', '🕘 Histórico da sessão', 'Linha do tempo do que aconteceu na mesa'],
-    ['export', '📦 Exportar e importar campanha', 'Arquivo da campanha pra guardar ou trocar de mesa']
+    ['export', '📦 Exportar e importar campanha', 'Arquivo da campanha pra guardar ou trocar de mesa'],
+    ['skilltree', '🌿 Árvore de habilidades', 'Nós custom do mestre; desbloquear gasta ponto']
   ];
   function pluginOn(id) { return !!((S().plugins || {})[id]); }
   function pluginsSectionHtml() {
@@ -3699,6 +3700,75 @@
       });
     });
   }
+  function skillTreeSectionHtml() {
+    if (!pluginOn('skilltree')) return '';
+    var tree = S().skillTree || { nodes: [], unlocked: {} };
+    var meus = (tree.unlocked || {})[me().id] || [];
+    var porId = {};
+    (tree.nodes || []).forEach(function (n) { porId[n.id] = n; });
+    var html = '<section class="hub-section"><h3>🌿 Árvore de habilidades</h3>' +
+      '<p class="muted" style="margin:.2rem 0">Árvore montada pelo mestre, sem sistema imposto. ' +
+      'Desbloquear gasta Pontos de habilidade da tua ficha.</p>';
+    if (!(tree.nodes || []).length) html += '<p class="muted">Nenhum nó ainda.' +
+      (isMaster() ? ' Cria o primeiro abaixo.' : ' O mestre ainda não montou a árvore.') + '</p>';
+    html += '<div class="skilltree-grid">' + (tree.nodes || []).map(function (n) {
+      var aberto = meus.indexOf(n.id) !== -1;
+      var faltam = (n.requires || []).filter(function (r) { return meus.indexOf(r) === -1; });
+      var bloqueado = !aberto && faltam.length > 0;
+      return '<div class="skilltree-node' + (aberto ? ' aberto' : bloqueado ? ' bloqueado' : '') + '">' +
+        '<div class="skilltree-icone">' + esc(n.icon || '🌿') + '</div>' +
+        '<b>' + esc(n.name) + '</b>' +
+        '<span class="muted">' + (n.cost ? n.cost + ' ponto(s)' : 'grátis') + '</span>' +
+        ((n.requires || []).length ? '<span class="muted">requer: ' +
+          n.requires.map(function (r) { return esc((porId[r] || {}).name || r); }).join(', ') + '</span>' : '') +
+        (n.effect ? '<span>' + esc(n.effect) + '</span>' : '') +
+        (aberto ? '<span class="skilltree-ok">✓ desbloqueado</span>'
+          : '<button type="button" class="btn small primary" data-skill-unlock="' + esc(n.id) + '"' +
+            (bloqueado ? ' disabled title="Desbloqueia os pré-requisitos antes"' : '') + '>Desbloquear</button>') +
+        (isMaster() ? '<button type="button" class="icon-btn danger" data-skill-remove="' + esc(n.id) +
+          '" data-label="Apagar nó" aria-label="Apagar nó">✕</button>' : '') +
+        '</div>';
+    }).join('') + '</div>';
+    if (isMaster()) {
+      html += '<div class="hub-form"><input id="skill-name" maxlength="80" placeholder="Nome do nó (ex.: Golpe duplo)">' +
+        '<input id="skill-icon" maxlength="8" placeholder="Ícone 🌿" style="max-width:90px">' +
+        '<input id="skill-cost" type="number" min="0" max="99" value="1" aria-label="Custo em pontos">' +
+        '<select id="skill-requires" aria-label="Pré-requisito"><option value="">Sem pré-requisito</option>' +
+        (tree.nodes || []).map(function (n) {
+          return '<option value="' + esc(n.id) + '">Requer: ' + esc(n.name) + '</option>';
+        }).join('') + '</select>' +
+        '<input id="skill-effect" maxlength="300" placeholder="Efeito (texto livre teu)">' +
+        '<button type="button" class="btn primary" id="skill-add">🌿 Adicionar nó</button></div>';
+    }
+    return html + '</section>';
+  }
+  function wireSkillTree() {
+    document.querySelectorAll('[data-skill-unlock]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        App.act('skilltree.unlock', { nodeId: b.getAttribute('data-skill-unlock') },
+          'Não desbloqueou.').then(function (r) {
+            App.toast('🌿 ' + (r.node ? r.node.name : 'Habilidade') + ' desbloqueada!');
+            buildHub(true);
+          }).catch(function () {});
+      });
+    });
+    document.querySelectorAll('[data-skill-remove]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        App.act('skilltree.node.remove', { nodeId: b.getAttribute('data-skill-remove') },
+          'Não apagou.').then(function () { buildHub(true); }).catch(function () {});
+      });
+    });
+    on('skill-add', 'click', function () {
+      var req = (($('#skill-requires') || {}).value || '');
+      App.act('skilltree.node.add', {
+        name: (($('#skill-name') || {}).value || '').trim(),
+        icon: (($('#skill-icon') || {}).value || '').trim() || '🌿',
+        cost: Number((($('#skill-cost') || {}).value) || 1),
+        requires: req ? [req] : [],
+        effect: (($('#skill-effect') || {}).value || '').trim()
+      }, 'Não adicionou o nó.').then(function () { buildHub(true); }).catch(function () {});
+    });
+  }
   function historySectionHtml() {
     if (!pluginOn('history')) return '';
     var lista = (S().history || []).slice().reverse();
@@ -3772,6 +3842,7 @@
         '<div class="hub-row"><button type="button" class="btn primary" id="hub-ambush">' +
         'Revelar emboscada</button></div></section>';
     }
+    html += skillTreeSectionHtml();
     html += exportSectionHtml();
     html += historySectionHtml();
     html += searchSectionHtml();
@@ -4112,6 +4183,7 @@
     wireWorldMap();
     wireSearch();
     wireExport();
+    wireSkillTree();
     on('hub-ambush', 'click', function () {
       App.act('ambush.reveal', {}, 'Não consegui revelar a emboscada.')
         .then(function (r) { App.toast('👁 ' + (r.revealed || 0) + ' token(s) revelados!'); buildHub(true); })
