@@ -3515,7 +3515,8 @@
     ['movelimit', '👣 Movimento por turno', 'Casas por turno durante a iniciativa'],
     ['reaction', '↩ Reação e contra-ataque', 'Jogador propõe, mestre confirma'],
     ['terrain', '🧱 Cobertura e terreno difícil', 'Zonas no mapa com efeito real'],
-    ['crit', '🌟 Crítico com efeito', '20/1 natural ganha destaque na mesa']
+    ['crit', '🌟 Crítico com efeito', '20/1 natural ganha destaque na mesa'],
+    ['backpack', '🎒 Mochila com peso', 'Carga dos equipamentos e sobrecarga']
   ];
   function pluginOn(id) { return !!((S().plugins || {})[id]); }
   function pluginsSectionHtml() {
@@ -4002,6 +4003,34 @@
           esc(r.authorName || '') + (r.label ? ' · ' + esc(r.label) : '') + '</span></div>';
       }).join('') : '<p class="muted">Nenhum crítico ainda. Rola esse d20!</p>') + '</section>';
   }
+  function backpackSectionHtml() {
+    if (!pluginOn('backpack')) return '';
+    var bp = S().backpack || { capacity: 30, loads: {} };
+    var html = '<section class="hub-section"><h3>🎒 Mochila com peso</h3>' +
+      '<p class="muted" style="margin:.2rem 0">Peso vem dos equipamentos. Passou da capacidade, ' +
+      'o movimento por turno cai pela metade.</p>';
+    html += (S().members || []).map(function (m) {
+      var info = bp.loads[m.id] || { load: 0, capacity: bp.capacity, status: 'leve' };
+      var pct = Math.min(100, info.capacity ? info.load / info.capacity * 100 : 0);
+      var icone = info.status === 'sobrecarregado' ? '🥵' : info.status === 'pesado' ? '😮‍💨' : '🎒';
+      return '<div class="backpack-row"><span>' + icone + ' <b>' + esc(m.name) + '</b> ' +
+        esc(info.load) + '/' + esc(info.capacity) + ' kg · ' + esc(info.status) + '</span>' +
+        '<div class="backpack-bar"><div class="backpack-fill backpack-' + esc(info.status) +
+        '" style="width:' + pct + '%"></div></div></div>';
+    }).join('');
+    if (isMaster()) {
+      html += '<div class="hub-form"><input id="backpack-capacity" type="number" min="1" value="' +
+        esc(bp.capacity) + '" aria-label="Capacidade em kg pra todos">' +
+        '<button type="button" class="btn primary" id="backpack-set">Capacidade (kg)</button></div>';
+    }
+    return html + '</section>';
+  }
+  function wireBackpack() {
+    on('backpack-set', 'click', function () {
+      App.act('backpack.set', { capacity: Number((($('#backpack-capacity') || {}).value) || 30) },
+        'Não ajustou.').then(function () { buildHub(true); }).catch(function () {});
+    });
+  }
   function historySectionHtml() {
     if (!pluginOn('history')) return '';
     var lista = (S().history || []).slice().reverse();
@@ -4075,6 +4104,7 @@
         '<div class="hub-row"><button type="button" class="btn primary" id="hub-ambush">' +
         'Revelar emboscada</button></div></section>';
     }
+    html += backpackSectionHtml();
     html += critSectionHtml();
     html += terrainSectionHtml();
     html += reactionsSectionHtml();
@@ -4428,6 +4458,7 @@
     wireMoveLimit();
     wireReactions();
     wireTerrain();
+    wireBackpack();
     on('hub-ambush', 'click', function () {
       App.act('ambush.reveal', {}, 'Não consegui revelar a emboscada.')
         .then(function (r) { App.toast('👁 ' + (r.revealed || 0) + ' token(s) revelados!'); buildHub(true); })

@@ -361,6 +361,15 @@
         listeners.slice().forEach(function (fn) { try { fn(state, 'terrain'); } catch (e) {} });
       } catch (e) {}
     });
+    es.addEventListener('backpack', function (ev) {
+      try {
+        var d = JSON.parse(ev.data);
+        if (!state || !d || !('backpack' in d)) return;
+        state = Object.assign({}, state, { backpack: d.backpack,
+          revision: d.revision != null ? d.revision : state.revision });
+        listeners.slice().forEach(function (fn) { try { fn(state, 'backpack'); } catch (e) {} });
+      } catch (e) {}
+    });
     es.addEventListener('campaign', function (ev) {
       try {
         var d = JSON.parse(ev.data);

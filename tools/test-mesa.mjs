@@ -334,4 +334,9 @@ teste('crítico atrás do plugin com banner', () => {
   assert.ok(css.includes('.crit-banner'));
 });
 
+teste('mochila atrás do plugin com barra de carga', () => {
+  assert.ok(js.includes("pluginOn('backpack')") && js.includes('backpackSectionHtml'));
+  assert.ok(css.includes('.backpack-bar'));
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');

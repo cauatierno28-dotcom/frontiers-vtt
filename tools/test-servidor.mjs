@@ -2035,6 +2035,16 @@ async function main() {
     check("crítico reservado não vaza pra terceiro",
       !!critSecreto && !stCritBeto.rolls.some((r) => r.id === critSecreto.id));
 
+    // --- mochila com peso (plugin) ---------------------------------------
+    await acao(base, code, mestre, "plugin.set", { plugin: "backpack", on: true });
+    await acao(base, code, mestre, "backpack.set", { capacity: 1 });
+    const stMochila = await estado(base, code, ana.memberId);
+    check("carga soma peso dos equipamentos e marca pesado",
+      stMochila.backpack.loads[ana.memberId].load >= 1.5 &&
+      stMochila.backpack.loads[ana.memberId].status !== "leve",
+      JSON.stringify(stMochila.backpack.loads[ana.memberId]));
+    await acao(base, code, mestre, "backpack.set", { capacity: 30 });
+
     // --- exportar/importar campanha (plugin) -------------------------------
     const expSem = await acao(base, code, mestre, "campaign.export", {});
     check("exportar sem plugin é recusado", expSem.status === 403);

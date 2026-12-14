@@ -1276,6 +1276,32 @@ function bonusCobertura(room, token) {
   return zonaDoToken(room, token, "cobertura") ? 2 : 0;
 }
 
+
+function normalizarBackpack(bruto) {
+  const capacities = {};
+  if (isObj(bruto?.capacities)) for (const [k, v] of Object.entries(bruto.capacities)) {
+    const n = num(v); if (n !== null && n > 0) capacities[k] = Math.min(n, 10000);
+  }
+  return { capacity: Math.max(1, Math.min(10000, num(bruto?.capacity) ?? 30)), capacities };
+}
+function cargaMochila(room, memberId) {
+  return normalizarEquipamentos(room.equipment)
+    .filter((e) => e.ownerId === memberId)
+    .reduce((a, e) => a + (e.weight || 0), 0);
+}
+function backpackPara(member, room) {
+  if (!normalizarPlugins(room.plugins).backpack) return null;
+  const cfg = normalizarBackpack(room.backpack);
+  const loads = {};
+  for (const m of room.members.filter((x) => !x.kicked)) {
+    const capacity = cfg.capacities[m.id] ?? cfg.capacity;
+    const load = Math.round(cargaMochila(room, m.id) * 10) / 10;
+    loads[m.id] = { load, capacity,
+      status: load > capacity * 1.5 ? "sobrecarregado" : load > capacity ? "pesado" : "leve" };
+  }
+  return { capacity: cfg.capacity, capacities: cfg.capacities, loads };
+}
+
 function normalizarBestiario(lista) {
   if (!Array.isArray(lista)) return [];
   const out = [];
@@ -1648,6 +1674,7 @@ function estadoPara(member, room) {
     moveLimit: moveLimitPara(member, room),
     reactions: reactionsPara(member, room),
     terrain: terrainPara(member, room),
+    backpack: backpackPara(member, room),
     history: historicoPara(member, room),
     abilities: habilidadesPara(member, room),
     abilityUses: usosHabilidadePara(member, room),
@@ -2154,6 +2181,12 @@ function aplicarAcao(room, member, type, payload) {
           const destino = { ...existente, x: num(campos.x) ?? existente.x, y: num(campos.y) ?? existente.y };
           if (zonaDoToken(room, destino, "dificil")) casas *= 2; // terreno difícil custa o dobro
           const usado = limite.used[ini.turnId] || 0;
+          if (normalizarPlugins(room.plugins).backpack && existente.ownerId) {
+            const cfgMochila = normalizarBackpack(room.backpack);
+            const capacidade = cfgMochila.capacities[existente.ownerId] ?? cfgMochila.capacity;
+            if (cargaMochila(room, existente.ownerId) > capacidade)
+              limite.cells = Math.max(1, Math.floor(limite.cells / 2)); // mochila pesada: metade
+          }
           if (usado + casas > limite.cells + 0.01)
             throw bad(`Movimento acabou: restam ${Math.max(0, limite.cells - usado).toFixed(1)} casa(s) neste turno.`);
           limite.used[ini.turnId] = usado + casas;
@@ -3482,6 +3515,20 @@ function aplicarAcao(room, member, type, payload) {
       room.terrain = room.terrain.filter((z) => z.id !== str(payload.zoneId ?? payload.id, 80));
       return { resposta: { terrain: terrainPara(member, room) },
         evento: "terrain", montar: (m) => ({ terrain: terrainPara(m, room) }) };
+    }
+
+    case "backpack.set": {
+      exigirPlugin(room, "backpack");
+      if (!mestre) throw forbidden("Só o mestre ajusta a capacidade.");
+      room.backpack = normalizarBackpack(room.backpack);
+      const capacity = num(payload.capacity ?? payload.capacidade);
+      if (capacity === null || capacity < 1 || capacity > 10000)
+        throw bad("Capacidade: 1–10000 kg.");
+      const alvo = str(payload.memberId, 80);
+      if (alvo) room.backpack.capacities[alvo] = capacity;
+      else room.backpack.capacity = capacity;
+      return { resposta: { backpack: backpackPara(member, room) },
+        evento: "backpack", montar: (m) => ({ backpack: backpackPara(m, room) }) };
     }
 
     case "bestiary.add":

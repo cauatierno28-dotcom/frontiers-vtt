@@ -693,3 +693,9 @@ input[type="range"]{width:100%;min-height:44px;accent-color:var(--purple)}
 .crit-falha{background:linear-gradient(135deg,#5b1220,#2b060e);color:#ffd9d9;border:2px solid #e05252}
 @keyframes crit-pop{from{transform:translateX(-50%) scale(.6);opacity:0}to{transform:translateX(-50%) scale(1);opacity:1}}
 @media (prefers-reduced-motion:reduce){.crit-banner{animation:none}}
+
+.backpack-row{margin:.45rem 0}
+.backpack-bar{height:10px;border-radius:6px;background:rgba(255,255,255,.10);overflow:hidden;margin-top:.2rem}
+.backpack-fill{height:100%;border-radius:6px;background:#7ee2a8;transition:width .3s}
+.backpack-pesado{background:#fbbf24}
+.backpack-sobrecarregado{background:#f87171}
