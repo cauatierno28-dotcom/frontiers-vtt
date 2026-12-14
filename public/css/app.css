@@ -687,3 +687,9 @@ input[type="range"]{width:100%;min-height:44px;accent-color:var(--purple)}
 .terrain-dificil{border-color:rgba(251,191,36,.85);background:rgba(180,120,20,.18)}
 .terrain-perigoso{border-color:rgba(248,113,113,.9);background:rgba(190,40,40,.18)}
 .terrain-zone.secret{opacity:.55}
+
+.crit-banner{position:absolute;left:50%;top:16%;transform:translateX(-50%);z-index:80;padding:.8rem 1.3rem;border-radius:18px;font-weight:900;font-size:clamp(1.05rem,4.5vw,1.6rem);pointer-events:none;box-shadow:0 14px 40px rgba(0,0,0,.55);animation:crit-pop .45s ease-out}
+.crit-critico{background:linear-gradient(135deg,#f6c453,#b97e10);color:#2a1d00;border:2px solid #ffe89a}
+.crit-falha{background:linear-gradient(135deg,#5b1220,#2b060e);color:#ffd9d9;border:2px solid #e05252}
+@keyframes crit-pop{from{transform:translateX(-50%) scale(.6);opacity:0}to{transform:translateX(-50%) scale(1);opacity:1}}
+@media (prefers-reduced-motion:reduce){.crit-banner{animation:none}}

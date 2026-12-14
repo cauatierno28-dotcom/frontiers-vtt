@@ -2014,6 +2014,27 @@ async function main() {
     await acao(base, code, mestre, "terrain.remove", { zoneId: zona.json.zone.id });
     await acao(base, code, mestre, "terrain.remove", { zoneId: zonaSecreta.json.zone.id });
 
+    // --- crítico com efeito (plugin) -------------------------------------
+    await acao(base, code, mestre, "plugin.set", { plugin: "crit", on: true });
+    let critRoll = null;
+    for (let i = 0; i < 30 && !critRoll; i++) {
+      const r = await acao(base, code, ana.memberId, "roll",
+        { dice: [{ sides: 20, count: 10 }], mode: "publica", clientId: "crit-" + i });
+      if (r.json.roll.crit) critRoll = r.json.roll;
+    }
+    const stCrit = await estado(base, code, beto.memberId);
+    check("20/1 natural ganha destaque público",
+      !!critRoll && stCrit.chat.some((m) => /CRÍTICO|FALHA CRÍTICA/.test(m.text || "")));
+    let critSecreto = null;
+    for (let i = 0; i < 30 && !critSecreto; i++) {
+      const r = await acao(base, code, ana.memberId, "roll",
+        { dice: [{ sides: 20, count: 10 }], mode: "reservada", clientId: "crits-" + i });
+      if (r.json.roll.crit) critSecreto = r.json.roll;
+    }
+    const stCritBeto = await estado(base, code, beto.memberId);
+    check("crítico reservado não vaza pra terceiro",
+      !!critSecreto && !stCritBeto.rolls.some((r) => r.id === critSecreto.id));
+
     // --- exportar/importar campanha (plugin) -------------------------------
     const expSem = await acao(base, code, mestre, "campaign.export", {});
     check("exportar sem plugin é recusado", expSem.status === 403);

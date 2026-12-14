@@ -3514,7 +3514,8 @@
     ['qrinvite', '🔳 Convite com QR code', 'Aponta a câmera e entra na mesa'],
     ['movelimit', '👣 Movimento por turno', 'Casas por turno durante a iniciativa'],
     ['reaction', '↩ Reação e contra-ataque', 'Jogador propõe, mestre confirma'],
-    ['terrain', '🧱 Cobertura e terreno difícil', 'Zonas no mapa com efeito real']
+    ['terrain', '🧱 Cobertura e terreno difícil', 'Zonas no mapa com efeito real'],
+    ['crit', '🌟 Crítico com efeito', '20/1 natural ganha destaque na mesa']
   ];
   function pluginOn(id) { return !!((S().plugins || {})[id]); }
   function pluginsSectionHtml() {
@@ -3990,6 +3991,17 @@
       }, 'Não marcou a zona.').then(function () { buildHub(true); }).catch(function () {});
     });
   }
+  function critSectionHtml() {
+    if (!pluginOn('crit')) return '';
+    var crits = (S().rolls || []).filter(function (r) { return r.crit; }).slice(-6).reverse();
+    return '<section class="hub-section"><h3>🌟 Crítico com efeito</h3>' +
+      '<p class="muted" style="margin:.2rem 0">20 natural comemora na tela de todos; 1 natural também aparece. ' +
+      'Rolagem secreta continua secreta.</p>' +
+      (crits.length ? crits.map(function (r) {
+        return '<div class="history-row"><span>' + (r.crit === 'critico' ? '🌟' : '💀') + '</span><span>' +
+          esc(r.authorName || '') + (r.label ? ' · ' + esc(r.label) : '') + '</span></div>';
+      }).join('') : '<p class="muted">Nenhum crítico ainda. Rola esse d20!</p>') + '</section>';
+  }
   function historySectionHtml() {
     if (!pluginOn('history')) return '';
     var lista = (S().history || []).slice().reverse();
@@ -4063,6 +4075,7 @@
         '<div class="hub-row"><button type="button" class="btn primary" id="hub-ambush">' +
         'Revelar emboscada</button></div></section>';
     }
+    html += critSectionHtml();
     html += terrainSectionHtml();
     html += reactionsSectionHtml();
     html += moveLimitSectionHtml();
@@ -5198,8 +5211,32 @@
       renderRAF = null; renderNow();
     });
   }
+  var critVistos = null;
+  function checarCriticos() {
+    if (!pluginOn('crit')) return;
+    var rolls = S().rolls || [];
+    if (critVistos === null) { // primeira carga: não comemora passado
+      critVistos = {};
+      rolls.forEach(function (r) { critVistos[r.id] = 1; });
+      return;
+    }
+    rolls.forEach(function (r) {
+      if (critVistos[r.id]) return;
+      critVistos[r.id] = 1;
+      if (!r.crit) return;
+      var layer = $('#float-layer'); if (!layer) return;
+      var el = document.createElement('div');
+      el.className = 'crit-banner crit-' + r.crit;
+      el.textContent = r.crit === 'critico'
+        ? '🌟 CRÍTICO! ' + (r.authorName || '') + ' tirou 20!'
+        : '💀 FALHA CRÍTICA! ' + (r.authorName || '') + ' tirou 1…';
+      layer.appendChild(el);
+      setTimeout(function () { el.remove(); }, reducedMotion() ? 1600 : 3200);
+    });
+  }
   function renderNow() {
     if ($('#table').hidden) return;
+    checarCriticos();
     ensureMapImage();
     renderTop();
     drawMap();

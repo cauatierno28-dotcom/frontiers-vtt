@@ -1751,6 +1751,11 @@ function sortearRolagem(member, payload) {
 
 function registrarRolagem(room, member, roll, textoChat) {
   roll.revision = room.revision;
+  // Crítico com efeito (plugin): 20/1 natural no d20 ganha destaque.
+  if (normalizarPlugins(room.plugins).crit) {
+    const d20s = roll.dice.filter((g) => g.sides === 20).flatMap((g) => g.results);
+    roll.crit = d20s.includes(20) ? "critico" : d20s.includes(1) ? "falha" : null;
+  }
   room.rolls.push(roll);
   if (room.rolls.length > MAX_ROLLS) room.rolls.splice(0, room.rolls.length - MAX_ROLLS);
   const msg = {
@@ -1764,6 +1769,19 @@ function registrarRolagem(room, member, roll, textoChat) {
   registrarHistorico(room, "rolagem",
     `🎲 ${member.name} rolou ${roll.label || dadosTxt}: ${roll.total}.`,
     roll.mode === "publica" ? {} : { onlyIds: [member.id], secret: true });
+  if (roll.crit) {
+    const textoCrit = roll.crit === "critico"
+      ? `🌟 CRÍTICO! ${member.name} tirou 20 natural${roll.label ? ` em ${roll.label}` : ""}!`
+      : `💀 FALHA CRÍTICA! ${member.name} tirou 1 natural${roll.label ? ` em ${roll.label}` : ""}.`;
+    registrarHistorico(room, "critico", textoCrit,
+      roll.mode === "publica" ? {} : { onlyIds: [member.id], secret: true });
+    if (roll.mode === "publica") {
+      room.chat.push({ id: uid(), kind: "system", authorId: member.id,
+        authorName: member.name, text: textoCrit,
+        createdAt: now(), revision: room.revision });
+      if (room.chat.length > MAX_CHAT) room.chat.splice(0, room.chat.length - MAX_CHAT);
+    }
+  }
   return msg;
 }
 

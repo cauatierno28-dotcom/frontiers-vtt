@@ -329,4 +329,9 @@ teste('terreno atrás do plugin com camada no mapa', () => {
   assert.ok(css.includes('.terrain-cobertura'));
 });
 
+teste('crítico atrás do plugin com banner', () => {
+  assert.ok(js.includes("pluginOn('crit')") && js.includes('checarCriticos'));
+  assert.ok(css.includes('.crit-banner'));
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');
