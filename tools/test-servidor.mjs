@@ -1966,6 +1966,28 @@ async function main() {
     await acao(base, code, mestre, "plugin.set", { plugin: "movelimit", on: false });
     await acao(base, code, mestre, "initiative.clear", {});
 
+    // --- reação/contra-ataque (plugin) -----------------------------------
+    const reacaoSem = await acao(base, code, ana.memberId, "reaction.propose",
+      { targetTokenId: "tok-beto" });
+    check("reação sem plugin é recusada", reacaoSem.status === 403);
+    await acao(base, code, mestre, "plugin.set", { plugin: "reaction", on: true });
+    const proposta = await acao(base, code, ana.memberId, "reaction.propose",
+      { targetTokenId: "tok-beto", kind: "contra-ataque", attackMod: 50, damageSides: 6 });
+    const stReacaoBeto = await estado(base, code, beto.memberId);
+    check("proposta pendente só autora e mestre veem",
+      proposta.status === 200 &&
+      !stReacaoBeto.reactions.some((r) => r.id === proposta.json.reaction.id));
+    const confirmou = await acao(base, code, mestre, "reaction.confirm",
+      { reactionId: proposta.json.reaction.id });
+    check("mestre confirma: rolagem oficial acerta e aplica dano",
+      confirmou.status === 200 && confirmou.json.reaction.result.hit &&
+      confirmou.json.reaction.result.damage >= 1);
+    const proposta2 = await acao(base, code, ana.memberId, "reaction.propose",
+      { targetTokenId: "tok-beto" });
+    const recusou = await acao(base, code, mestre, "reaction.reject",
+      { reactionId: proposta2.json.reaction.id });
+    check("mestre pode recusar reação", recusou.json.reaction.status === "recusada");
+
     // --- exportar/importar campanha (plugin) -------------------------------
     const expSem = await acao(base, code, mestre, "campaign.export", {});
     check("exportar sem plugin é recusado", expSem.status === 403);

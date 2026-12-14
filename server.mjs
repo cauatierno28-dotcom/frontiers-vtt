@@ -1218,6 +1218,33 @@ function moveLimitPara(member, room) {
   return clone(normalizarMoveLimit(room.moveLimit));
 }
 
+
+function normalizarReactions(lista) {
+  const out = [];
+  for (const r of Array.isArray(lista) ? lista : []) {
+    if (!isObj(r) || !str(r.id, 80)) continue;
+    out.push({ id: r.id, fromId: r.fromId || null, fromName: str(r.fromName, 80) || "",
+      kind: ["contra-ataque", "esquiva", "bloqueio", "outra"].includes(r.kind) ? r.kind : "contra-ataque",
+      targetTokenId: r.targetTokenId || null, targetName: str(r.targetName, 80) || "",
+      attackMod: intIn(r.attackMod ?? 0, -99, 99) ?? 0,
+      damageSides: [4, 6, 8, 10, 12, 20].includes(r.damageSides) ? r.damageSides : 6,
+      damageCount: intIn(r.damageCount ?? 1, 1, 10) ?? 1,
+      damageMod: intIn(r.damageMod ?? 0, -99, 99) ?? 0,
+      text: str(r.text, 200) || "",
+      status: ["pendente", "confirmada", "recusada"].includes(r.status) ? r.status : "pendente",
+      result: isObj(r.result) ? r.result : null,
+      createdAt: r.createdAt || now(), resolvedAt: r.resolvedAt || null });
+    if (out.length >= 40) break;
+  }
+  return out;
+}
+function reactionsPara(member, room) {
+  if (!normalizarPlugins(room.plugins).reaction) return null;
+  const lista = normalizarReactions(room.reactions);
+  if (ehMestre(member)) return lista;
+  return lista.filter((r) => r.fromId === member.id || r.status !== "pendente");
+}
+
 function normalizarBestiario(lista) {
   if (!Array.isArray(lista)) return [];
   const out = [];
@@ -1587,6 +1614,7 @@ function estadoPara(member, room) {
     skillTree: skillTreePara(member, room),
     quests: questsPara(member, room),
     moveLimit: moveLimitPara(member, room),
+    reactions: reactionsPara(member, room),
     history: historicoPara(member, room),
     abilities: habilidadesPara(member, room),
     abilityUses: usosHabilidadePara(member, room),
@@ -3312,6 +3340,74 @@ function aplicarAcao(room, member, type, payload) {
       return { resposta: { moveLimit: moveLimitPara(member, room) },
         evento: "movelimit",
         montar: (m) => ({ moveLimit: moveLimitPara(m, room) }) };
+    }
+
+    case "reaction.propose":
+    case "reaction.confirm":
+    case "reaction.reject": {
+      exigirPlugin(room, "reaction");
+      room.reactions = normalizarReactions(room.reactions);
+      const respostaReacao = (extra = {}) => ({
+        resposta: { reactions: reactionsPara(member, room), ...extra },
+        evento: "reactions",
+        montar: (m) => ({ reactions: reactionsPara(m, room),
+          tokens: room.tokens.filter((t) => tokenVisivel(m, room, t)).map((t) => tokenPara(m, t)),
+          history: historicoPara(m, room) }),
+      });
+      if (type === "reaction.propose") {
+        const token = room.tokens.find((t) => t.id === str(payload.targetTokenId, 80));
+        if (!token) throw notFound("Alvo não encontrado.");
+        if (!mestre && token.layer === "secreta") throw notFound("Alvo não encontrado.");
+        const reacao = { id: uid(), fromId: member.id, fromName: member.name,
+          kind: ["contra-ataque", "esquiva", "bloqueio", "outra"].includes(payload.kind)
+            ? payload.kind : "contra-ataque",
+          targetTokenId: token.id, targetName: token.name || "Alvo",
+          attackMod: intIn(payload.attackMod ?? 0, -99, 99) ?? 0,
+          damageSides: [4, 6, 8, 10, 12, 20].includes(payload.damageSides) ? payload.damageSides : 6,
+          damageCount: intIn(payload.damageCount ?? 1, 1, 10) ?? 1,
+          damageMod: intIn(payload.damageMod ?? 0, -99, 99) ?? 0,
+          text: str(payload.text, 200) || "", status: "pendente",
+          result: null, createdAt: now(), resolvedAt: null };
+        room.reactions.push(reacao);
+        return respostaReacao({ reaction: reacao });
+      }
+      if (!mestre) throw forbidden("Só o mestre confirma reação.");
+      const reacao = room.reactions.find((r) => r.id === str(payload.reactionId ?? payload.id, 80));
+      if (!reacao) throw notFound("Reação não encontrada.");
+      if (reacao.status !== "pendente") throw bad("Reação já resolvida.");
+      reacao.resolvedAt = now();
+      if (type === "reaction.reject") {
+        reacao.status = "recusada";
+        return respostaReacao({ reaction: reacao });
+      }
+      const token = room.tokens.find((t) => t.id === reacao.targetTokenId);
+      if (!token) throw notFound("Alvo saiu da mesa.");
+      const ataque = sortearRolagem(member, { dice: [{ sides: 20, count: 1 }],
+        modifier: reacao.attackMod, mode: "publica",
+        label: `Reação — ${reacao.fromName}` });
+      registrarRolagem(room, member, ataque);
+      const defesa = defesaDoToken(room, token) ?? 10;
+      const acertou = ataque.total >= defesa;
+      let dano = 0;
+      if (acertou && reacao.kind === "contra-ataque") {
+        const rolDano = sortearRolagem(member, {
+          dice: [{ sides: reacao.damageSides, count: reacao.damageCount }],
+          modifier: reacao.damageMod, mode: "publica", label: "Dano da reação" });
+        registrarRolagem(room, member, rolDano);
+        dano = Math.max(0, rolDano.total);
+        sincronizarVidaDoToken(room, token);
+        if (token.hp && dano) {
+          token.hp = { ...token.hp, current: Math.max(0, token.hp.current - dano) };
+          gravarVidaNaFicha(room, token);
+        }
+      }
+      reacao.status = "confirmada";
+      reacao.result = { attackTotal: ataque.total, defense: defesa, hit: acertou, damage: dano };
+      registrarHistorico(room, "reacao",
+        `↩ ${reacao.fromName} reagiu (${reacao.kind}) em ${reacao.targetName}: ` +
+        (acertou ? `acertou ${ataque.total} vs ${defesa}${dano ? `, ${dano} de dano` : ""}.`
+                 : `errou ${ataque.total} vs ${defesa}.`));
+      return respostaReacao({ reaction: reacao });
     }
 
     case "bestiary.add":

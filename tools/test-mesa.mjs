@@ -320,4 +320,8 @@ teste('movimento por turno atrás do plugin', () => {
   assert.ok(js.includes("pluginOn('movelimit')") && js.includes('moveLimitSectionHtml'));
 });
 
+teste('reação atrás do plugin com confirmação', () => {
+  assert.ok(js.includes("pluginOn('reaction')") && js.includes('reactionsSectionHtml'));
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');

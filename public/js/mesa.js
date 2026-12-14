@@ -3500,7 +3500,8 @@
     ['skilltree', '🌿 Árvore de habilidades', 'Nós custom do mestre; desbloquear gasta ponto'],
     ['quests', '📜 Missões da campanha', 'Objetivos com recompensa pra mesa'],
     ['qrinvite', '🔳 Convite com QR code', 'Aponta a câmera e entra na mesa'],
-    ['movelimit', '👣 Movimento por turno', 'Casas por turno durante a iniciativa']
+    ['movelimit', '👣 Movimento por turno', 'Casas por turno durante a iniciativa'],
+    ['reaction', '↩ Reação e contra-ataque', 'Jogador propõe, mestre confirma']
   ];
   function pluginOn(id) { return !!((S().plugins || {})[id]); }
   function pluginsSectionHtml() {
@@ -3870,6 +3871,65 @@
         .then(function () { App.toast('👣 Movimento renovado!'); buildHub(true); }).catch(function () {});
     });
   }
+  function reactionsSectionHtml() {
+    if (!pluginOn('reaction')) return '';
+    var lista = S().reactions || [];
+    var html = '<section class="hub-section"><h3>↩ Reação e contra-ataque</h3>' +
+      '<p class="muted" style="margin:.2rem 0">Propõe a reação; o mestre confirma e o dado oficial decide.</p>';
+    html += lista.slice().reverse().map(function (r) {
+      var estado = r.status === 'pendente' ? '⏳ aguardando o mestre'
+        : r.status === 'recusada' ? '✖ recusada'
+        : r.result ? (r.result.hit ? '✅ acertou ' + r.result.attackTotal + ' vs ' + r.result.defense +
+            (r.result.damage ? ' · ' + r.result.damage + ' de dano' : '')
+          : '💨 errou ' + r.result.attackTotal + ' vs ' + r.result.defense) : '✅ confirmada';
+      return '<div class="ini-row"><span class="who"><b>' + esc(r.fromName) + ' · ' + esc(r.kind) +
+        ' → ' + esc(r.targetName) + '</b><span>' + esc(estado) +
+        (r.text ? ' · ' + esc(r.text) : '') + '</span></span>' +
+        (isMaster() && r.status === 'pendente'
+          ? '<button type="button" class="btn small primary" data-reaction-confirm="' + esc(r.id) + '">Confirmar</button>' +
+            '<button type="button" class="btn small" data-reaction-reject="' + esc(r.id) + '">Recusar</button>'
+          : '') + '</div>';
+    }).join('');
+    var tokens = (S().tokens || []).filter(function (t) { return t.layer !== 'secreta' || isMaster(); });
+    html += '<div class="hub-form"><select id="reaction-target" aria-label="Alvo">' +
+      tokens.map(function (t) {
+        return '<option value="' + esc(t.id) + '">' + esc(t.name || 'Token') + '</option>';
+      }).join('') + '</select>' +
+      '<select id="reaction-kind" aria-label="Tipo de reação">' +
+      '<option value="contra-ataque">Contra-ataque</option><option value="esquiva">Esquiva</option>' +
+      '<option value="bloqueio">Bloqueio</option><option value="outra">Outra</option></select>' +
+      '<input id="reaction-mod" type="number" value="0" aria-label="Bônus do ataque">' +
+      '<input id="reaction-damage" type="number" min="1" max="10" value="1" aria-label="Dados de dano">' +
+      '<select id="reaction-sides" aria-label="Dado de dano">' +
+      [4, 6, 8, 10, 12, 20].map(function (d) {
+        return '<option value="' + d + '"' + (d === 6 ? ' selected' : '') + '>d' + d + '</option>';
+      }).join('') + '</select>' +
+      '<button type="button" class="btn primary" id="reaction-propose">↩ Propor reação</button></div>';
+    return html + '</section>';
+  }
+  function wireReactions() {
+    [['data-reaction-confirm', 'reaction.confirm'], ['data-reaction-reject', 'reaction.reject']]
+      .forEach(function (t) {
+        document.querySelectorAll('[' + t[0] + ']').forEach(function (b) {
+          b.addEventListener('click', function () {
+            App.act(t[1], { reactionId: b.getAttribute(t[0]) }, 'Não resolveu.')
+              .then(function () { buildHub(true); }).catch(function () {});
+          });
+        });
+      });
+    on('reaction-propose', 'click', function () {
+      App.act('reaction.propose', {
+        targetTokenId: (($('#reaction-target') || {}).value || ''),
+        kind: (($('#reaction-kind') || {}).value || 'contra-ataque'),
+        attackMod: Number((($('#reaction-mod') || {}).value) || 0),
+        damageCount: Number((($('#reaction-damage') || {}).value) || 1),
+        damageSides: Number((($('#reaction-sides') || {}).value) || 6)
+      }, 'Não propôs.').then(function () {
+        App.toast('↩ Reação proposta! Espera o mestre confirmar.');
+        buildHub(true);
+      }).catch(function () {});
+    });
+  }
   function historySectionHtml() {
     if (!pluginOn('history')) return '';
     var lista = (S().history || []).slice().reverse();
@@ -3943,6 +4003,7 @@
         '<div class="hub-row"><button type="button" class="btn primary" id="hub-ambush">' +
         'Revelar emboscada</button></div></section>';
     }
+    html += reactionsSectionHtml();
     html += moveLimitSectionHtml();
     html += qrSectionHtml();
     html += questsSectionHtml();
@@ -4291,6 +4352,7 @@
     wireQuests();
     wireQr();
     wireMoveLimit();
+    wireReactions();
     on('hub-ambush', 'click', function () {
       App.act('ambush.reveal', {}, 'Não consegui revelar a emboscada.')
         .then(function (r) { App.toast('👁 ' + (r.revealed || 0) + ' token(s) revelados!'); buildHub(true); })
