@@ -58,11 +58,11 @@ assert.equal(state.fog.cells.some((c) => c[0] === 64 && c[1] === 192), true, 'po
 assert.equal(state.fog.cells.some((c) => c[0] === 256 && c[1] === 384), false, 'polígono deixa o exterior intacto');
 fog.preview(true); const antes = calls.length; paint(0, 0, true); fog.finish(); fog.draw();
 assert.equal(calls.length, antes, 'prévia local não altera a névoa na mesa');
-assert.equal(log.some(([l, action, style]) => l === 'manual' && action === 'fillRect' && style === 'rgb(7,4,18)'), true);
+assert.equal(log.some(([l, action, style]) => 'main' === l && action === 'fillRect' && style === 'rgb(7,4,18)'), true);
 fog.preview(false); master = false; fog.enable(true); paint(0, 0, true); fog.finish();
 assert.equal(calls.length, antes, 'jogador não pode ativar a ferramenta');
-const drawCount = log.filter(([, op]) => op === 'drawImage').length;
+const drawCount = log.filter(([, op]) => op === 'fillRect').length;
 state.fog = {on:true, cells:[]};
 fog.render(state, 'fog');
-assert.equal(log.filter(([, op]) => op === 'drawImage').length, drawCount + 1, 'evento de névoa repinta sem esperar um quadro');
+assert.equal(log.filter(([, op]) => op === 'fillRect').length, drawCount + 1, 'evento de névoa repinta sem esperar um quadro');
 console.log('PASS pincel, retângulo, polígono, desfazer preciso, prévia local e bloqueio por papel');
