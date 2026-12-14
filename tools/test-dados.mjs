@@ -209,4 +209,10 @@ teste('3D + arrastar: volume, giro rotX/rotY, quique, colisão, relança', () =>
   assert.ok(fonte.includes('c.rotX = 0; c.rotY = 0'), 'pousa em pé: face de cima = oficial');
 });
 
+teste('dois modos: bandeja e dado grande sobre o mapa p/ todos', () => {
+  for (const trecho of ['mostrarNoMapa', 'dados-mapa-registro', 'Sobre o mapa',
+    'dice.mode.set', 'cai de cima da cena', 'colisão dado-dado sobre o mapa'])
+    assert.ok(fonte.includes(trecho), trecho);
+});
+
 console.log(`\n${passou} testes passaram.`);

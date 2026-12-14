@@ -285,13 +285,32 @@
         var d = JSON.parse(ev.data);
         if (!state || !d || !d.memberId) return;
         var members = (state.members || []).map(function (m) {
-          return m.id === d.memberId ? Object.assign({}, m, { diceSkin: d.skinId }) : m;
+          return m.id === d.memberId ? Object.assign({}, m, { diceSkin: d.skinId, diceMode: d.mode || m.diceMode }) : m;
         });
         var patch = { members: members, revision: d.revision != null ? d.revision : state.revision };
         if (state.you && state.you.memberId === d.memberId)
-          patch.you = Object.assign({}, state.you, { diceSkin: d.skinId });
+          patch.you = Object.assign({}, state.you, { diceSkin: d.skinId, diceMode: d.mode || state.you.diceMode });
         state = Object.assign({}, state, patch);
         listeners.slice().forEach(function (fn) { try { fn(state, 'dice-skin'); } catch (e) {} });
+      } catch (e) {}
+    });
+    es.addEventListener('roll', function (ev) {
+      try {
+        var d = JSON.parse(ev.data);
+        if (!d || !d.roll) return;
+        /* Dado sobre o mapa: evento já filtrado por sigilo no servidor;
+         * quem não pode ver a rolagem nem recebe este evento. */
+        if (d.roll.displayMode === 'mapa' && window.Dados && Dados.mostrarNoMapa)
+          Dados.mostrarNoMapa(d.roll);
+        if (state) {
+          var rolls = (state.rolls || []).filter(function (r) { return r.id !== d.roll.id; });
+          var chat = state.chat || [];
+          if (d.message && d.message.id && !chat.some(function (m) { return m.id === d.message.id; }))
+            chat = chat.concat([d.message]);
+          state = Object.assign({}, state, { rolls: rolls.concat([d.roll]), chat: chat,
+            revision: d.revision != null ? d.revision : state.revision });
+          listeners.slice().forEach(function (fn) { try { fn(state, 'roll'); } catch (e) {} });
+        }
       } catch (e) {}
     });
     es.addEventListener('campaign', function (ev) {

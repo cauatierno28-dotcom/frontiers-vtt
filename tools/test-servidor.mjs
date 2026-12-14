@@ -1884,6 +1884,20 @@ async function main() {
     check("outro jogador vê a skin na rolagem",
       stRollSkin.rolls.some((r) => r.skinId === "galaxia"));
 
+    const modoRuim = await acao(base, code, ana.memberId, "dice.mode.set", { mode: "ceu" });
+    check("modo de dado inválido é recusado", modoRuim.status === 400);
+    await acao(base, code, ana.memberId, "dice.mode.set", { mode: "mapa" });
+    const rollMapa = await acao(base, code, ana.memberId, "roll",
+      { dice: [{ sides: 8, count: 1 }], mode: "publica", clientId: "mapa-1" });
+    check("rolagem sobre o mapa sincroniza modo+skin+face oficial",
+      rollMapa.json.roll.displayMode === "mapa" && rollMapa.json.roll.skinId === "galaxia" &&
+      rollMapa.json.roll.dice[0].results[0] === rollMapa.json.roll.total);
+    const stMapa = await estado(base, code, beto.memberId);
+    check("outro jogador vê modo mapa da autora",
+      stMapa.members.find((m) => m.id === ana.memberId)?.diceMode === "mapa" &&
+      stMapa.rolls.some((r) => r.displayMode === "mapa"));
+    await acao(base, code, ana.memberId, "dice.mode.set", { mode: "bandeja" });
+
     // --- exportar/importar campanha (plugin) -------------------------------
     const expSem = await acao(base, code, mestre, "campaign.export", {});
     check("exportar sem plugin é recusado", expSem.status === 403);

@@ -452,6 +452,7 @@ function filtrarRolagem(member, roll) {
     return {
       id: roll.id, authorId: roll.authorId, authorName: roll.authorName,
       mode: "cega", label: roll.label || null, receipt: true,
+      skinId: roll.skinId, displayMode: roll.displayMode,
       createdAt: roll.createdAt, revision: roll.revision,
     };
   }
@@ -1454,9 +1455,9 @@ function estadoPara(member, room) {
     public: room.public,
     description: room.description || "",
     slots: room.slots ?? null,
-    you: { memberId: member.id, name: member.name, role: member.role, diceSkin: skinDado(member.diceSkin) },
+    you: { memberId: member.id, name: member.name, role: member.role, diceSkin: skinDado(member.diceSkin), diceMode: modoDado(member.diceMode) },
     members: room.members.filter((m) => !m.kicked).map((m) => ({
-      id: m.id, name: m.name, role: m.role, diceSkin: skinDado(m.diceSkin), online: online.has(m.id),
+      id: m.id, name: m.name, role: m.role, diceSkin: skinDado(m.diceSkin), diceMode: modoDado(m.diceMode), online: online.has(m.id),
     })),
     // Com cortina, jogador não recebe mapa/tokens/paredes/portas.
     map: cortina ? null : clone(room.map),
@@ -1530,6 +1531,7 @@ function normalizarModo(v) {
 const DICE_SKINS = new Set(["galaxia","frontiers","ryn","branco","preto","vermelho",
   "verde","azul","dourado","transparente","gelo","lava","esmeralda","rosa-neon"]);
 const skinDado = (v) => DICE_SKINS.has(v) ? v : "frontiers";
+const modoDado = (v) => v === "mapa" ? "mapa" : "bandeja";
 function sortearRolagem(member, payload) {
   const bruto = isObj(payload?.roll) ? payload.roll : payload;
   if (!isObj(bruto) || !Array.isArray(bruto.dice) || bruto.dice.length === 0 ||
@@ -1563,6 +1565,7 @@ function sortearRolagem(member, payload) {
     authorId: member.id,
     authorName: member.name,
     skinId: skinDado(member.diceSkin),
+    displayMode: modoDado(member.diceMode),
     label: typeof bruto.label === "string" ? bruto.label.trim().slice(0, 120) || null : null,
     mode,
     dice,
@@ -1767,6 +1770,15 @@ function aplicarAcao(room, member, type, payload) {
       return { resposta: { skinId, memberId: member.id },
         evento: "dice-skin",
         montar: () => ({ memberId: member.id, skinId }) };
+    }
+
+    case "dice.mode.set": {
+      const mode = str(payload.mode ?? payload.modo, 20);
+      if (mode !== "bandeja" && mode !== "mapa") throw bad("Modo de dado: bandeja ou mapa.");
+      member.diceMode = mode;
+      return { resposta: { mode, memberId: member.id },
+        evento: "dice-skin",
+        montar: () => ({ memberId: member.id, skinId: skinDado(member.diceSkin), mode }) };
     }
 
     case "chat": {

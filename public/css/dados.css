@@ -440,3 +440,20 @@ body.dados-aberto { overflow: hidden; }
   border: 2px solid; border-radius: 12px; font-weight: 900; font-size: 17px;
   box-shadow: 5px 6px 0 rgba(0,0,0,.45), inset -6px -8px 12px rgba(0,0,0,.35), inset 4px 5px 8px rgba(255,255,255,.25);
   transform: rotate(-6deg); }
+
+/* modo mapa: dado grande sobre a cena + registro no canto */
+.dados-mapa-overlay { position: fixed; z-index: 60; pointer-events: none; overflow: hidden; }
+.dados-mapa-overlay[hidden] { display: none; }
+.dados-mapa-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.dados-mapa-registro { position: absolute; right: 12px; bottom: 12px; pointer-events: auto;
+  display: flex; align-items: center; gap: 10px; max-width: min(86vw, 420px);
+  padding: 10px 14px; border: 1px solid rgba(167,139,250,.55); border-radius: 16px;
+  background: rgba(16,10,30,.88); color: #efeaff; cursor: pointer;
+  box-shadow: 0 10px 30px rgba(0,0,0,.5); backdrop-filter: blur(4px); }
+.dados-mapa-registro strong { font-size: 26px; line-height: 1; }
+.dados-mapa-registro span { font-size: 13px; color: #cfc2ff; overflow: hidden; text-overflow: ellipsis; }
+.dados-modo-linha { display: flex; gap: 8px; margin-bottom: 10px; }
+.dados-modo-opcao { flex: 1; padding: 10px 6px; border: 1px solid rgba(167,139,250,.4);
+  border-radius: 12px; background: rgba(139,92,246,.12); color: #efeaff;
+  font: inherit; font-weight: 800; cursor: pointer; }
+@media (prefers-reduced-motion: reduce) { .dados-skin-bolha { transform: none; } }

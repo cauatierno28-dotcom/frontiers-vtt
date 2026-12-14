@@ -360,15 +360,18 @@
     raf: 0,
     ultimoQuadro: 0,
     sementeVisual: (Date.now() % 2147483647) || 1,
-    skin: 'frontiers'
+    skin: 'frontiers',
+    modo: 'bandeja' // bandeja | mapa
   };
   try { estado.skin = skinPorId(localStorage.getItem('fvtt:dice-skin')).id; } catch (e) {}
+  try { estado.modo = localStorage.getItem('fvtt:dice-mode') === 'mapa' ? 'mapa' : 'bandeja'; } catch (e) {}
   function minhaSkin() {
     var a = app();
     try {
       var st = a && a.state && a.state();
       var eu = st && st.you;
       if (eu && eu.diceSkin) estado.skin = skinPorId(eu.diceSkin).id;
+      if (eu && eu.diceMode) estado.modo = eu.diceMode === 'mapa' ? 'mapa' : 'bandeja';
     } catch (e) {}
     return estado.skin;
   }
@@ -539,6 +542,9 @@
     els.skins.setAttribute('role', 'group');
     els.skins.setAttribute('aria-label', 'Skins dos dados');
     els.skins.innerHTML = '<p class="dados-popup-nota" style="margin:0 0 10px">Tua skin: todo mundo vê teus dados assim.</p>' +
+      '<div class="dados-modo-linha">' +
+        '<button type="button" class="dados-modo-opcao" data-modo="bandeja">🎲 Bandeja</button>' +
+        '<button type="button" class="dados-modo-opcao" data-modo="mapa">🗺️ Sobre o mapa</button></div>' +
       '<div class="dados-skins-grade">' + SKINS.map(function (sk) {
         return '<button type="button" class="dados-skin-opcao" data-skin="' + sk.id + '">' +
           '<span class="dados-skin-bolha" style="background:radial-gradient(circle at 32% 28%,' +
@@ -572,6 +578,9 @@
       els.popup.hidden = true;
       els.skins.hidden = !els.skins.hidden;
       marcarSkinAtual();
+    });
+    els.skins.querySelectorAll('[data-modo]').forEach(function (b) {
+      b.addEventListener('click', function () { definirModo(b.getAttribute('data-modo')); });
     });
     els.skins.querySelectorAll('[data-skin]').forEach(function (b) {
       b.addEventListener('click', function () { definirSkin(b.getAttribute('data-skin')); });
@@ -613,11 +622,28 @@
 
   function marcarSkinAtual() {
     if (!els.skins) return;
+    els.skins.querySelectorAll('[data-modo]').forEach(function (b) {
+      b.addEventListener('click', function () { definirModo(b.getAttribute('data-modo')); });
+    });
     els.skins.querySelectorAll('[data-skin]').forEach(function (b) {
       var ativa = b.getAttribute('data-skin') === minhaSkin();
       b.classList.toggle('dados-skin-ativa', ativa);
       b.setAttribute('aria-pressed', ativa ? 'true' : 'false');
     });
+    minhaSkin();
+    els.skins.querySelectorAll('[data-modo]').forEach(function (b) {
+      var ativo = b.getAttribute('data-modo') === estado.modo;
+      b.classList.toggle('dados-skin-ativa', ativo);
+      b.setAttribute('aria-pressed', ativo ? 'true' : 'false');
+    });
+  }
+  function definirModo(modo) {
+    estado.modo = modo === 'mapa' ? 'mapa' : 'bandeja';
+    try { localStorage.setItem('fvtt:dice-mode', estado.modo); } catch (e) {}
+    marcarSkinAtual();
+    var a = app();
+    if (a && a.api) a.api('dice.mode.set', { mode: estado.modo }).catch(function () {});
+    toast(estado.modo === 'mapa' ? '🗺️ Dados rolando sobre o mapa!' : '🎲 Dados na bandeja!');
   }
   function definirSkin(id) {
     estado.skin = skinPorId(id).id;
@@ -1297,14 +1323,17 @@
 
   function rolarInterno(selecao, opts) {
     construir();
-    abrir();
+    minhaSkin();
+    var noMapa = estado.modo === 'mapa';
+    if (noMapa) { if (estado.aberto) fechar(); }
+    else abrir();
     if (estado.rolando) return Promise.reject(new Error('já há uma rolagem em andamento'));
     var a = app();
     if (!a || !a.api) {
       toast('Sem conexão com a mesa — nada foi rolado.');
       return Promise.reject(new Error('App.api indisponível'));
     }
-    dimensionarCanvas(); // layout já disponível: física nasce com tamanho real
+    if (!noMapa) dimensionarCanvas(); // física nasce com tamanho real
     estado.rolando = true;
     estado.ultimaSelecao = selecao;
     els.popup.hidden = true;
@@ -1340,6 +1369,13 @@
            * registro como veio, sem inventar correção no cliente. */
           toast('Registro inconsistente recebido do servidor.');
         }
+        if (noMapa) {
+          return mostrarNoMapa(registroVisivel, selecao).then(function () {
+            estado.rolando = false;
+            atualizarBarra();
+            return resposta;
+          });
+        }
         return new Promise(function (resolve) {
           aoPousarTudo = function () {
             estado.rolando = false;
@@ -1370,7 +1406,7 @@
       .catch(function (erro) {
         estado.rolando = false;
         els.total.textContent = '—';
-        mostrarPrevia();
+        if (estado.aberto) mostrarPrevia();
         atualizarBarra();
         toast('Não rolou: ' + (erro && erro.message ? erro.message : 'erro de conexão') + '. Tente de novo.');
         throw erro;
@@ -1406,6 +1442,173 @@
     if (aoPousarTudo) { var cb = aoPousarTudo; aoPousarTudo = null; cb(); }
   }
 
+  /* ===== Modo mapa: dado grande rolando SOBRE a cena, p/ todos =====
+   * Mesmo corpo 3D e mesma regra: face de cima = resultado oficial.
+   * Evento já vem filtrado do servidor (reservada/cega não vazam). */
+  var mapaVistos = {};
+  var mapaEls = null;
+  function garantirOverlayMapa() {
+    if (mapaEls) return mapaEls;
+    var wrap = el('div', 'dados-mapa-overlay');
+    wrap.hidden = true;
+    var canvas = el('canvas', 'dados-mapa-canvas');
+    canvas.setAttribute('aria-hidden', 'true');
+    var registro = el('div', 'dados-mapa-registro');
+    registro.setAttribute('aria-live', 'polite');
+    wrap.append(canvas, registro);
+    document.body.appendChild(wrap);
+    mapaEls = { wrap: wrap, canvas: canvas, registro: registro, raf: 0, corpos: [], fim: null };
+    registro.addEventListener('click', function () { esconderMapa(); });
+    return mapaEls;
+  }
+  function esconderMapa() {
+    if (!mapaEls) return;
+    mapaEls.wrap.hidden = true;
+    mapaEls.corpos = [];
+    if (mapaEls.raf) cancelAnimationFrame(mapaEls.raf);
+    mapaEls.raf = 0;
+    if (mapaEls.fim) { var f = mapaEls.fim; mapaEls.fim = null; f(); }
+  }
+  function mostrarNoMapa(roll, selecaoPedida) {
+    construir();
+    if (roll && roll.id) {
+      if (mapaVistos[roll.id]) return Promise.resolve();
+      mapaVistos[roll.id] = 1;
+    }
+    var ov = garantirOverlayMapa();
+    var stage = document.getElementById('stage');
+    var ret = stage ? stage.getBoundingClientRect()
+      : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+    ov.wrap.style.left = ret.left + 'px';
+    ov.wrap.style.top = ret.top + 'px';
+    ov.wrap.style.width = ret.width + 'px';
+    ov.wrap.style.height = ret.height + 'px';
+    ov.wrap.hidden = false;
+    var W = Math.max(200, ret.width), H = Math.max(200, ret.height);
+    var dprMapa = Math.min(window.devicePixelRatio || 1, 2);
+    ov.canvas.width = Math.round(W * dprMapa);
+    ov.canvas.height = Math.round(H * dprMapa);
+    var mctx = ov.canvas.getContext('2d');
+
+    var corpos = corposDoRegistro(roll, selecaoPedida || []);
+    if (!corpos.length) { ov.wrap.hidden = true; return Promise.resolve(); }
+    var rGrande = Math.max(34, Math.min(92, Math.min(W, H) * (corpos.length > 4 ? 0.09 : 0.13)));
+    var reduzido = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    corpos.forEach(function (c, i) {
+      c.r = rGrande;
+      if (reduzido) {
+        c.fase = 'pousado'; c.angulo = 0; c.rotX = 0; c.rotY = 0; c.alturaVisual = 0;
+        c.x = W * (0.3 + 0.4 * ((i * 0.37) % 1));
+        c.y = H * (0.35 + 0.3 * ((i * 0.53) % 1));
+      } else {
+        c.fase = 'voando';
+        c.nasceu = performance.now() + i * 60;
+        c.x = W * 0.15 + visualEntre(0, W * 0.2);
+        c.y = -rGrande; // cai de cima da cena, como no vídeo
+        c.vx = visualEntre(0.25, 0.7) * W;
+        c.vy = visualEntre(0.35, 0.7) * H;
+        c.angulo = visualEntre(0, Math.PI * 2);
+        c.va = visualEntre(-9, 9);
+        c.rotX = visualEntre(0, Math.PI * 2); c.rotY = visualEntre(0, Math.PI * 2);
+        c.vrx = visualEntre(-15, 15); c.vry = visualEntre(-15, 15);
+        c.alturaVisual = 1;
+      }
+    });
+    ov.corpos = corpos;
+
+    var cega = !roll || roll.total == null || !Array.isArray(roll.dice);
+    var autor = (roll && roll.authorName) || '';
+    ov.registro.textContent = '';
+    var forte = el('strong', null, cega ? '🎲 ?' : '🎲 ' + roll.total);
+    var detalhe = el('span', null, cega
+      ? (autor ? autor + ' · ' : '') + 'rolagem cega'
+      : (autor ? autor + ' · ' : '') + formulaDeRolagem(roll) +
+        (roll.label ? ' · ' + roll.label : ''));
+    ov.registro.append(forte, detalhe);
+    ov.registro.classList.remove('dados-mapa-registro-pronto');
+
+    return new Promise(function (resolve) {
+      var resolvido = false;
+      function terminar() {
+        if (resolvido) return;
+        resolvido = true;
+        ov.registro.classList.add('dados-mapa-registro-pronto');
+        setTimeout(esconderMapa, reduzido ? 2600 : 4200);
+        resolve();
+      }
+      ov.fim = terminar;
+      var ultimo = performance.now();
+      function quadro(agora) {
+        var dt = Math.min(0.033, Math.max(0.001, (agora - ultimo) / 1000 || 0.016));
+        ultimo = agora;
+        var movendo = false;
+        corpos.forEach(function (c) {
+          if (c.fase === 'pousado') return;
+          movendo = true;
+          var idade = agora - c.nasceu;
+          if (idade < 0) return;
+          var atrito = c.fase === 'acomodando' ? 6.5 : 1.35;
+          c.vx *= Math.exp(-atrito * dt); c.vy *= Math.exp(-atrito * dt);
+          c.va *= Math.exp(-1.5 * dt);
+          c.vrx *= Math.exp(-1.6 * dt); c.vry *= Math.exp(-1.6 * dt);
+          c.x += c.vx * dt; c.y += c.vy * dt;
+          c.angulo += c.va * dt; c.rotX += c.vrx * dt; c.rotY += c.vry * dt;
+          c.alturaVisual = Math.max(0, Math.min(1, Math.hypot(c.vx, c.vy) / 900));
+          var m = c.r * 0.94;
+          if (c.x < m) { c.x = m; c.vx = Math.abs(c.vx) * 0.74; c.vry = Math.abs(c.vry) * .8 + 3; }
+          if (c.x > W - m) { c.x = W - m; c.vx = -Math.abs(c.vx) * 0.74; c.vry = -Math.abs(c.vry) * .8 - 3; }
+          if (c.y > H - m) { c.y = H - m; c.vy = -Math.abs(c.vy) * 0.74; c.vrx = -Math.abs(c.vrx) * .8 - 3; }
+          if (c.y < m && idade > 300) { c.y = m; c.vy = Math.abs(c.vy) * 0.74; }
+          var vel = Math.hypot(c.vx, c.vy);
+          if (c.fase === 'voando' && ((idade > 700 && vel < 95) || idade > 2200)) {
+            c.fase = 'acomodando'; c.acomodandoDesde = agora;
+            c.anguloAlvo = Math.round(c.angulo / (Math.PI * 2)) * Math.PI * 2;
+            c.rotXAlvo = Math.round(c.rotX / (Math.PI * 2)) * Math.PI * 2;
+            c.rotYAlvo = Math.round(c.rotY / (Math.PI * 2)) * Math.PI * 2;
+          }
+          if (c.fase === 'acomodando') {
+            var k = Math.min(1, dt * 9);
+            c.angulo += (c.anguloAlvo - c.angulo) * k;
+            c.rotX += (c.rotXAlvo - c.rotX) * k;
+            c.rotY += (c.rotYAlvo - c.rotY) * k;
+            if ((Math.abs(c.anguloAlvo - c.angulo) < 0.01 && vel < 28) || agora - c.acomodandoDesde > 650) {
+              c.fase = 'pousado'; c.angulo = 0; c.rotX = 0; c.rotY = 0;
+              c.vx = c.vy = c.va = c.vrx = c.vry = 0; c.alturaVisual = 0;
+            }
+          }
+        });
+        /* colisão dado-dado sobre o mapa */
+        for (var i = 0; i < corpos.length; i++) for (var j = i + 1; j < corpos.length; j++) {
+          var a = corpos[i], b = corpos[j];
+          if (a.fase === 'pousado' && b.fase === 'pousado') continue;
+          var dx = b.x - a.x, dy = b.y - a.y, dist = Math.hypot(dx, dy);
+          var minD = (a.r + b.r) * 0.92;
+          if (!dist || dist >= minD) continue;
+          var nx = dx / dist, ny = dy / dist, sob = (minD - dist) / 2;
+          if (a.fase !== 'pousado') { a.x -= nx * sob; a.y -= ny * sob; }
+          if (b.fase !== 'pousado') { b.x += nx * sob; b.y += ny * sob; }
+          var rel = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+          if (rel < 0) {
+            var imp = -rel * 0.82;
+            if (a.fase !== 'pousado') { a.vx -= imp * nx; a.vy -= imp * ny; a.vry += imp * 0.01; }
+            if (b.fase !== 'pousado') { b.vx += imp * nx; b.vy += imp * ny; b.vry -= imp * 0.01; }
+          }
+        }
+        /* desenha com o mesmo corpo 3D da bandeja (troca o contexto) */
+        var ctxAntigo = ctx, largAntiga = largura, altAntiga = altura;
+        ctx = mctx; largura = W; altura = H;
+        mctx.setTransform(dprMapa, 0, 0, dprMapa, 0, 0);
+        mctx.clearRect(0, 0, W, H);
+        corpos.forEach(function (c) { if (agora >= c.nasceu) desenharCorpo(c, agora); });
+        ctx = ctxAntigo; largura = largAntiga; altura = altAntiga;
+        if (movendo && corpos.some(function (c) { return c.fase !== 'pousado'; })) {
+          ov.raf = requestAnimationFrame(quadro);
+        } else { ov.raf = 0; terminar(); }
+      }
+      ov.raf = requestAnimationFrame(quadro);
+    });
+  }
+
   /* API pública.
    * rolar([{sides:20,count:1}], {modifier, mode, label, advantage})
    * rolar([20,6], {...}) · rolar('2d6+3', {...}) — abre a bandeja,
@@ -1437,5 +1640,5 @@
     });
   }
 
-  global.Dados = { abrir: abrir, rolar: rolar };
+  global.Dados = { abrir: abrir, rolar: rolar, mostrarNoMapa: mostrarNoMapa };
 })(typeof window !== 'undefined' ? window : globalThis);
