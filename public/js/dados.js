@@ -347,6 +347,11 @@
     cega: 'Cega: só o mestre vê; você recebe o recibo'
   };
 
+  var animandoIds = {}; // rolagem animando: total escondido até pousar
+  function marcarAnimando(roll){ if(roll&&roll.id) animandoIds[roll.id]=true; }
+  function revelar(roll){ if(roll&&roll.id) delete animandoIds[roll.id];
+    try{window.dispatchEvent(new CustomEvent('fvtt:roll-revealed',{detail:{id:roll&&roll.id}}));}catch(e){}
+    if(els&&els.historico) renderHistorico(); }
   var estado = {
     aberto: false,
     selecao: {},            // sides -> count
@@ -829,7 +834,8 @@
         '<strong class="dados-historico-total"></strong>';
       linha.querySelector('.dados-historico-rotulo').textContent = rotulo;
       linha.querySelector('.dados-historico-formula').textContent = item.formula;
-      linha.querySelector('.dados-historico-total').textContent = item.totalTexto;
+      linha.querySelector('.dados-historico-total').textContent =
+        (roll.id && animandoIds[roll.id]) ? '🎲' : item.totalTexto;
       if (item.mode !== 'publica') linha.classList.add('dados-historico-' + item.mode);
       linha.setAttribute('aria-label',
         (rotulo ? rotulo + ', ' : '') + item.formula + ', total ' + item.totalTexto + '. Toque para carregar a seleção.');
@@ -1377,6 +1383,7 @@
       .then(function () { return a.api('roll', pedido); })
       .then(function (resposta) {
         var roll = (resposta && resposta.roll) || resposta || {};
+        marcarAnimando(roll);
         var cegaParaAutor = pedido.mode === 'cega' && (roll.total == null || !Array.isArray(roll.dice));
         /* Mesmo se o servidor mandasse dados na cega, o autor não vê. */
         var registroVisivel = cegaParaAutor || pedido.mode === 'cega'
@@ -1390,6 +1397,7 @@
         }
         if (noMapa) {
           return mostrarNoMapa(registroVisivel, selecao).then(function () {
+            revelar(roll);
             estado.rolando = false;
             atualizarBarra();
             return resposta;
@@ -1397,6 +1405,7 @@
         }
         return new Promise(function (resolve) {
           aoPousarTudo = function () {
+            revelar(roll);
             estado.rolando = false;
             if (pedido.mode === 'cega') {
               els.total.textContent = '—';
@@ -1496,6 +1505,7 @@
       if (mapaVistos[roll.id]) return Promise.resolve();
       mapaVistos[roll.id] = 1;
     }
+    marcarAnimando(roll);
     var ov = garantirOverlayMapa();
     var stage = document.getElementById('stage');
     var ret = stage ? stage.getBoundingClientRect()
@@ -1540,7 +1550,7 @@
     var cega = !roll || roll.total == null || !Array.isArray(roll.dice);
     var autor = (roll && roll.authorName) || '';
     ov.registro.textContent = '';
-    var forte = el('strong', null, cega ? '🎲 ?' : '🎲 ' + roll.total);
+    var forte = el('strong', null, '🎲 ?'); // total só quando pousar
     var detalhe = el('span', null, cega
       ? (autor ? autor + ' · ' : '') + 'rolagem cega'
       : (autor ? autor + ' · ' : '') + formulaDeRolagem(roll) +
@@ -1553,6 +1563,8 @@
       function terminar() {
         if (resolvido) return;
         resolvido = true;
+        revelar(roll);
+        forte.textContent = cega ? '🎲 ?' : '🎲 ' + roll.total;
         ov.registro.classList.add('dados-mapa-registro-pronto');
         setTimeout(esconderMapa, reduzido ? 2600 : 4200);
         resolve();
@@ -1676,5 +1688,6 @@
     });
   }
 
-  global.Dados = { abrir: abrir, rolar: rolar, mostrarNoMapa: mostrarNoMapa };
+  global.Dados = { abrir: abrir, rolar: rolar, mostrarNoMapa: mostrarNoMapa,
+    isAnimating: function (id) { return !!animandoIds[id]; } };
 })(typeof window !== 'undefined' ? window : globalThis);

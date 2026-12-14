@@ -72,6 +72,9 @@
   /* ---------- estado ---------- */
   function setState(next, source) {
     if (!next || typeof next !== 'object') return;
+    if (next.state && typeof next.state === 'object' && next.state.code) next = next.state;
+    var loading = document.getElementById('table-loading');
+    if (loading) loading.hidden = true;
     if (state && next.revision != null && state.revision != null && next.revision < state.revision) return;
     state = next;
     listeners.slice().forEach(function (fn) { try { fn(state, source); } catch (e) { console.error(e); } });
@@ -702,6 +705,8 @@
   /* ---------- entrar na mesa ---------- */
   async function enterTable() {
     $('#home').hidden = true; $('#gate').hidden = true; $('#table').hidden = false;
+    var loading = document.getElementById('table-loading');
+    if (loading && !state) loading.hidden = false;
     document.title = 'Sala ' + session.code + ' · Frontiers VTT';
     if (window.Mesa && window.Mesa.mount) window.Mesa.mount();
     try { await refreshState(); } catch (e) { /* SSE pode trazer; se não, avisa */ 
@@ -743,6 +748,8 @@
       try {
         await fetchJSON('/api/rooms/' + encodeURIComponent(code) + '/state?member=' + encodeURIComponent(prev.memberId));
         history.replaceState(null, '', '/sala/' + code);
+        toast('Você voltou como ' + (prev.name || 'jogador') +
+          (prev.role === 'mestre' ? ' (mestre)' : '') + '.');
         return enterTable();
       } catch (e) { session = null; /* membro expirou: cai no gate */ }
     }

@@ -248,7 +248,10 @@ async function main() {
     const sseEspia = conectarSse(base, code, espia.memberId);
     sses.push(sseMestre, sseAna, sseBeto, sseEspia);
     const inicial = await sseBeto.esperar((e) => e.event === "state");
-    check("SSE começa com state filtrado", !!inicial && inicial.data.state.code === code);
+    check("SSE começa com state filtrado no topo (sem embrulho)",
+      !!inicial && inicial.data.code === code && Array.isArray(inicial.data.tokens) &&
+      Array.isArray(inicial.data.chat) && !!inicial.data.journal &&
+      !!inicial.data.initiative, JSON.stringify(Object.keys(inicial?.data || {})));
 
     // --- sussurro: só remetente + destinatário, mestre não espiona -------
     const segredoSussurro = "sussurro-secreto-ana-beto";

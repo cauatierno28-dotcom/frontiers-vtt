@@ -4989,9 +4989,9 @@ async function rotaApi(req, res, url, partes) {
       if (!sseClients.has(room.code)) sseClients.set(room.code, new Set());
       sseClients.get(room.code).add(client);
       // Primeiro evento: estado completo já filtrado para esta pessoa.
-      enviarSse(client, "state", {
-        type: "state", revision: room.revision, state: estadoPara(member, room),
-      });
+      // Estado completo direto no topo (embrulho {state:{...}} fazia o
+      // cliente sobrescrever o estado bom e token/chat/diário sumirem).
+      enviarSse(client, "state", estadoPara(member, room));
       const heartbeat = setInterval(() => {
         try { res.write(": ping\n\n"); } catch { /* fecha no close */ }
       }, 25000);

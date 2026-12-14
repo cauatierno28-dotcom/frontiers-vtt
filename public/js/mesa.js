@@ -1544,6 +1544,21 @@
         var title = card.title || card.name || (m.kind === 'spell' ? 'Magia' : 'Rolagem');
         var total = card.total != null ? card.total : (card.result != null ? card.result : '');
         var detail = card.detail || card.formula || card.description || m.text || '';
+        var roll = m.roll;
+        if (roll && m.kind === 'roll') {
+          if (roll.receipt) { title = 'Rolagem cega'; total = ''; detail = 'Enviada ao mestre.'; }
+          else if (window.Dados && Dados.isAnimating && Dados.isAnimating(roll.id)) {
+            title = roll.label || 'Rolagem'; total = '🎲'; detail = 'rolando…';
+          } else {
+            title = roll.label || 'Rolagem';
+            total = roll.total;
+            detail = (roll.dice || []).map(function (g) {
+              return g.count + 'd' + g.sides + ' [' + (g.results || []).join(', ') + ']';
+            }).join(' + ') + (roll.modifier ? (roll.modifier > 0 ? ' +' : ' ') + roll.modifier : '') +
+              ' = ' + roll.total +
+              (roll.mode === 'reservada' ? ' · reservada' : roll.mode === 'cega' ? ' · cega' : '');
+          }
+        }
         return '<div class="msg card' + (mine ? ' mine' : '') + '"><span class="from">' + esc(from) +
           '</span><span class="card-title">' + esc(title) + '</span>' +
           (total !== '' ? '<div class="card-total">' + esc(total) + '</div>' : '') +
@@ -5767,6 +5782,7 @@
     window.addEventListener('frontiers:typing', function (ev) { mostrarDigitando(ev.detail || {}); });
     wireProps();
     atualizarUndo();
+    window.addEventListener('fvtt:roll-revealed', function () { chatSig = ''; renderChat(); });
     App.onState(render);
     if (App.onAccount) App.onAccount(function () {
       if (!$('#drawer-more').hidden) buildHub(true);
