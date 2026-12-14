@@ -1612,6 +1612,18 @@ async function main() {
     check("expulso não lê, não age e não volta com o mesmo nome",
       stExpulso.status === 403 && acaoExpulso.status === 403 && retorno.status === 403);
 
+
+    // --- plugins opcionais -------------------------------------------------
+    st = await estado(base, code, ana.memberId);
+    check("plugin nasce desligado e jogador não vê lista", !st.plugins?.combat && Object.keys(st.plugins || {}).length === 0);
+    const pluginJogador = await acao(base, code, ana.memberId, "plugin.set", { plugin: "combat", on: true });
+    check("jogador não liga plugin (403)", pluginJogador.status === 403);
+    const pluginMestre = await acao(base, code, mestre, "plugin.set", { plugin: "combat", on: true });
+    st = await estado(base, code, ana.memberId);
+    check("mestre liga plugin e jogador vê só o ligado", pluginMestre.status === 200 && st.plugins.combat === true && !("effects" in st.plugins));
+    const pluginRuim = await acao(base, code, mestre, "plugin.set", { plugin: "inventado", on: true });
+    check("plugin desconhecido é 400", pluginRuim.status === 400);
+
     // --- persistência: reiniciar o processo ------------------------------------
     for (const sse of sses) sse.fechar();
     await derrubar(servidor.proc);

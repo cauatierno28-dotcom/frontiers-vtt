@@ -134,6 +134,10 @@ function novaSala(name, pub) {
     areas: [], // áreas de magia {id,ownerId,shape,x,y,x2,y2,layer,label}
     drawings: [], // desenho/texto no mapa {id,kind,ownerId,layer,color,points?|text,x,y}
     props: [], // objetos de cena {id,ownerId,kind,style,name,image,x,y,size,layer}
+    plugins: {}, // plugins opcionais ligados pelo mestre {combat:true,...}; ausente = desligado
+    bestiary: [], // plugin bestiário: monstros privados do mestre
+    worldMap: null, // plugin mapa-múndi {image, regions:[{id,name,x,y,mapImage,handoutId}]}
+    history: [], // histórico da sessão (eventos filtrados por pessoa na leitura)
     processed: {}, // "memberId:clientId" -> {revision,type,...ids} (idempotência)
   };
 }
@@ -240,6 +244,10 @@ function carregar() {
       room.map ??= null; room.weather ??= null; room.music ??= null; room.ambience ??= null;
       room.calendar = normalizarCalendario(room.calendar);
       room.journal = normalizarDiario(room.journal);
+      room.plugins = normalizarPlugins(room.plugins);
+      room.bestiary = normalizarBestiario(room.bestiary);
+      room.worldMap = normalizarMapaMundi(room.worldMap);
+      room.history = normalizarHistorico(room.history);
       room.curtain = !!room.curtain; room.public = !!room.public;
       rooms.set(room.code, room);
     }
@@ -1046,6 +1054,93 @@ function guardarNoInventario(sheet, itemNome) {
   return bloco;
 }
 
+
+// ------------------------------------------------------- plugins opcionais
+// Recurso de plugin nasce desligado: não aparece p/ jogador e o servidor
+// recusa a ação. Mestre liga/desliga por mesa; estado sincroniza por SSE.
+const PLUGINS = {
+  combat: "Combate semi-automático", effects: "Efeitos e dano flutuante",
+  ambush: "Emboscada num clique", level: "Subir de nível",
+  equipment: "Equipamento na ficha", bestiary: "Bestiário",
+  worldmap: "Mapa-múndi",
+};
+function normalizarPlugins(bruto) {
+  const out = {};
+  if (isObj(bruto)) for (const k of Object.keys(PLUGINS)) if (bruto[k] === true) out[k] = true;
+  return out;
+}
+function pluginsPara(member, room) {
+  const plugins = normalizarPlugins(room.plugins);
+  if (ehMestre(member)) {
+    const todos = {};
+    for (const k of Object.keys(PLUGINS)) todos[k] = !!plugins[k];
+    return todos;
+  }
+  return plugins; // jogador/espectador só recebe o que está ligado
+}
+function exigirPlugin(room, plugin) {
+  if (!normalizarPlugins(room.plugins)[plugin]) {
+    throw new HttpError(403, `Plugin "${PLUGINS[plugin]}" está desligado nesta mesa. O mestre liga em Mais > Plugins.`, "plugin_desligado");
+  }
+}
+function normalizarBestiario(lista) {
+  if (!Array.isArray(lista)) return [];
+  const out = [];
+  for (const b of lista) {
+    if (!isObj(b)) continue;
+    const id = str(b.id, 80), name = str(b.name ?? b.nome, 80);
+    const hpMax = intIn(b.hpMax ?? b.hp?.max ?? b.vida ?? 10, 1, 9999);
+    if (!id || !name || hpMax === null) continue;
+    const defense = b.defense === null || b.defense === undefined ? null : intIn(b.defense ?? b.defesa, -99, 999);
+    if (defense === null && b.defense !== null && b.defense !== undefined) continue;
+    out.push({ id, name, hpMax, defense,
+      phrase: str(b.phrase ?? b.frase, 140) || null,
+      image: typeof b.image === "string" && b.image.length <= 900000 &&
+        /^(data:image\/(png|jpe?g|webp|svg\+xml)[;,]|https?:\/\/|\/)/.test(b.image) ? b.image : null,
+      size: intIn(b.size ?? 96, 24, 600) ?? 96,
+      createdAt: typeof b.createdAt === "string" ? b.createdAt : now() });
+    if (out.length >= 200) break;
+  }
+  return out;
+}
+function normalizarMapaMundi(bruto) {
+  if (!isObj(bruto)) return null;
+  const image = typeof bruto.image === "string" && bruto.image.length <= 4000000 &&
+    /^(data:image\/(png|jpe?g|webp|svg\+xml)[;,]|https?:\/\/|\/)/.test(bruto.image) ? bruto.image : null;
+  const regions = [];
+  for (const r of Array.isArray(bruto.regions) ? bruto.regions : []) {
+    if (!isObj(r)) continue;
+    const id = str(r.id, 80), name = str(r.name ?? r.nome, 80);
+    const x = num(r.x), y = num(r.y);
+    if (!id || !name || x === null || y === null || x < 0 || x > 100 || y < 0 || y > 100) continue;
+    regions.push({ id, name, x, y,
+      mapImage: typeof r.mapImage === "string" && r.mapImage.length <= 4000000 &&
+        /^(data:image\/(png|jpe?g|webp|svg\+xml)[;,]|https?:\/\/|\/)/.test(r.mapImage) ? r.mapImage : null,
+      handoutId: str(r.handoutId, 80) || null,
+      note: str(r.note ?? r.nota, 300) || null });
+    if (regions.length >= 100) break;
+  }
+  return image || regions.length ? { image, regions } : null;
+}
+function normalizarHistorico(lista) {
+  if (!Array.isArray(lista)) return [];
+  return lista.filter((h) => isObj(h) && str(h.id, 80) && str(h.text, 500))
+    .slice(-500).map(clone);
+}
+function registrarHistorico(room, kind, text, extra = {}) {
+  room.history = normalizarHistorico(room.history);
+  room.history.push({ id: uid(), kind, text: String(text).slice(0, 500),
+    createdAt: now(), revision: room.revision, ...extra });
+  if (room.history.length > 500) room.history.splice(0, room.history.length - 500);
+}
+function historicoPara(member, room) {
+  return normalizarHistorico(room.history).filter((h) => {
+    if (h.secret && !ehMestre(member)) return false;
+    if (Array.isArray(h.onlyIds) && !h.onlyIds.includes(member.id)) return false;
+    return true;
+  }).map(clone);
+}
+
 /** Estado completo da sala, filtrado para esta pessoa. */
 function estadoPara(member, room) {
   const mestre = ehMestre(member);
@@ -1088,6 +1183,10 @@ function estadoPara(member, room) {
     areas: areasPara(member, room),
     drawings: desenhosPara(member, room),
     props: propsPara(member, room),
+    plugins: pluginsPara(member, room),
+    bestiary: mestre && normalizarPlugins(room.plugins).bestiary ? clone(normalizarBestiario(room.bestiary)) : [],
+    worldMap: normalizarPlugins(room.plugins).worldmap && !cortina ? clone(normalizarMapaMundi(room.worldMap)) : null,
+    history: historicoPara(member, room),
   };
 }
 
@@ -1201,7 +1300,7 @@ const ACOES_MESTRE = new Set([
   "weather", "music", "ambience", "calendar", "journal.summary", "public", "kick",
   "initiative.next", "initiative.clear", "initiative.call", "initiative.rollNpcs", "initiative.timer",
   "groupRoll.call", "groupRoll.rollNpcs", "groupRoll.close", "groupRoll.clear", "fog.set", "fog.paint", "fog.clear", "clock.add", "clock.set", "clock.remove",
-  "macro.confirm", "macro.reject", "shop.add", "shop.remove",
+  "macro.confirm", "macro.reject", "shop.add", "shop.remove", "plugin.set", "ambush.reveal", "bestiary.add", "bestiary.remove", "bestiary.spawn", "worldmap.set", "campaign.import",
 ]);
 
 function camadaDe(token) {
@@ -1338,6 +1437,18 @@ function aplicarAcao(room, member, type, payload) {
   const cortinaPara = (m) => room.curtain && !ehMestre(m);
 
   switch (type) {
+
+    case "plugin.set": { // só mestre (ACOES_MESTRE)
+      const plugin = semAcento(payload.plugin ?? payload.id ?? "");
+      if (!(plugin in PLUGINS)) throw bad("Plugin desconhecido.");
+      room.plugins = normalizarPlugins(room.plugins);
+      const on = payload.on === true;
+      if (on) room.plugins[plugin] = true; else delete room.plugins[plugin];
+      return { resposta: { plugins: pluginsPara(member, room), plugin, on },
+        evento: "plugins",
+        montar: (m) => ({ plugins: pluginsPara(m, room), plugin, on }) };
+    }
+
     case "chat": {
       const text = str(payload.text ?? payload.message, 2000);
       if (!text) throw bad("Mensagem vazia ou longa demais (máx. 2000).");
@@ -1984,6 +2095,10 @@ function aplicarAcao(room, member, type, payload) {
       const texto = typeof payload.text === "string" ? payload.text.trim() : "";
       if (texto.length > 4000) throw bad("journal.summary.text passa de 4000 letras.");
       room.journal = normalizarDiario(room.journal);
+      room.plugins = normalizarPlugins(room.plugins);
+      room.bestiary = normalizarBestiario(room.bestiary);
+      room.worldMap = normalizarMapaMundi(room.worldMap);
+      room.history = normalizarHistorico(room.history);
       room.journal.summary = texto
         ? { text: texto, authorName: member.name, updatedAt: Date.now() } : null;
       return {
@@ -2000,6 +2115,10 @@ function aplicarAcao(room, member, type, payload) {
       if (!texto || texto.length > 2000)
         throw bad("journal.add.text deve ter 1–2000 letras.");
       room.journal = normalizarDiario(room.journal);
+      room.plugins = normalizarPlugins(room.plugins);
+      room.bestiary = normalizarBestiario(room.bestiary);
+      room.worldMap = normalizarMapaMundi(room.worldMap);
+      room.history = normalizarHistorico(room.history);
       const minhas = room.journal.entries.filter((e) => e.authorId === member.id).length;
       if (minhas >= MAX_DIARIO_POR_PESSOA)
         throw new HttpError(422, "Seu diário pessoal está cheio. Apaga uma nota antiga.", "diario_cheio");
@@ -2016,6 +2135,10 @@ function aplicarAcao(room, member, type, payload) {
 
     case "journal.remove": { // só apaga a própria nota; nem o mestre apaga a alheia
       room.journal = normalizarDiario(room.journal);
+      room.plugins = normalizarPlugins(room.plugins);
+      room.bestiary = normalizarBestiario(room.bestiary);
+      room.worldMap = normalizarMapaMundi(room.worldMap);
+      room.history = normalizarHistorico(room.history);
       const id = str(payload.id ?? payload.entryId, 80);
       const nota = room.journal.entries.find((e) => e.id === id);
       if (!nota) throw bad("journal.remove: nota não encontrada.");

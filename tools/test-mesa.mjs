@@ -225,4 +225,10 @@ teste('movimento suave: transform, interpolação remota, rAF e inércia', () =>
     css.includes('.token.dragging{cursor:grabbing;z-index:30!important;will-change:transform}'));
 });
 
+teste('plugins: gaveta do mestre, opcional e sem poluir desligado', () => {
+  assert.ok(js.includes('function pluginsSectionHtml') && js.includes('🧩 Plugins'));
+  assert.ok(js.includes('plugin.set') && js.includes('function pluginOn'));
+  assert.ok(js.includes('Desligado, não aparece pra ninguém'));
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');

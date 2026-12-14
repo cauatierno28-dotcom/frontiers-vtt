@@ -3140,6 +3140,33 @@
     return '<label class="btn file-btn" style="margin:0">' + esc(label) +
       '<input type="file" id="' + id + '" accept="' + accept + '"></label>';
   }
+  var PLUGIN_INFO = [
+    ['combat', '⚔ Combate semi-automático', 'Mirar, rolar contra a defesa e confirmar o dano'],
+    ['effects', '✨ Efeitos e dano flutuante', 'Brilho no token e número subindo'],
+    ['ambush', '👁 Emboscada num clique', 'Revelar todos os escondidos de uma vez'],
+    ['level', '⬆ Subir de nível', 'Nível, vida e ponto de habilidade na ficha'],
+    ['equipment', '🎒 Equipamento na ficha', 'Item equipado soma bônus sozinho'],
+    ['bestiary', '🐉 Bestiário', 'Monstros salvos do mestre pra pôr na mesa'],
+    ['worldmap', '🌍 Mapa-múndi', 'Regiões clicáveis sobre a imagem do mundo']
+  ];
+  function pluginOn(id) { return !!((S().plugins || {})[id]); }
+  function pluginsSectionHtml() {
+    if (!isMaster()) return '';
+    var html = '<section class="hub-section"><h3>🧩 Plugins</h3>' +
+      '<p class="muted" style="margin:.2rem 0">Opcional por mesa. Desligado, não aparece pra ninguém nem polui a tela.</p>';
+    PLUGIN_INFO.forEach(function (p) {
+      html += switchRow('hub-plugin-' + p[0], p[1], p[2], pluginOn(p[0]));
+    });
+    return html + '</section>';
+  }
+  function wirePlugins() {
+    PLUGIN_INFO.forEach(function (p) {
+      on('hub-plugin-' + p[0], 'click', function () {
+        App.act('plugin.set', { plugin: p[0], on: !pluginOn(p[0]) },
+          'Não consegui mexer no plugin.').then(function () { buildHub(true); }).catch(function () {});
+      });
+    });
+  }
   function buildHub(force) {
     var st = S(), master = isMaster();
     var sig = JSON.stringify([master, isSpectator(), members().map(function (m) { return m.id + m.role; }),
@@ -3147,6 +3174,7 @@
       (st.secrets || []).map(function (s) { return s.id + (s.revealed ? '1' : '0'); }),
       st.curtain, normWeather(st.weather), weatherOn, JSON.stringify(st.calendar || null), JSON.stringify(st.journal || null), st.public, grid(), activeLayer, tool, visionOn(),
       !!(st.music && (st.music.url || st.music.src || typeof st.music === 'string')), JSON.stringify(st.shop || {}), meuDinheiro(), !!(st.ambience && st.ambience.url), st.ambience && st.ambience.name, propStyle, selectedId, selectedPropId,
+      JSON.stringify(st.plugins || {}), JSON.stringify(st.bestiary || []), JSON.stringify(st.worldMap || null), JSON.stringify(st.history || []), JSON.stringify(st.sheets || {}),
       App.account ? (App.account() ? App.account().id + ':' + (App.account().library || []).map(function (i) { return i.id + i.name; }).join(',') : 'sem-conta') : 'sem-conta']);
     if (!force && sig === hubSig) return;
     var focused = document.activeElement;
@@ -3157,6 +3185,7 @@
     var g = grid(), pub = st.public || {};
     var html = '';
 
+    html += pluginsSectionHtml();
     if (master) {
       html += '<section class="hub-section"><h3>Mestre</h3>' +
         switchRow('hub-curtain', 'Cortina', 'Esconde a cena dos jogadores enquanto você prepara', !!st.curtain) +
@@ -3419,6 +3448,7 @@
 
   var pendingTokenPhoto = null, pendingHandoutImage = null;
   function wireHub() {
+    wirePlugins();
     wireLibrary();
     on('hub-curtain', 'click', function () {
       App.act('curtain', { on: !S().curtain, curtain: !S().curtain }, 'Não consegui mexer na cortina.')
