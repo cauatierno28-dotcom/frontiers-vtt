@@ -126,4 +126,22 @@ teste('sons de ambiente: loop junto da música, volume por pessoa', () => {
     js.includes('hub-ambience-volume'));
 });
 
+teste('clima bonito: gota com respingo, floco cristal, névoa em camadas, noite com lua', () => {
+  assert.ok(js.includes('function drawRain') && js.includes('ripples') &&
+    js.includes('respingo onde a gota cai'));
+  assert.ok(js.includes('function flakeSprite') && js.includes('6 braços') &&
+    js.includes('drawImage(flakeSprites'));
+  assert.ok(js.includes('function drawFogWeather') && js.includes('manto baixo de névoa'));
+  assert.ok(js.includes('function drawNight') && js.includes('lua crescente') &&
+    js.includes("['night', 'Noite']"));
+});
+
+teste('clima: desligável por pessoa, leve e reduced-motion parado', () => {
+  assert.ok(js.includes("localStorage.getItem('fvtt:weather') !== '0'"));
+  assert.ok(js.includes("'hub-weather-screen'") && js.includes('Clima na minha tela'));
+  assert.ok(js.includes("localStorage.setItem('fvtt:weather'"));
+  assert.ok(js.includes('function reducedMotion') && js.includes('quadro parado'));
+  assert.ok(js.includes('Math.min(window.devicePixelRatio || 1, 1.5)'), 'DPR limitado');
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');

@@ -47,6 +47,8 @@
   try { snap = localStorage.getItem('fvtt:snap') === '1'; } catch (e) {}
   var breathing = true; // preferência da pessoa (Mais > Mesa); padrão ligado, bem sutil
   try { breathing = localStorage.getItem('fvtt:breathing') !== '0'; } catch (e) {}
+  var weatherOn = true; // clima na tela é de cada pessoa (Mais > Mesa)
+  try { weatherOn = localStorage.getItem('fvtt:weather') !== '0'; } catch (e) {}
 
   function S() { return App.state() || {}; }
   function me() { return App.me() || {}; }
@@ -512,58 +514,196 @@
     }
   }
 
-  /* ================= clima ================= */
-  var weatherKind = 'none', particles = [], weatherRAF = null, lastWeatherT = 0;
+  /* ================= clima =================
+     Desenhado por código, com cuidado: gota com rastro e respingo, floco de
+     cristal de 6 braços (sprite pré-desenhado), névoa em camadas e noite com
+     estrelas e lua. Leve: DPR limitado, partículas pela área da tela.
+     Desligável por pessoa; reduced-motion = quadro parado, sem animar. */
+  var weatherKind = 'none', particles = [], ripples = [], stars = [];
+  var weatherRAF = null, lastWeatherT = 0, weatherSize = '';
+  var flakeSprites = null;
   function normWeather(w) {
     var k = String((w && (w.kind || w.type)) || w || 'none').toLowerCase();
     return { rain: 'rain', chuva: 'rain', snow: 'snow', neve: 'snow', fog: 'fog', nevoa: 'fog',
-             'névoa': 'fog', clouds: 'clouds', nuvens: 'clouds', none: 'none', nenhum: 'none' }[k] || 'none';
+             'névoa': 'fog', clouds: 'fog', nuvens: 'fog', night: 'night', noite: 'night',
+             none: 'none', nenhum: 'none', limpo: 'none' }[k] || 'none';
   }
-  function setWeather(kind) {
-    if (kind === weatherKind) return;
-    weatherKind = kind; particles = [];
-    var c = $('#weather-canvas'), r = $('#stage').getBoundingClientRect();
-    var n = { rain: 130, snow: 110, fog: 26, clouds: 14 }[kind] || 0;
+  function reducedMotion() {
+    return !!(window.matchMedia &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+  function flakeSprite(variante) { // cristal de neve: 6 braços com raminhos
+    var c = document.createElement('canvas'); c.width = c.height = 64;
+    var x = c.getContext('2d');
+    x.translate(32, 32); x.strokeStyle = 'rgba(255,255,255,.95)';
+    x.lineCap = 'round'; x.lineWidth = 3;
+    for (var i = 0; i < 6; i++) {
+      x.save(); x.rotate(i * Math.PI / 3);
+      x.beginPath(); x.moveTo(0, 0); x.lineTo(0, -27); x.stroke();
+      [10, 18].forEach(function (d, j) {
+        var len = (variante === 1 ? 11 : 8) - j * 2.5;
+        x.beginPath();
+        x.moveTo(0, -d); x.lineTo(-len * .7, -d - len * .7);
+        x.moveTo(0, -d); x.lineTo(len * .7, -d - len * .7);
+        x.stroke();
+      });
+      x.restore();
+    }
+    x.fillStyle = 'rgba(255,255,255,.95)';
+    x.beginPath(); x.arc(0, 0, 3.4, 0, 7); x.fill();
+    return c;
+  }
+  function seedWeather(w, h) {
+    var area = Math.max(1, w * h);
+    var n = { rain: Math.min(150, Math.round(area / 8500)),
+              snow: Math.min(120, Math.round(area / 11000)),
+              fog: 22, night: 0 }[weatherKind] || 0;
+    particles = []; ripples = [];
     for (var i = 0; i < n; i++) particles.push({
-      x: Math.random() * r.width, y: Math.random() * r.height,
-      s: .5 + Math.random(), o: .12 + Math.random() * .4, ph: Math.random() * 7
+      x: Math.random() * w, y: Math.random() * h,
+      s: .45 + Math.random() * 1.05,          // profundidade/tamanho
+      o: .25 + Math.random() * .55,           // opacidade
+      ph: Math.random() * 7,                  // fase do balanço
+      rot: Math.random() * 7, vr: (Math.random() - .5) * .012,
+      v: Math.random() % 3 | 0                // variante do floco
     });
-    if (kind === 'none') {
-      cancelAnimationFrame(weatherRAF); weatherRAF = null;
+    stars = [];
+    if (weatherKind === 'night') {
+      var ns = Math.min(170, Math.round(area / 7500));
+      for (var j = 0; j < ns; j++) stars.push({
+        x: Math.random() * w, y: Math.random() * h * .92,
+        r: .6 + Math.random() * 1.5, ph: Math.random() * 7,
+        o: .35 + Math.random() * .65
+      });
+    }
+    if (weatherKind === 'snow' && !flakeSprites)
+      flakeSprites = [flakeSprite(0), flakeSprite(1), flakeSprite(2)];
+  }
+  function setWeather(kind, force) {
+    var c = $('#weather-canvas'), r = $('#stage').getBoundingClientRect();
+    var size = Math.round(r.width) + 'x' + Math.round(r.height);
+    if (!force && kind === weatherKind && size === weatherSize) return;
+    weatherKind = kind; weatherSize = size;
+    cancelAnimationFrame(weatherRAF); weatherRAF = null;
+    if (!weatherOn || kind === 'none') {
+      particles = []; ripples = []; stars = [];
       c.getContext('2d').clearRect(0, 0, c.width, c.height);
-    } else if (!weatherRAF) { lastWeatherT = performance.now(); weatherRAF = requestAnimationFrame(weatherLoop); }
+      return;
+    }
+    seedWeather(r.width, r.height);
+    if (reducedMotion()) { weatherFrame(0, true); return; } // quadro parado
+    lastWeatherT = performance.now();
+    weatherRAF = requestAnimationFrame(weatherLoop);
   }
   function weatherLoop(t) {
     weatherRAF = requestAnimationFrame(weatherLoop);
     if (document.hidden || S().curtain) return;
+    weatherFrame(t, false);
+  }
+  function weatherFrame(t, estatico) {
     var c = $('#weather-canvas'), r = $('#stage').getBoundingClientRect();
-    var dpr = Math.min(window.devicePixelRatio || 1, 2);
-    if (c.width !== Math.round(r.width * dpr)) { c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr); }
+    var dpr = Math.min(window.devicePixelRatio || 1, 1.5); // leve no celular
+    var W = Math.round(r.width * dpr), H = Math.round(r.height * dpr);
+    if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
     var ctx = c.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, r.width, r.height);
-    var dt = Math.min((t - lastWeatherT) / 16.7, 3); lastWeatherT = t;
+    var dt = estatico ? 0 : Math.min((t - lastWeatherT) / 16.7, 3);
+    lastWeatherT = t;
+    if (weatherKind === 'rain') drawRain(ctx, r, dt, estatico);
+    else if (weatherKind === 'snow') drawSnow(ctx, r, t, dt);
+    else if (weatherKind === 'fog') drawFogWeather(ctx, r, dt);
+    else if (weatherKind === 'night') drawNight(ctx, r, t, estatico);
+  }
+  function drawRain(ctx, r, dt, estatico) {
+    ctx.lineCap = 'round';
     particles.forEach(function (p) {
-      if (weatherKind === 'rain') {
-        p.y += 13 * p.s * dt; p.x += 2.2 * dt;
-        ctx.strokeStyle = 'rgba(174,205,255,' + (p.o + .25) + ')'; ctx.lineWidth = 1.4;
-        ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - 3, p.y + 15 * p.s); ctx.stroke();
-      } else if (weatherKind === 'snow') {
-        p.y += 1.5 * p.s * dt; p.x += Math.sin(t / 900 + p.ph) * .7 * dt;
-        ctx.fillStyle = 'rgba(255,255,255,' + (p.o + .35) + ')';
-        ctx.beginPath(); ctx.arc(p.x, p.y, 1.6 + p.s * 2.2, 0, 7); ctx.fill();
-      } else { // névoa / nuvens: borrões lentos
-        p.x += (weatherKind === 'clouds' ? .55 : .3) * p.s * dt;
-        var rad = (weatherKind === 'clouds' ? 150 : 110) * p.s;
-        var g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, rad);
-        var col = weatherKind === 'clouds' ? '210,215,235' : '190,205,195';
-        g.addColorStop(0, 'rgba(' + col + ',' + (p.o * .5) + ')');
-        g.addColorStop(1, 'rgba(' + col + ',0)');
-        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p.x, p.y, rad, 0, 7); ctx.fill();
+      var len = 11 + 15 * p.s, slant = len * .16; // gota inclinada pelo vento
+      ctx.strokeStyle = 'rgba(160,195,255,' + (p.o * .38) + ')';
+      ctx.lineWidth = 1 + p.s * 1.1;
+      ctx.beginPath(); ctx.moveTo(p.x - slant, p.y - len); ctx.lineTo(p.x, p.y); ctx.stroke();
+      ctx.strokeStyle = 'rgba(205,228,255,' + (p.o * .8) + ')'; // cabeça brilhante
+      ctx.beginPath(); ctx.moveTo(p.x - slant * .3, p.y - len * .3); ctx.lineTo(p.x, p.y); ctx.stroke();
+      p.y += (10 + 9 * p.s) * dt; p.x += 1.7 * p.s * dt;
+      if (p.y > r.height - 4) { // respingo onde a gota cai
+        if (!estatico && ripples.length < 46)
+          ripples.push({ x: p.x, y: r.height - 3 - Math.random() * 26, r: 1, o: .5 });
+        p.y = -24; p.x = Math.random() * (r.width + 60) - 30;
       }
-      if (p.y > r.height + 30) { p.y = -30; p.x = Math.random() * r.width; }
-      if (p.x > r.width + 180) p.x = -180;
+      if (p.x > r.width + 30) p.x = -30;
     });
+    ripples = ripples.filter(function (rp) {
+      rp.r += .55 * dt; rp.o -= .022 * dt;
+      if (rp.o <= 0) return false;
+      ctx.strokeStyle = 'rgba(180,212,255,' + rp.o + ')'; ctx.lineWidth = 1.1;
+      ctx.beginPath(); ctx.ellipse(rp.x, rp.y, rp.r * 1.7, rp.r * .5, 0, 0, 7); ctx.stroke();
+      return true;
+    });
+  }
+  function drawSnow(ctx, r, t, dt) {
+    particles.forEach(function (p) {
+      var tam = 7 + 17 * p.s; // perto = floco grande e cristal; longe = pontinho
+      ctx.save();
+      ctx.globalAlpha = p.o;
+      ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+      ctx.drawImage(flakeSprites[p.v], -tam / 2, -tam / 2, tam, tam);
+      ctx.restore();
+      p.y += (.7 + 1.5 * p.s) * dt;
+      p.x += Math.sin(t / 1100 + p.ph) * .55 * dt + .18 * dt;
+      p.rot += p.vr * dt;
+      if (p.y > r.height + 18) { p.y = -18; p.x = Math.random() * r.width; }
+      if (p.x > r.width + 18) p.x = -18;
+    });
+    ctx.globalAlpha = 1;
+  }
+  function drawFogWeather(ctx, r, dt) {
+    var base = ctx.createLinearGradient(0, r.height * .45, 0, r.height);
+    base.addColorStop(0, 'rgba(196,205,232,0)');
+    base.addColorStop(1, 'rgba(196,205,232,.20)'); // manto baixo de névoa
+    ctx.fillStyle = base; ctx.fillRect(0, 0, r.width, r.height);
+    particles.forEach(function (p, i) {
+      var rad = (90 + 150 * p.s), dir = i % 2 ? 1 : -1; // camadas cruzando
+      var g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, rad);
+      g.addColorStop(0, 'rgba(205,214,240,' + (p.o * .17) + ')');
+      g.addColorStop(.65, 'rgba(205,214,240,' + (p.o * .07) + ')');
+      g.addColorStop(1, 'rgba(205,214,240,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.ellipse(p.x, p.y, rad * 1.5, rad * .55, 0, 0, 7); ctx.fill();
+      p.x += dir * .32 * p.s * dt;
+      if (p.x > r.width + rad * 1.6) p.x = -rad * 1.6;
+      if (p.x < -rad * 1.6) p.x = r.width + rad * 1.6;
+    });
+  }
+  function drawNight(ctx, r, t, estatico) {
+    var tint = ctx.createLinearGradient(0, 0, 0, r.height);
+    tint.addColorStop(0, 'rgba(18,13,52,.46)');
+    tint.addColorStop(.6, 'rgba(13,9,40,.52)');
+    tint.addColorStop(1, 'rgba(7,5,26,.60)');
+    ctx.fillStyle = tint; ctx.fillRect(0, 0, r.width, r.height);
+    stars.forEach(function (st) {
+      var tw = estatico ? 1 : .72 + .28 * Math.sin(t / 900 + st.ph); // cintila devagar
+      ctx.fillStyle = 'rgba(238,240,255,' + (st.o * tw) + ')';
+      ctx.beginPath(); ctx.arc(st.x, st.y, st.r, 0, 7); ctx.fill();
+      if (st.r > 1.7) { // estrela maior ganha cruzinhas de brilho
+        ctx.strokeStyle = 'rgba(238,240,255,' + (st.o * tw * .45) + ')';
+        ctx.lineWidth = 1;
+        var b = st.r * 4;
+        ctx.beginPath();
+        ctx.moveTo(st.x - b, st.y); ctx.lineTo(st.x + b, st.y);
+        ctx.moveTo(st.x, st.y - b); ctx.lineTo(st.x, st.y + b);
+        ctx.stroke();
+      }
+    });
+    var mx = r.width - 74, my = 76, mr = 27; // lua crescente com halo
+    var halo = ctx.createRadialGradient(mx, my, mr * .4, mx, my, mr * 3.4);
+    halo.addColorStop(0, 'rgba(226,230,255,.30)');
+    halo.addColorStop(1, 'rgba(226,230,255,0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath(); ctx.arc(mx, my, mr * 3.4, 0, 7); ctx.fill();
+    ctx.fillStyle = '#eef0ff';
+    ctx.beginPath(); ctx.arc(mx, my, mr, 0, 7); ctx.fill();
+    ctx.fillStyle = 'rgba(24,18,58,.94)';
+    ctx.beginPath(); ctx.arc(mx + mr * .48, my - mr * .30, mr * .88, 0, 7); ctx.fill();
   }
 
   /* ================= tokens ================= */
@@ -2421,7 +2561,7 @@
     var st = S(), master = isMaster();
     var sig = JSON.stringify([master, isSpectator(), members().map(function (m) { return m.id + m.role; }),
       (st.handouts || []).map(function (h) { return h.id + clueKind(h) + JSON.stringify(h.revealedTo || []); }),
-      st.curtain, normWeather(st.weather), st.public, grid(), activeLayer, tool, visionOn(),
+      st.curtain, normWeather(st.weather), weatherOn, st.public, grid(), activeLayer, tool, visionOn(),
       !!(st.music && (st.music.url || st.music.src || typeof st.music === 'string')), JSON.stringify(st.shop || {}), meuDinheiro(), !!(st.ambience && st.ambience.url), st.ambience && st.ambience.name]);
     if (!force && sig === hubSig) return;
     var focused = document.activeElement;
@@ -2459,7 +2599,7 @@
         '<div class="hub-row"><button type="button" class="btn danger" id="hub-walls-clear">Apagar todas as paredes</button></div></section>';
 
       html += '<section class="hub-section"><h3>Clima</h3>' +
-        segRow('hub-weather', [['none', 'Limpo'], ['rain', 'Chuva'], ['snow', 'Neve'], ['fog', 'Névoa'], ['clouds', 'Nuvens']],
+        segRow('hub-weather', [['none', 'Limpo'], ['rain', 'Chuva'], ['snow', 'Neve'], ['fog', 'Névoa'], ['night', 'Noite']],
           normWeather(st.weather)) + '</section>';
     }
 
@@ -2592,6 +2732,7 @@
     html += '<section class="hub-section"><h3>Mesa</h3>' +
       switchRow('hub-snap', 'Encaixar token na grade', 'Ao arrastar, o token gruda nas casas', snap) +
       switchRow('hub-breathing', 'Tokens respirando', 'Animação leve de personagem vivo; só na sua tela', breathing) +
+      switchRow('hub-weather-screen', 'Clima na minha tela', 'Chuva, neve, névoa e noite que o mestre ligar; só na sua tela', weatherOn) +
       '<label>Volume da música<input id="hub-music-volume" type="range" min="0" max="100" value="' +
         Math.round(musicVolume * 100) + '"></label>' +
       '<label>Volume do ambiente<input id="hub-ambience-volume" type="range" min="0" max="100" value="' +
@@ -2927,6 +3068,12 @@
       try { localStorage.setItem('fvtt:breathing', breathing ? '1' : '0'); } catch (e) {}
       this.setAttribute('aria-checked', breathing);
       renderTokens();
+    });
+    on('hub-weather-screen', 'click', function () {
+      weatherOn = !weatherOn;
+      try { localStorage.setItem('fvtt:weather', weatherOn ? '1' : '0'); } catch (e) {}
+      this.setAttribute('aria-checked', weatherOn);
+      setWeather(normWeather(S().weather), true);
     });
     on('hub-copy-link', 'click', function () {
       App.copyText(location.origin + '/sala/' + App.roomCode(), 'Link copiado! Manda pra galera.');

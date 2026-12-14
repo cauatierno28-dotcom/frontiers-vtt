@@ -1550,10 +1550,16 @@ function aplicarAcao(room, member, type, payload) {
       };
     }
 
-    case "weather": {
-      const kind = payload.kind ?? payload.weather ?? null;
-      if (kind !== null && !str(kind, 40)) throw bad("weather precisa de kind (texto curto) ou null.");
-      room.weather = kind === null ? null : { kind: kind.trim() };
+    case "weather": { // só mestre; clima conhecido, normalizado
+      const bruto = payload.kind ?? payload.weather ?? null;
+      const CLIMAS = { rain: "rain", chuva: "rain", snow: "snow", neve: "snow",
+        fog: "fog", nevoa: "fog", "névoa": "fog", clouds: "fog", nuvens: "fog",
+        night: "night", noite: "night", none: null, nenhum: null, limpo: null };
+      const chave = typeof bruto === "string" ? bruto.trim().toLowerCase() : bruto;
+      if (chave !== null && !(chave in CLIMAS))
+        throw bad("weather.kind deve ser rain, snow, fog, night ou null.");
+      const kind = chave === null ? null : CLIMAS[chave];
+      room.weather = kind === null ? null : { kind };
       return {
         resposta: { weather: clone(room.weather) },
         evento: type,

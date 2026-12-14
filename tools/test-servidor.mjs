@@ -498,7 +498,15 @@ async function main() {
       { url: "https://exemplo.com/trilha.mp3", playing: true, loop: true });
     st = await estado(base, code, ana.memberId);
     check("weather e music do mestre chegam ao jogador",
-      st.weather?.kind === "chuva" && st.music?.playing === true && st.music?.loop === true);
+      st.weather?.kind === "rain" && st.music?.playing === true && st.music?.loop === true);
+    const climaRuim = await acao(base, code, mestre, "weather", { kind: "tempestade-de-fogo" });
+    check("weather com clima desconhecido é 400", climaRuim.status === 400);
+    await acao(base, code, mestre, "weather", { kind: "noite" });
+    st = await estado(base, code, ana.memberId);
+    check("weather noite normaliza e chega ao jogador", st.weather?.kind === "night");
+    await acao(base, code, mestre, "weather", { kind: "none" });
+    st = await estado(base, code, ana.memberId);
+    check("weather limpo desliga para todo mundo", st.weather === null);
     const ambInvalido = await acao(base, code, mestre, "ambience",
       { url: "javascript:alert(1)", name: "X" });
     check("ambiente com URL inválida é 400", ambInvalido.status === 400);
