@@ -267,15 +267,15 @@
             chat = chat.concat([msg]);
         });
         var tokens = state.tokens || [];
-        if (d.token && d.token.id) {
-          tokens = tokens.map(function (t) { return t.id === d.token.id ? d.token : t; });
-        }
+        (d.tokens || (d.token ? [d.token] : [])).forEach(function (tok) {
+          if (tok && tok.id) tokens = tokens.map(function (t) { return t.id === tok.id ? tok : t; });
+        });
         var sheets = state.sheets || {};
         if (d.sheet && d.ownerId) {
           sheets = Object.assign({}, sheets); sheets[d.ownerId] = d.sheet;
         }
         state = Object.assign({}, state, { macros: d.macros || state.macros || [],
-          macroUses: d.macroUses || state.macroUses || [], chat: chat,
+          macroUses: d.macroUses || state.macroUses || [], chat: chat, history: d.history || state.history || [],
           tokens: tokens, sheets: sheets,
           revision: d.revision != null ? d.revision : state.revision });
         listeners.slice().forEach(function (fn) { try { fn(state, 'macros'); } catch (e) {} });

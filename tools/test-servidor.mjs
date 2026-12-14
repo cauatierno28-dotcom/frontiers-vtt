@@ -1624,6 +1624,55 @@ async function main() {
     const pluginRuim = await acao(base, code, mestre, "plugin.set", { plugin: "inventado", on: true });
     check("plugin desconhecido é 400", pluginRuim.status === 400);
 
+
+    // --- combate semi-automático (plugin ligado acima) ---------------------
+    await acao(base, code, mestre, "token.add", { token: {
+      id: "tok-combate-a", name: "Goblin A", x: 100, y: 100, defense: 10,
+      hp: { current: 20, max: 20 } } });
+    await acao(base, code, mestre, "token.add", { token: {
+      id: "tok-combate-b", name: "Goblin B", x: 120, y: 100, defense: 999,
+      hp: { current: 20, max: 20 } } });
+    const macroCombate = await acao(base, code, ana.memberId, "macro.add",
+      { name: "Bola de fogo", attack: "1d20+100", damage: "1d2+3", kind: "dano" });
+    const usoCombate = await acao(base, code, ana.memberId, "macro.use",
+      { macroId: macroCombate.json.macro.id,
+        targetTokenIds: ["tok-combate-a", "tok-combate-b"] });
+    check("combate mira vários e rola contra a defesa de cada um",
+      usoCombate.status === 200 && usoCombate.json.macroUse.targets.length === 2 &&
+      usoCombate.json.macroUse.targets[0].hit === true &&
+      usoCombate.json.macroUse.targets[1].hit === false,
+      JSON.stringify(usoCombate.json.macroUse));
+    st = await estado(base, code, ana.memberId);
+    check("combate pendente não aplica antes da confirmação",
+      st.tokens.find((t) => t.id === "tok-combate-a").hp.current === 20);
+    const confirmaCombate = await acao(base, code, mestre, "macro.confirm",
+      { useId: usoCombate.json.macroUse.id });
+    st = await estado(base, code, ana.memberId);
+    check("confirmar aplica só em quem acertou",
+      confirmaCombate.status === 200 &&
+      st.tokens.find((t) => t.id === "tok-combate-a").hp.current < 20 &&
+      st.tokens.find((t) => t.id === "tok-combate-b").hp.current === 20);
+    const macroCura = await acao(base, code, ana.memberId, "macro.add",
+      { name: "Cura leve", attack: "1d20", damage: "1d2+10", kind: "cura" });
+    const usoCura = await acao(base, code, ana.memberId, "macro.use",
+      { macroId: macroCura.json.macro.id, targetTokenId: "tok-combate-a" });
+    await acao(base, code, mestre, "macro.confirm", { useId: usoCura.json.macroUse.id });
+    st = await estado(base, code, ana.memberId);
+    check("cura confirmada sobe a vida sem passar do máximo",
+      st.tokens.find((t) => t.id === "tok-combate-a").hp.current === 20);
+    const areaCombate = await acao(base, code, mestre, "area.add",
+      { shape: "circle", x: 100, y: 100, x2: 150, y2: 100, label: "Explosão" });
+    const usoArea = await acao(base, code, ana.memberId, "macro.use",
+      { macroId: macroCombate.json.macro.id, areaId: areaCombate.json.area.id });
+    check("combate mira em área e pega quem está dentro",
+      usoArea.status === 200 && usoArea.json.macroUse.targets.length >= 2);
+    await acao(base, code, mestre, "macro.reject", { useId: usoArea.json.macroUse.id });
+    await acao(base, code, mestre, "plugin.set", { plugin: "combat", on: false });
+    const usoSemPlugin = await acao(base, code, ana.memberId, "macro.use",
+      { macroId: macroCura.json.macro.id, targetTokenId: "tok-combate-a" });
+    check("cura/multi-alvo sem plugin é recusado", usoSemPlugin.status === 403);
+    await acao(base, code, mestre, "plugin.set", { plugin: "combat", on: true });
+
     // --- persistência: reiniciar o processo ------------------------------------
     for (const sse of sses) sse.fechar();
     await derrubar(servidor.proc);

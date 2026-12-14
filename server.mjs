@@ -932,7 +932,9 @@ function normalizarMacro(bruto) {
   const attack = formulaMacro(bruto.attack ?? bruto.ataque);
   const damage = formulaMacro(bruto.damage ?? bruto.dano);
   if (!id || !ownerId || !name || !attack || !damage) return null;
-  return { id, ownerId, name, attack, damage,
+  const kindRaw = semAcento(bruto.kind ?? bruto.tipo ?? "dano");
+  const kind = ["cura", "heal", "healing"].includes(kindRaw) ? "cura" : "dano";
+  return { id, ownerId, name, attack, damage, kind,
     createdAt: typeof bruto.createdAt === "string" ? bruto.createdAt : now() };
 }
 function normalizarMacros(lista) {
@@ -956,6 +958,27 @@ function normalizarUsosMacro(lista) {
 function macrosPara(member, room) {
   return normalizarMacros(room.macros)
     .filter((m) => ehMestre(member) || m.ownerId === member.id).map(clone);
+}
+function defesaDoToken(room, token) {
+  const direta = intIn(token?.defense ?? token?.defesa ?? token?.cd ?? token?.ca, -99, 999);
+  if (direta !== null) return direta;
+  const ownerId = token?.sheetId || token?.ownerId;
+  const sheet = ownerId ? room.sheets[ownerId] : null;
+  if (!isObj(sheet)) return null;
+  const blocos = [...(sheet.blocos || []), ...(sheet.blocks || [])];
+  const bloco = blocos.find((b) => isObj(b) &&
+    ["defesa", "defense", "cd", "ca", "armadura", "condition defense"]
+      .includes(semAcento(b.nome || b.name || b.label || b.titulo || b.title || "")));
+  return bloco ? intIn(bloco.valor ?? bloco.value ?? bloco.current ?? bloco.bonus, -99, 999) : null;
+}
+function tokenNaArea(token, area) {
+  const x = num(token?.x), y = num(token?.y);
+  if (x === null || y === null || !isObj(area)) return false;
+  if (area.shape === "circle" || area.shape === "cone") {
+    return Math.hypot(x - area.x, y - area.y) <= Math.hypot(area.x2 - area.x, area.y2 - area.y);
+  }
+  return x >= Math.min(area.x, area.x2) && x <= Math.max(area.x, area.x2) &&
+    y >= Math.min(area.y, area.y2) && y <= Math.max(area.y, area.y2);
 }
 function usosMacroPara(member, room) {
   return normalizarUsosMacro(room.macroUses)
@@ -1529,6 +1552,11 @@ function aplicarAcao(room, member, type, payload) {
           throw bad("Luz do token deve ser {on: true/false, radius: 1–12 casas}.");
         }
         token.light = normalizarLuz(token.light) ?? null;
+        if (token.defense !== undefined || token.defesa !== undefined) {
+          const defesa = intIn(token.defense ?? token.defesa, -99, 999);
+          if (defesa === null) throw bad("Defesa do token deve ser um número.");
+          token.defense = defesa; delete token.defesa;
+        }
         sincronizarVidaDoToken(room, token);
         // Imagem própria do usuário: só dataURL de imagem (ou URL) e com teto,
         // para um token não pesar a sala. Papel/camada já validados acima.
@@ -1610,6 +1638,13 @@ function aplicarAcao(room, member, type, payload) {
           : !!existente.npcPhraseVisible && !!fraseFinal;
       }
       delete campos.light; delete campos.luz; // luz só pela ação token.light
+      if (campos.defense !== undefined || campos.defesa !== undefined) {
+        const defesa = campos.defense === null || campos.defesa === null ? null
+          : intIn(campos.defense ?? campos.defesa, -99, 999);
+        if (defesa === null && campos.defense !== null && campos.defesa !== null)
+          throw bad("Defesa do token deve ser um número.");
+        campos.defense = defesa; delete campos.defesa;
+      }
       Object.assign(existente, campos);
       return {
         resposta: { token: tokenPara(member, existente), tokenId: id },
@@ -2636,44 +2671,74 @@ function aplicarAcao(room, member, type, payload) {
       const macro = room.macros.find((m) => m.id === macroId);
       if (!macro) throw notFound("Macro não encontrada.");
       if (macro.ownerId !== member.id) throw forbidden("Só o dono usa a própria macro.");
-      const targetId = str(payload.targetTokenId ?? payload.targetId, 80);
-      const target = targetId ? room.tokens.find((t) => t.id === targetId) : null;
-      if (!target) throw bad("Escolhe um alvo para a macro.");
-      if (!tokenVisivel(member, room, target)) {
-        throw forbidden("Esse alvo não está visível para você.");
+      const combate = normalizarPlugins(room.plugins).combat;
+      const areaId = str(payload.areaId, 80);
+      let targetIds = Array.isArray(payload.targetTokenIds)
+        ? payload.targetTokenIds.map((v) => str(v, 80)).filter(Boolean) : [];
+      const singleId = str(payload.targetTokenId ?? payload.targetId, 80);
+      if (singleId && !targetIds.includes(singleId)) targetIds.unshift(singleId);
+      let area = null;
+      if (areaId) {
+        if (!combate) exigirPlugin(room, "combat");
+        area = (room.areas || []).find((a) => a.id === areaId) || null;
+        if (!area) throw notFound("Área não encontrada.");
+        if (!areaVisivel(member, room, area)) throw forbidden("Essa área não está visível para você.");
+        for (const t of room.tokens) {
+          if (tokenNaArea(t, area) && tokenVisivel(member, room, t) && !targetIds.includes(t.id))
+            targetIds.push(t.id);
+        }
       }
-      sincronizarVidaDoToken(room, target);
-      if (!target.hp) {
-        throw bad("O alvo precisa de barra de vida para receber o dano. Põe a vida no token primeiro.");
+      targetIds = [...new Set(targetIds)].slice(0, 20);
+      if ((targetIds.length > 1 || macro.kind === "cura") && !combate) exigirPlugin(room, "combat");
+      if (!targetIds.length) throw bad(areaId ? "Nenhum token com vida dentro da área." : "Escolhe um alvo para a macro.");
+      const targets = targetIds.map((id) => room.tokens.find((t) => t.id === id) || null);
+      if (targets.some((t) => !t)) throw bad("Algum alvo saiu da mesa.");
+      for (const target of targets) {
+        if (!tokenVisivel(member, room, target)) throw forbidden("Esse alvo não está visível para você.");
+        sincronizarVidaDoToken(room, target);
+        if (!target.hp) throw bad(`O alvo ${str(target.name, 60) || ""} precisa de barra de vida.`);
       }
-      const secreto = target.layer === "secreta";
+      const secreto = targets.some((t) => t.layer === "secreta") || area?.layer === "secreta";
       const mode = secreto ? "reservada" : "publica";
-      const alvoNome = str(target.name, 60) || "alvo";
-      const ataque = sortearRolagem(member, {
-        dice: [{ sides: macro.attack.sides, count: macro.attack.count }],
-        modifier: macro.attack.modifier, mode,
-        label: `⚔ ${macro.name} — ataque em ${alvoNome} (${macro.attack.text})` });
-      const msgAtaque = registrarRolagem(room, member, ataque);
-      const danoRoll = sortearRolagem(member, {
-        dice: [{ sides: macro.damage.sides, count: macro.damage.count }],
-        modifier: macro.damage.modifier, mode,
-        label: `⚔ ${macro.name} — dano em ${alvoNome} (${macro.damage.text})` });
-      const msgDano = registrarRolagem(room, member, danoRoll);
+      const mensagens = [];
+      const resultados = targets.map((target) => {
+        const alvoNome = str(target.name, 60) || "alvo";
+        const defesa = combate ? defesaDoToken(room, target) : null;
+        const ataque = sortearRolagem(member, {
+          dice: [{ sides: macro.attack.sides, count: macro.attack.count }],
+          modifier: macro.attack.modifier, mode,
+          label: `⚔ ${macro.name} — ${macro.kind === "cura" ? "cura" : "ataque"} em ${alvoNome} (${macro.attack.text})${defesa !== null ? ` contra defesa ${defesa}` : ""}` });
+        mensagens.push(registrarRolagem(room, member, ataque));
+        const acertou = macro.kind === "cura" || defesa === null || ataque.total >= defesa;
+        let danoRoll = null, amount = 0;
+        if (acertou) {
+          danoRoll = sortearRolagem(member, {
+            dice: [{ sides: macro.damage.sides, count: macro.damage.count }],
+            modifier: macro.damage.modifier, mode,
+            label: `⚔ ${macro.name} — ${macro.kind} em ${alvoNome} (${macro.damage.text})` });
+          mensagens.push(registrarRolagem(room, member, danoRoll));
+          amount = Math.max(0, danoRoll.total);
+        }
+        return { tokenId: target.id, targetName: alvoNome, defense: defesa,
+          attackTotal: ataque.total, attackRollId: ataque.id, hit: acertou,
+          amount, damageRollId: danoRoll?.id || null, secret: target.layer === "secreta" };
+      });
+      const primeiro = resultados[0];
       const uso = {
-        id: uid(), macroId: macro.id, name: macro.name,
+        id: uid(), macroId: macro.id, name: macro.name, kind: macro.kind,
         authorId: member.id, authorName: member.name,
-        targetTokenId: target.id, targetName: alvoNome,
-        attackTotal: ataque.total, attackRollId: ataque.id,
-        damage: Math.max(0, danoRoll.total), damageRollId: danoRoll.id,
+        targetTokenId: primeiro.tokenId, targetName: primeiro.targetName,
+        attackTotal: primeiro.attackTotal, attackRollId: primeiro.attackRollId,
+        damage: primeiro.amount, damageRollId: primeiro.damageRollId,
+        targets: resultados, areaId: areaId || null,
         secret: secreto, status: "pending", createdAt: now(),
       };
       room.macroUses.push(uso);
       if (room.macroUses.length > 50) room.macroUses.splice(0, room.macroUses.length - 50);
-      const mensagens = [msgAtaque, msgDano];
       return {
         resposta: { macros: macrosPara(member, room),
           macroUses: usosMacroPara(member, room),
-    shop: lojaPara(member, room), macroUse: clone(uso) },
+          shop: lojaPara(member, room), macroUse: clone(uso) },
         evento: "macros",
         montar: (m) => ({
           macros: macrosPara(m, room), macroUses: usosMacroPara(m, room),
@@ -2689,51 +2754,78 @@ function aplicarAcao(room, member, type, payload) {
       const uso = room.macroUses.find((u) => u.id === id);
       if (!uso) throw notFound("Uso de macro não encontrado.");
       if (uso.status !== "pending") throw bad("Esse uso já foi resolvido pelo mestre.");
-      let token = null, sheetLigada = null, ownerId = null;
+      const kind = uso.kind === "cura" ? "cura" : "dano";
+      const alvosUso = Array.isArray(uso.targets) && uso.targets.length ? uso.targets
+        : [{ tokenId: uso.targetTokenId, targetName: uso.targetName, hit: true, amount: uso.damage }];
+      const aplicados = [];
       if (type === "macro.confirm") {
-        token = room.tokens.find((t) => t.id === uso.targetTokenId) || null;
-        if (!token) throw notFound("O alvo saiu da mesa; dano não aplicado.");
-        sincronizarVidaDoToken(room, token);
-        if (!token.hp) throw bad("O alvo ficou sem barra de vida; dano não aplicado.");
-        token.hp = { ...token.hp,
-          current: Math.max(0, token.hp.current - uso.damage) };
-        gravarVidaNaFicha(room, token);
-        const ligada = vidaDaFicha(room, token);
-        if (ligada) { ownerId = ligada.ownerId; sheetLigada = clone(room.sheets[ownerId]); }
+        // Valida todos antes de aplicar qualquer um.
+        for (const alvo of alvosUso) {
+          if (!alvo.hit) continue;
+          const token = room.tokens.find((t) => t.id === alvo.tokenId) || null;
+          if (!token) throw notFound("Um alvo saiu da mesa; nada aplicado.");
+          sincronizarVidaDoToken(room, token);
+          if (!token.hp) throw bad("Um alvo ficou sem barra de vida; nada aplicado.");
+          aplicados.push({ alvo, token });
+        }
+        for (const { alvo, token } of aplicados) {
+          const antes = token.hp.current;
+          token.hp = { ...token.hp, current: kind === "cura"
+            ? Math.min(token.hp.max, token.hp.current + alvo.amount)
+            : Math.max(0, token.hp.current - alvo.amount) };
+          alvo.hpBefore = antes; alvo.hpAfter = clone(token.hp);
+          gravarVidaNaFicha(room, token);
+        }
         uso.status = "confirmed";
-        uso.hpAfter = clone(token.hp);
+        uso.hpAfter = aplicados[0] ? clone(aplicados[0].token.hp) : null;
+        registrarHistorico(room, "combate",
+          `⚔ ${uso.name}: ${alvosUso.map((a) => a.hit ? `${a.targetName} ${kind === "cura" ? "curou" : "sofreu"} ${a.amount}` : `${a.targetName} escapou`).join(" · ")}`,
+          uso.secret ? { secret: true } : {});
       } else {
         uso.status = "rejected";
       }
       uso.resolvedBy = member.id;
       uso.resolvedAt = now();
+      const resumo = alvosUso.map((a) => a.hit
+        ? `${a.targetName} ${kind === "cura" ? "curou" : "sofreu"} ${a.amount}${a.hpAfter ? ` (vida ${a.hpAfter.current}/${a.hpAfter.max})` : ""}`
+        : `${a.targetName} escapou (ataque ${a.attackTotal} < defesa ${a.defense})`).join(" · ");
       const msg = {
         id: uid(), kind: uso.secret ? "system-secret" : "system",
         authorId: member.id, authorName: member.name,
         text: type === "macro.confirm"
-          ? `✅ Mestre confirmou ${uso.name}: ${uso.targetName} sofreu ${uso.damage} de dano (vida ${uso.hpAfter.current}/${uso.hpAfter.max}).`
-          : `✖ Mestre recusou ${uso.name} em ${uso.targetName}: nenhum dano aplicado.`,
+          ? `✅ Mestre confirmou ${uso.name}: ${resumo}.`
+          : `✖ Mestre recusou ${uso.name}: nada aplicado.`,
         createdAt: now(), revision: room.revision,
       };
       room.chat.push(msg);
       if (room.chat.length > MAX_CHAT) room.chat.splice(0, room.chat.length - MAX_CHAT);
+      const tokensAplicados = aplicados.map(({ token }) => token);
+      const sheetsAplicadas = {};
+      for (const token of tokensAplicados) {
+        const ligada = vidaDaFicha(room, token);
+        if (ligada) sheetsAplicadas[ligada.ownerId] = clone(room.sheets[ligada.ownerId]);
+      }
+      const primeiroToken = tokensAplicados[0] || null;
+      const primeiroOwner = primeiroToken ? vidaDaFicha(room, primeiroToken)?.ownerId : null;
       return {
         resposta: { macros: macrosPara(member, room),
           macroUses: usosMacroPara(member, room),
-    shop: lojaPara(member, room), macroUse: clone(uso),
-          ...(token ? { token: tokenPara(member, token) } : {}),
-          ...(sheetLigada ? { sheet: sheetLigada, ownerId } : {}) },
+          shop: lojaPara(member, room), macroUse: clone(uso),
+          tokens: tokensAplicados.map((t) => tokenPara(member, t)),
+          ...(primeiroToken ? { token: tokenPara(member, primeiroToken) } : {}),
+          ...(primeiroOwner ? { sheet: sheetsAplicadas[primeiroOwner], ownerId: primeiroOwner } : {}) },
         evento: "macros",
         montar: (m) => ({
           macros: macrosPara(m, room), macroUses: usosMacroPara(m, room),
           ...(filtrarMensagem(m, room, msg) ? { message: filtrarMensagem(m, room, msg) } : {}),
-          ...(token && tokenVisivel(m, room, token)
-            ? { token: tokenPara(m, token),
-                ...(sheetLigada ? { sheet: sheetLigada, ownerId } : {}) } : {}),
+          tokens: tokensAplicados.filter((t) => tokenVisivel(m, room, t)).map((t) => tokenPara(m, t)),
+          ...(primeiroToken && tokenVisivel(m, room, primeiroToken)
+            ? { token: tokenPara(m, primeiroToken),
+                ...(primeiroOwner ? { sheet: sheetsAplicadas[primeiroOwner], ownerId: primeiroOwner } : {}) } : {}),
+          history: historicoPara(m, room),
         }),
       };
     }
-
 
     case "shop.add":
     case "shop.remove":

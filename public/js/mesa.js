@@ -1833,12 +1833,20 @@
     var macros = S().macros || [], usos = S().macroUses || [];
     var minhas = macros.filter(function (m) { return m.ownerId === me().id; });
     var alvos = (S().tokens || []).filter(function (t) { return t.hp; });
-    var html = '<section class="hub-section"><h3>⚔ Macros</h3>';
+    var combate = pluginOn('combat');
+    var html = '<section class="hub-section"><h3>' + (combate ? '⚔ Combate semi-automático' : '⚔ Macros') + '</h3>';
     var pendentes = usos.filter(function (u) { return u.status === 'pending'; });
     pendentes.forEach(function (u) {
-      html += '<div class="ini-row macro-pending"><span class="ini-total" title="Dano aguardando confirmação">' +
-        esc(u.damage) + '</span><span class="who"><b>' + esc(u.name) + ' em ' + esc(u.targetName) + '</b>' +
-        '<span>ataque ' + esc(u.attackTotal) + ' · dano ' + esc(u.damage) + ' · ' +
+      var detalhe = (u.targets && u.targets.length)
+        ? u.targets.map(function (a) {
+            return a.targetName + ': ataque ' + a.attackTotal +
+              (a.defense != null ? ' vs defesa ' + a.defense : '') +
+              (a.hit ? ' · ' + (u.kind === 'cura' ? 'cura ' : 'dano ') + a.amount : ' · escapou');
+          }).join(' · ')
+        : 'ataque ' + u.attackTotal + ' · dano ' + u.damage;
+      html += '<div class="ini-row macro-pending"><span class="ini-total" title="Aguardando confirmação">' +
+        esc(u.damage) + '</span><span class="who"><b>' + esc(u.name) + '</b>' +
+        '<span>' + esc(detalhe) + ' · ' +
         (master ? 'confirma pra aplicar na vida' : 'esperando o mestre confirmar') + '</span></span>' +
         (master
           ? '<button type="button" class="btn small primary" data-macro-confirm="' + esc(u.id) + '">Confirmar</button>' +
@@ -1853,16 +1861,29 @@
     });
     if (spec) return html + '<p class="muted">Espectador só assiste às rolagens públicas.</p></section>';
     if (minhas.length) {
-      html += '<label>Alvo<select id="macro-target">' +
-        (alvos.length
-          ? alvos.map(function (t) {
-              return '<option value="' + esc(t.id) + '">' + esc(t.name || 'Token') +
-                ' · ♥ ' + esc(t.hp.current) + '/' + esc(t.hp.max) + '</option>';
-            }).join('')
-          : '<option value="">— nenhum token com vida —</option>') + '</select></label>';
+      if (combate) {
+        html += '<p class="muted" style="margin:.2rem 0">Marca um ou vários alvos, ou escolhe uma área marcada. Rola contra a defesa de cada um; o mestre confirma antes de cair na vida.</p>' +
+          alvos.map(function (t) {
+            return '<label class="check"><input type="checkbox" data-macro-target-check="' + esc(t.id) + '"> ' +
+              esc(t.name || 'Token') + ' · ♥ ' + esc(t.hp.current) + '/' + esc(t.hp.max) +
+              (t.defense != null ? ' · 🛡 ' + esc(t.defense) : '') + '</label>';
+          }).join('') +
+          '<label>Ou mirar numa área<select id="macro-area"><option value="">— sem área —</option>' +
+          (S().areas || []).map(function (a) {
+            return '<option value="' + esc(a.id) + '">' + esc(a.label || a.shape || 'Área') + '</option>';
+          }).join('') + '</select></label>';
+      } else {
+        html += '<label>Alvo<select id="macro-target">' +
+          (alvos.length
+            ? alvos.map(function (t) {
+                return '<option value="' + esc(t.id) + '">' + esc(t.name || 'Token') +
+                  ' · ♥ ' + esc(t.hp.current) + '/' + esc(t.hp.max) + '</option>';
+              }).join('')
+            : '<option value="">— nenhum token com vida —</option>') + '</select></label>';
+      }
       html += minhas.map(function (m) {
         return '<div class="ini-row"><span class="who"><b>' + esc(m.name) + '</b>' +
-          '<span>ataque ' + esc(m.attack.text) + ' · dano ' + esc(m.damage.text) + '</span></span>' +
+          '<span>ataque ' + esc(m.attack.text) + ' · ' + (m.kind === 'cura' ? 'cura ' : 'dano ') + esc(m.damage.text) + '</span></span>' +
           '<button type="button" class="btn small primary" data-macro-use="' + esc(m.id) +
           '" title="Rolar ataque e dano; o mestre confirma o dano">Usar</button>' +
           '<button type="button" class="icon-btn danger" data-macro-remove="' + esc(m.id) +
@@ -1873,9 +1894,10 @@
       html += '<p class="muted">Nenhuma macro tua ainda. Cria uma: um toque rola ataque e dano, o mestre confirma antes de aplicar.</p>';
     }
     html += '<label>Nome<input id="macro-name" maxlength="60" placeholder="Ex.: Espada longa"></label>' +
+      (combate ? '<label>Tipo<select id="macro-kind"><option value="dano">Dano</option><option value="cura">Cura</option></select></label>' : '') +
       '<div class="ini-form-row">' +
       '<label>Ataque<input id="macro-attack" maxlength="20" placeholder="1d20+5" value="1d20+5"></label>' +
-      '<label>Dano<input id="macro-damage" maxlength="20" placeholder="2d6+3" value="2d6+3"></label></div>' +
+      '<label>Dano/cura<input id="macro-damage" maxlength="20" placeholder="2d6+3" value="2d6+3"></label></div>' +
       '<div class="hub-row"><button type="button" class="btn primary" id="macro-add">Criar macro</button></div>';
     return html + '</section>';
   }
@@ -1923,7 +1945,7 @@
         (!t.ownerId || t.ownerId === me().id));
     });
     var sig = JSON.stringify([ini, groupData(), S().clocks || [], S().macros || [], S().macroUses || [],
-      (S().tokens || []).map(function (t) { return t.id + t.name + (t.hp ? t.hp.current + '/' + t.hp.max : ''); }),
+      (S().tokens || []).map(function (t) { return t.id + t.name + (t.hp ? t.hp.current + '/' + t.hp.max : '') + (t.defense != null ? 'd' + t.defense : ''); }), JSON.stringify(S().plugins || {}), JSON.stringify(S().areas || []),
       master, spec, tokensLivres.map(function (t) { return t.id + t.name; })]);
     if (!force && sig === iniSig) return;
     // preserva o que a pessoa está digitando no formulário
@@ -2035,7 +2057,7 @@
       var attack = (($('#macro-attack') || {}).value || '').trim();
       var damage = (($('#macro-damage') || {}).value || '').trim();
       if (!name || !attack || !damage) { App.toast('Macro precisa de nome, ataque e dano.'); return; }
-      App.act('macro.add', { name: name, attack: attack, damage: damage },
+      App.act('macro.add', { name: name, attack: attack, damage: damage, kind: (($('#macro-kind') || {}).value || 'dano') },
         'Fórmula inválida: usa tipo 1d20+5 e 2d6+3.')
         .then(function () { var n = $('#macro-name'); if (n) n.value = ''; App.toast('Macro ' + name + ' criada!'); })
         .catch(function () {});
@@ -2043,10 +2065,15 @@
     $$('[data-macro-use]').forEach(function (b) {
       b.addEventListener('click', function () {
         var target = (($('#macro-target') || {}).value || '');
-        if (!target) { App.toast('Escolhe um alvo com barra de vida.'); return; }
-        App.act('macro.use', { macroId: b.getAttribute('data-macro-use'), targetTokenId: target },
+        var checks = $$('[data-macro-target-check]').filter(function (c) { return c.checked; })
+          .map(function (c) { return c.getAttribute('data-macro-target-check'); });
+        var areaId = (($('#macro-area') || {}).value || '');
+        if (!target && !checks.length && !areaId) { App.toast('Escolhe um alvo com barra de vida.'); return; }
+        App.act('macro.use', { macroId: b.getAttribute('data-macro-use'),
+            targetTokenId: target || undefined, targetTokenIds: checks,
+            areaId: areaId || undefined },
           'Não consegui usar a macro.')
-          .then(function () { App.toast('⚔ Ataque e dano rolados! Esperando o mestre confirmar.'); })
+          .then(function () { App.toast('⚔ Rolado contra a defesa! Esperando o mestre confirmar.'); })
           .catch(function () {});
       });
     });
@@ -2060,7 +2087,7 @@
       b.addEventListener('click', function () {
         App.act('macro.confirm', { useId: b.getAttribute('data-macro-confirm') },
           'Não consegui confirmar o dano.')
-          .then(function () { App.toast('✅ Dano aplicado na vida do alvo.'); })
+          .then(function () { App.toast('✅ Aplicado na vida de quem acertou.'); })
           .catch(function () {});
       });
     });

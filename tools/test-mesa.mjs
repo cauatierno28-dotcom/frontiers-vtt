@@ -231,4 +231,10 @@ teste('plugins: gaveta do mestre, opcional e sem poluir desligado', () => {
   assert.ok(js.includes('Desligado, não aparece pra ninguém'));
 });
 
+teste('combate semi-automático: alvos, área, defesa e cura atrás do plugin', () => {
+  assert.ok(js.includes("pluginOn('combat')") && js.includes('Combate semi-automático'));
+  assert.ok(js.includes('data-macro-target-check') && js.includes('macro-area'));
+  assert.ok(js.includes('macro-kind') && js.includes('vs defesa'));
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');
