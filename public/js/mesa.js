@@ -17,7 +17,7 @@
   var selectedPropId = null, propDragging = null;
   var propStyle = 'medieval';  // estilo dos props no hub
   try { propStyle = localStorage.getItem('fvtt:prop-style') === 'cartoon' ? 'cartoon' : 'medieval'; } catch (e) {}
-  var selectedId = null;
+  var selectedId = null, tapMoveId = null;
   var dragging = null;         // {id, dx, dy, lastSent}
   var activeLayer = 'tokens';  // camada de trabalho do mestre: map | tokens | secret
   var tool = 'move';           // move | wall | door | erase (só mestre)
@@ -46,7 +46,8 @@
   var lightRAF = null;                          // tremular da chama (só com luz ativa)
   var pingOn = false, pingDrag = false, pingLast = 0; // pointer efêmero
   var drawOn = false, drawMode = 'pencil', drawColor = null; // desenho/texto
-  var fogOn = false, fogMode = 'reveal', fogBrush = 1, fogDraft = null; // névoa manual (mestre)
+  var fogOn = false, fogMode = 'reveal', fogBrush = 1, fogDraft = null;
+  var fogShape = 'brush', fogPreview = false, fogSaving = false, fogManualCanvas = null; // névoa manual (mestre)
   var drawDraft = null, textDrag = null, erasing = false, textPoint = null;
   var pingEls = {};                             // authorId -> marcador
   try { snap = localStorage.getItem('fvtt:snap') === '1'; } catch (e) {}
@@ -73,7 +74,8 @@
     var g = (S().map && S().map.grid) || {};
     return { size: g.size || 64, offsetX: g.offsetX || 0, offsetY: g.offsetY || 0,
              visible: g.visible !== false,
-             metersPerCell: (g.metersPerCell > 0 ? +g.metersPerCell : 1.5) };
+             metersPerCell: (g.metersPerCell > 0 ? +g.metersPerCell : 1.5),
+             diagonal: g.diagonal === 'one-cell' ? 'one-cell' : 'euclidean' };
   }
   function tokenSize(t) {
     var s = t.size || 64;
@@ -415,37 +417,38 @@
   function nevoaManual() { return S().fog || { on: false, cells: [] }; }
   function desenharNevoaManual(ctx, r) {
     var fog = nevoaManual();
-    var draftCells = fogDraft ? fogDraft.cells : [];
+    var draftCells = fogDraft && !fogPreview ? (fogDraft.cells || []) : [];
     if (!fog.on && !draftCells.length) return;
-    // Inexplorado opaco roxo-escuro; explorado cortado com borda suave e
-    // alpha parcial = memória do lugar (meio escuro, não some).
-    ctx.fillStyle = isMaster() ? 'rgba(16,8,36,.55)' : 'rgba(7,4,18,.96)';
+    // A névoa manual é um recorte nítido: sem halos vazando para a sala ao lado.
+    var g = grid(), step = g.size * view.scale, half = step / 2;
+    var dpr = ctx.getTransform().a || 1;
+    function addRect(cell) {
+      var x = view.x + cell[0] * view.scale, y = view.y + cell[1] * view.scale;
+      if (x + half < 0 || x - half > r.width || y + half < 0 || y - half > r.height) return;
+      var l = Math.round((x - half) * dpr) / dpr, t = Math.round((y - half) * dpr) / dpr;
+      var right = Math.round((x + half) * dpr) / dpr, bottom = Math.round((y + half) * dpr) / dpr;
+      ctx.rect(l, t, right - l, bottom - t);
+    }
+    var mestre = isMaster() && !fogPreview;
+    ctx.fillStyle = mestre ? 'rgba(16,8,36,.55)' : 'rgb(7,4,18)';
     ctx.fillRect(0, 0, r.width, r.height);
     ctx.globalCompositeOperation = 'destination-out';
-    var g = grid();
-    var desenhaCelula = function (cell, alpha) {
-      var cx = view.x + cell[0] * view.scale, cy = view.y + cell[1] * view.scale;
-      var raio = g.size * 0.95 * view.scale;
-      var grad = ctx.createRadialGradient(cx, cy, raio * .25, cx, cy, raio);
-      grad.addColorStop(0, 'rgba(0,0,0,' + alpha + ')');
-      grad.addColorStop(.72, 'rgba(0,0,0,' + alpha + ')');
-      grad.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath(); ctx.arc(cx, cy, raio, 0, 7); ctx.fill();
-    };
-    (fog.cells || []).forEach(function (cell) {
-      desenhaCelula(cell, isMaster() ? .88 : .58);
-    });
-    if (fogDraft && fogDraft.mode === 'reveal') {
-      draftCells.forEach(function (cell) { desenhaCelula(cell, .58); });
+    ctx.fillStyle = '#000';
+    ctx.beginPath();
+    (fog.cells || []).forEach(addRect);
+    ctx.fill();
+    if (draftCells.length && fogDraft.mode === 'reveal') {
+      ctx.fillStyle = 'rgba(0,0,0,.78)';
+      ctx.beginPath();
+      draftCells.forEach(addRect);
+      ctx.fill();
     }
     ctx.globalCompositeOperation = 'source-over';
-    if (fogDraft && fogDraft.mode === 'hide') {
-      ctx.fillStyle = 'rgba(16,8,36,.75)';
-      draftCells.forEach(function (cell) {
-        var cx = view.x + cell[0] * view.scale, cy = view.y + cell[1] * view.scale;
-        ctx.beginPath(); ctx.arc(cx, cy, g.size * .8 * view.scale, 0, 7); ctx.fill();
-      });
+    if (draftCells.length && fogDraft.mode === 'hide') {
+      ctx.fillStyle = 'rgba(32,14,56,.65)';
+      ctx.beginPath();
+      draftCells.forEach(addRect);
+      ctx.fill();
     }
   }
   function celulasDoPincel(p) {
@@ -461,39 +464,130 @@
     }
     return cells;
   }
-  function pintarNevoa(p) {
-    if (!fogDraft) fogDraft = { mode: fogMode, cells: [], vistos: {} };
-    celulasDoPincel(p).forEach(function (cell) {
-      var chave = cell[0] + ',' + cell[1];
-      if (!fogDraft.vistos[chave]) { fogDraft.vistos[chave] = 1; fogDraft.cells.push(cell); }
+  function adicionarCelulaNevoa(cell) {
+    // Same, rounded world coordinate key as server. Do not send an oversized edit.
+    var x = Math.round(cell[0] * 10) / 10, y = Math.round(cell[1] * 10) / 10;
+    var chave = x + ',' + y;
+    if (x < -20000 || x > 40000 || y < -20000 || y > 40000 || fogDraft.vistos.has(chave)) return;
+    if (fogDraft.cells.length >= 2000) { fogDraft.tooLarge = true; return; }
+    fogDraft.vistos.add(chave); fogDraft.cells.push([x, y]);
+  }
+  function dentroDoPoligono(x, y, pontos) {
+    var dentro = false;
+    for (var i = 0, j = pontos.length - 1; i < pontos.length; j = i++) {
+      var a = pontos[i], b = pontos[j];
+      if ((a.y > y) !== (b.y > y) && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) dentro = !dentro;
+    }
+    return dentro;
+  }
+  function preencherFormaNevoa(pontos, poligono) {
+    var g = grid(), xs = pontos.map(function (p) { return p.x; }), ys = pontos.map(function (p) { return p.y; });
+    var gx = function (x) { return Math.round((x - g.offsetX) / g.size); };
+    var gy = function (y) { return Math.round((y - g.offsetY) / g.size); };
+    var x0 = gx(Math.min.apply(null, xs)), x1 = gx(Math.max.apply(null, xs));
+    var y0 = gy(Math.min.apply(null, ys)), y1 = gy(Math.max.apply(null, ys));
+    fogDraft.cells = []; fogDraft.vistos.clear();
+    fogDraft.tooLarge = (x1 - x0 + 1) * (y1 - y0 + 1) > (poligono ? 8000 : 2000);
+    if (fogDraft.tooLarge) return;
+    for (var y = y0; y <= y1 && !fogDraft.tooLarge; y++) for (var x = x0; x <= x1 && !fogDraft.tooLarge; x++) {
+      var wx = g.offsetX + x * g.size, wy = g.offsetY + y * g.size;
+      if (!poligono || dentroDoPoligono(wx, wy, pontos)) adicionarCelulaNevoa([wx, wy]);
+    }
+  }
+  function refreshFogTools() {
+    var finish = $('#fog-finish'); if (finish) finish.disabled = !(fogDraft && !fogPreview && fogDraft.shape === 'polygon' && fogDraft.points.length >= 3);
+    var shape = $('#fog-shape'), size = $('#fog-size');
+    if (shape) shape.disabled = fogPreview;
+    if (size) { size.hidden = fogShape !== 'brush'; size.disabled = fogPreview; }
+    ['#fog-toggle', '#fog-clear', '[data-fog-mode="reveal"]', '[data-fog-mode="hide"]'].forEach(function (selector) {
+      var btn = $(selector); if (btn) btn.disabled = fogPreview || fogSaving;
     });
-    drawFog();
+    var status = $('#fog-hint');
+    if (status) status.textContent = fogPreview ? 'Prévia da névoa só nesta tela. Saia da prévia para editar.' :
+      fogShape === 'polygon' ? 'Marque 3 ou mais pontos e finalize (Enter).' :
+      fogShape === 'rect' ? 'Arraste entre os cantos da área.' : 'Passe o pincel na área do mapa.';
+    var preview = $('#fog-preview');
+    if (preview) { preview.classList.toggle('active', fogPreview); preview.setAttribute('aria-pressed', fogPreview); }
+    var toggle = $('#fog-toggle');
+    if (toggle) {
+      toggle.classList.toggle('active', nevoaManual().on);
+      toggle.setAttribute('aria-pressed', nevoaManual().on);
+    }
+  }
+  function cancelarRascunhoNevoa() { fogDraft = null; refreshFogTools(); drawFog(); }
+  function pintarNevoa(p, comecar) {
+    if (!isMaster() || !fogOn || fogPreview || fogSaving) return;
+    if (!fogDraft) {
+      if (!comecar) return;
+      fogDraft = { mode: fogMode, shape: fogShape, cells: [], vistos: new Set(), start: p, last: p, points: [] };
+    }
+    if (fogDraft.shape === 'polygon') {
+      if (!comecar || fogDraft.points.length >= 48) return;
+      fogDraft.points.push(p);
+      if (fogDraft.points.length >= 3) preencherFormaNevoa(fogDraft.points, true);
+    } else if (fogDraft.shape === 'rect') preencherFormaNevoa([fogDraft.start, p], false);
+    else {
+      var old = fogDraft.last, step = Math.max(1, grid().size * .45);
+      var n = Math.min(2000, Math.max(1, Math.ceil(Math.hypot(p.x - old.x, p.y - old.y) / step)));
+      for (var i = 1; i <= n && !fogDraft.tooLarge; i++) {
+        celulasDoPincel({ x: old.x + (p.x - old.x) * i / n, y: old.y + (p.y - old.y) * i / n })
+          .forEach(adicionarCelulaNevoa);
+      }
+      fogDraft.last = p;
+    }
+    refreshFogTools(); drawFog();
   }
   function concluirNevoa() {
-    if (!fogDraft || !fogDraft.cells.length) { fogDraft = null; return; }
-    var cells = fogDraft.cells, erase = fogDraft.mode === 'hide';
-    fogDraft = null;
+    if (!fogDraft || !isMaster() || fogPreview || fogSaving) return;
+    if (fogDraft.tooLarge) { cancelarRascunhoNevoa(); App.toast('Área grande demais; divida em partes menores.'); return; }
+    var antes = nevoaManual(), erase = fogDraft.mode === 'hide';
+    var existentes = new Set((antes.cells || []).map(function (c) { return c.join(','); }));
+    var cells = fogDraft.cells.filter(function (c) { return existentes.has(c.join(',')) === erase; });
+    cancelarRascunhoNevoa();
+    if (!cells.length) return;
+    if (erase && !antes.on) { App.toast('Cubra a mesa com névoa primeiro.'); return; }
+    fogSaving = true;
     App.api('fog.paint', { cells: cells, erase: erase }).then(function () {
-      registrarDesfazer(erase ? 'esconder névoa' : 'revelar névoa', function () {
-        return App.api('fog.paint', { cells: cells, erase: !erase });
+      registrarDesfazer(erase ? 'esconder área' : 'revelar área', function () {
+        return App.api('fog.paint', { cells: cells, erase: !erase }).then(function () {
+          if (!antes.on && nevoaManual().on) return App.api('fog.set', { on: false });
+        });
       });
-    }).catch(function () { App.toast('Não consegui pintar a névoa.'); drawFog(); });
+    }).catch(function () { App.toast('Não consegui pintar a névoa.'); }).finally(function () {
+      fogSaving = false; refreshFogTools(); drawFog();
+    });
+  }
+  function desenharGuiaNevoa(ctx) {
+    if (!fogDraft || fogPreview || fogDraft.shape !== 'polygon' || !fogDraft.points.length) return;
+    ctx.save();
+    ctx.strokeStyle = fogDraft.mode === 'hide' ? '#ff9da8' : '#90efdd';
+    ctx.fillStyle = ctx.strokeStyle; ctx.lineWidth = 2;
+    ctx.beginPath();
+    fogDraft.points.forEach(function (p, i) {
+      var x = view.x + p.x * view.scale, y = view.y + p.y * view.scale;
+      if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+    });
+    if (fogDraft.points.length >= 3) { ctx.closePath(); ctx.setLineDash([6, 4]); }
+    ctx.stroke();
+    fogDraft.points.forEach(function (p) {
+      ctx.beginPath(); ctx.arc(view.x + p.x * view.scale, view.y + p.y * view.scale, 3, 0, Math.PI * 2); ctx.fill();
+    });
+    ctx.restore();
   }
   function setFog(on, mode) {
     fogOn = !!on && isMaster();
-    if (mode) fogMode = mode;
+    if (mode && mode !== fogMode) { fogMode = mode; fogDraft = null; }
     if (fogOn) { if (measureOn) setMeasure(false); if (pingOn) setPing(false); if (drawOn) setDraw(false); }
-    if (!fogOn) fogDraft = null;
+    if (!fogOn) { fogDraft = null; fogPreview = false; }
     var tools = $('#fog-tools'); if (tools) tools.hidden = !fogOn;
     var btn = $('#fog-btn');
     if (btn) { btn.classList.toggle('active', fogOn); btn.setAttribute('aria-pressed', fogOn); }
     $$('[data-fog-mode]').forEach(function (b) {
-      b.classList.toggle('active', b.getAttribute('data-fog-mode') === fogMode);
+      var active = b.getAttribute('data-fog-mode') === fogMode;
+      b.classList.toggle('active', active); b.setAttribute('aria-pressed', active);
     });
-    $('#stage').classList.toggle('fogging', fogOn);
-    if (fogOn) App.toast(fogMode === 'hide'
-      ? 'Pinta no mapa pra esconder de novo.' : 'Pinta onde os jogadores já viram.');
-    drawFog();
+    $('#stage').classList.toggle('fogging', fogOn && !fogPreview);
+    refreshFogTools(); drawFog();
   }
   function drawFog() {
     var c = $('#fog-canvas'); if (!c) return;
@@ -506,8 +600,22 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, r.width, r.height);
     if (S().curtain && !isMaster()) return;
-    desenharNevoaManual(ctx, r);
-    if (!visionOn() || S().curtain) return;
+    // A visão dinâmica não pode recortar a névoa manual já aplicada.
+    if (visionOn() && !S().curtain) desenharVisaoDinamica(ctx, r);
+    if (nevoaManual().on || fogDraft) {
+      if (!fogManualCanvas) fogManualCanvas = document.createElement('canvas');
+      if (fogManualCanvas.width !== c.width || fogManualCanvas.height !== c.height) {
+        fogManualCanvas.width = c.width; fogManualCanvas.height = c.height;
+      }
+      var manual = fogManualCanvas.getContext('2d');
+      manual.setTransform(dpr, 0, 0, dpr, 0, 0);
+      manual.clearRect(0, 0, r.width, r.height);
+      desenharNevoaManual(manual, r);
+      ctx.drawImage(fogManualCanvas, 0, 0, r.width, r.height);
+    }
+    desenharGuiaNevoa(ctx);
+  }
+  function desenharVisaoDinamica(ctx, r) {
     var segs = walls().concat(doors().filter(function (d) { return !d.open; }));
     if (!segs.length && isMaster()) return;
     var toks = (S().tokens || []).filter(function (t) { return t.layer !== 'secret'; });
@@ -1019,12 +1127,55 @@
     }
     if (hud.childNodes.length) el.appendChild(hud);
   }
+  function cancelTokenDrag() {
+    if (!dragging) return false;
+    var d = dragging, el = tokenEls[d.id], t = currentToken(d.id);
+    dragging = null;
+    if (el) {
+      el.classList.remove('dragging');
+      placeEl(el, t ? t.x : d.prevX, t ? t.y : d.prevY);
+      if (el.hasPointerCapture(d.pointer)) el.releasePointerCapture(d.pointer);
+    }
+    scheduleFogLight();
+    return true;
+  }
+  function tokenDestination(x, y) {
+    if (snap && grid().visible) {
+      var g = grid();
+      x = Math.round((x - g.offsetX) / g.size) * g.size + g.offsetX;
+      y = Math.round((y - g.offsetY) / g.size) * g.size + g.offsetY;
+    }
+    return { x: Math.round(x), y: Math.round(y) };
+  }
+  function commitTokenMove(id, target, before, nome) {
+    if (target.x === before.x && target.y === before.y) return;
+    App.api('token.move', { id: id, tokenId: id, x: target.x, y: target.y }).then(function () {
+      registrarDesfazer('mover ' + nome, function () {
+        return App.api('token.move', { id: id, tokenId: id, x: before.x, y: before.y });
+      });
+    }).catch(function (e) {
+      App.toast(e.message || 'Não consegui mover o token.');
+      var atual = currentToken(id), el = tokenEls[id];
+      if (atual && el) placeEl(el, atual.x, atual.y);
+      scheduleFogLight();
+    });
+  }
+  function setTapMove(id) {
+    tapMoveId = id;
+    var btn = $('#tt-tap-move');
+    if (btn) {
+      btn.setAttribute('aria-pressed', String(!!id));
+      btn.textContent = id ? 'Cancelar movimento' : 'Mover por toque';
+    }
+    $('#stage').classList.toggle('tap-move', !!id);
+  }
   function buildToken(t) {
     var el = document.createElement('div');
     el.className = 'token'; el.setAttribute('role', 'button'); el.tabIndex = 0;
     el.addEventListener('pointerdown', function (ev) {
       // Ferramentas de mapa continuam funcionando sobre tokens.
       if (drawOn || fogOn || pingOn || measureOn || tool !== 'move' || ev.button !== 0) return;
+      if (tapMoveId) return; // um destino também pode conter outro token
       ev.stopPropagation();
       var tok = currentToken(t.id); if (!tok) return;
       select(t.id);
@@ -1040,36 +1191,19 @@
       if (!dragging || dragging.id !== t.id || dragging.pointer !== ev.pointerId) return;
       if (!dragging.moved && Math.hypot(ev.clientX - dragging.sx, ev.clientY - dragging.sy) < 4) return;
       var p = screenToWorld(ev.clientX, ev.clientY);
-      var x = p.x + dragging.dx, y = p.y + dragging.dy;
-      if (snap && grid().visible) {
-        var g = grid();
-        x = Math.round((x - g.offsetX) / g.size) * g.size + g.offsetX;
-        y = Math.round((y - g.offsetY) / g.size) * g.size + g.offsetY;
-      }
+      var target = tokenDestination(p.x + dragging.dx, p.y + dragging.dy);
+      var x = target.x, y = target.y;
       dragging.x = x; dragging.y = y; dragging.moved = true;
       el._anim = null; placeEl(el, x, y);
       scheduleFogLight();
     });
     function endDrag(ev) {
       if (!dragging || dragging.id !== t.id || dragging.pointer !== ev.pointerId) return;
+      if (ev.type !== 'pointerup') { cancelTokenDrag(); return; }
       var d = dragging; dragging = null;
       el.classList.remove('dragging');
-      // Salva apenas a posição final: cancelamento e prévia não consomem movimento.
-      if (ev.type !== 'pointerup') {
-        placeEl(el, d.prevX, d.prevY); scheduleFogLight(); return;
-      }
-      if (d.moved && (d.x !== d.prevX || d.y !== d.prevY)) App.api('token.move',
-        { id: t.id, tokenId: t.id, x: Math.round(d.x), y: Math.round(d.y) }).then(function () {
-          registrarDesfazer('mover ' + d.nome, function () {
-            return App.api('token.move', { id: t.id, tokenId: t.id,
-              x: Math.round(d.prevX), y: Math.round(d.prevY) });
-          });
-        }).catch(function (e) {
-          App.toast(e.message || 'Não consegui mover o token.');
-          var atual = currentToken(t.id);
-          if (atual) placeEl(el, atual.x, atual.y);
-          scheduleFogLight();
-        });
+      if (d.moved) commitTokenMove(t.id, {x:d.x,y:d.y},
+        {x:Math.round(d.prevX),y:Math.round(d.prevY)}, d.nome);
     }
     el.addEventListener('pointerup', endDrag);
     el.addEventListener('pointercancel', endDrag);
@@ -1084,6 +1218,7 @@
     return (S().tokens || []).filter(function (t) { return t.id === id; })[0] || null;
   }
   function select(id) {
+    if (tapMoveId && tapMoveId !== id) setTapMove(null);
     selectedId = id;
     if (id && selectedPropId) { selectedPropId = null; var pt = $('#prop-tools'); if (pt) pt.hidden = true; renderProps(); }
     var tools = $('#token-tools'), t = id ? currentToken(id) : null;
@@ -1093,6 +1228,8 @@
     else {
       tools.hidden = false;
       $('#token-tools-name').textContent = (t.name || 'Token') + (t.npcPhrase ? ' — ' + t.npcPhrase : '');
+      var tapBtn = $('#tt-tap-move');
+      if (tapBtn) tapBtn.hidden = !canMove(t);
       $('#tt-layer').hidden = !isMaster();
       var mine = isMaster() || t.ownerId === me().id;
       $('#tt-remove').hidden = !mine;
@@ -1346,7 +1483,7 @@
     var outros = (S().tokens || []).filter(function (o) {
       return o.id !== t.id && o.layer !== 'secret';
     }).map(function (o) {
-      var casas = Math.hypot(o.x - t.x, o.y - t.y) / grid().size;
+      var casas = distanciaReta(o.x - t.x, o.y - t.y) / grid().size;
       return { nome: o.name || 'token', m: casas * grid().metersPerCell };
     }).sort(function (a, b) { return a.m - b.m; }).slice(0, 5);
     function opcoes(valores, atual, fmt) {
@@ -2173,6 +2310,19 @@
     }
   }
   function iniData() { return S().initiative || { round: 1, turnId: null, entries: [] }; }
+  function textoMovimentoAtivo() {
+    var ml = S().moveLimit, ativo = ml && ml.active;
+    if (!pluginOn('movelimit') || !ativo || ativo.turnId !== iniData().turnId) return '';
+    return 'Movimento restante: ' + medidaTexto(ativo.remaining * grid().size) +
+      ' (' + fmtNum(ativo.used) + ' de ' + fmtNum(ativo.budget) + ' casas usadas)' +
+      (ativo.budget < ml.cells ? ' · limitado pela carga' : '');
+  }
+  function refreshMovimentoAtivo() {
+    var el = $('#turn-movement'); if (!el) return;
+    var texto = textoMovimentoAtivo();
+    if (el.textContent !== texto) el.textContent = texto;
+    el.hidden = !texto;
+  }
   function renderInitiative(force) {
     var box = $('#initiative-scroll'); if (!box) return;
     var ini = iniData(), master = isMaster(), spec = isSpectator();
@@ -2187,7 +2337,7 @@
     var sig = JSON.stringify([ini, groupData(), S().clocks || [], S().macros || [], S().macroUses || [],
       (S().tokens || []).map(function (t) { return t.id + t.name + (t.hp ? t.hp.current + '/' + t.hp.max : '') + (t.defense != null ? 'd' + t.defense : ''); }), JSON.stringify(S().plugins || {}), JSON.stringify(S().areas || []),
       master, spec, tokensLivres.map(function (t) { return t.id + t.name; })]);
-    if (!force && sig === iniSig) return;
+    if (!force && sig === iniSig) { refreshMovimentoAtivo(); return; }
     // preserva o que a pessoa está digitando no formulário
     var antes = {};
     ['ini-token', 'ini-name', 'ini-mod', 'ini-sides', 'grp-label', 'grp-dc', 'clock-name', 'clock-segments',
@@ -2215,7 +2365,8 @@
           return '<option value="' + n + '"' + (n === tt.seconds ? ' selected' : '') + '>' + n + 's</option>';
         }).join('') + '</select></label>';
     }
-    html += '<p id="turn-timer" class="turn-timer" hidden></p>';
+    html += '<p id="turn-timer" class="turn-timer" hidden></p>' +
+      '<p id="turn-movement" class="turn-timer" hidden></p>';
     if (ini.call && (ini.call.pending || []).length) {
       html += '<p class="ini-pending">⏳ Esperando rolar: ' +
         ini.call.pending.map(function (m) { return esc(m.name); }).join(', ') + '</p>';
@@ -2276,6 +2427,7 @@
     }
     html += '</section>' + clocksSectionHtml() + groupSectionHtml() + macrosSectionHtml();
     box.innerHTML = html;
+    refreshMovimentoAtivo();
     Object.keys(antes).forEach(function (id) {
       var el = document.getElementById(id);
       if (el && (el.tagName !== 'SELECT' || Array.from(el.options).some(function (o) { return o.value === antes[id]; }))) {
@@ -2445,6 +2597,9 @@
     return (prefixo || '') + fmtNum(casas) + (casas === 1 ? ' casa' : ' casas') +
       ' · ' + fmtNum(casas * grid().metersPerCell) + ' m';
   }
+  function distanciaReta(dx, dy) {
+    return grid().diagonal === 'one-cell' ? Math.max(Math.abs(dx), Math.abs(dy)) : Math.hypot(dx, dy);
+  }
   function areaDist(a) { return Math.hypot(a.x2 - a.x, a.y2 - a.y); }
   function areaRotulo(a) {
     var base;
@@ -2508,7 +2663,7 @@
           '" y2="' + d.y2 + '"></line>' +
           '<circle class="measure-dot" cx="' + d.x + '" cy="' + d.y + '" r="7"></circle>' +
           '<circle class="measure-dot" cx="' + d.x2 + '" cy="' + d.y2 + '" r="7"></circle>' +
-          rotuloSvg((d.x + d.x2) / 2, (d.y + d.y2) / 2, medidaTexto(areaDist(d)));
+          rotuloSvg((d.x + d.x2) / 2, (d.y + d.y2) / 2, medidaTexto(distanciaReta(d.x2 - d.x, d.y2 - d.y)));
       } else {
         html += formaSvg(Object.assign({ id: '__draft' }, d)) +
           rotuloSvg(d.x, d.y, areaRotulo(d));
@@ -3408,33 +3563,54 @@
 
 
   /* ================= biblioteca de VFX (plugin) =================
-     72 efeitos próprios por código: 12 famílias x 6 variações de
-     cor/forma/intensidade. Canvas leve, sincronizado, reduced-motion
-     mostra só um anel parado. Nenhuma arte de terceiros. */
+     72 efeitos próprios originais preservados + 72 novos: 24 famílias x 6
+     variações. Canvas leve, sincronizado, sem arte de terceiros. */
+  var VFX_GROUPS = [
+    ['sentidos', 'Sentidos'], ['combate', 'Combate'], ['magia', 'Magia'],
+    ['ambiente', 'Ambiente']
+  ];
   var VFX_FAMILIES = [
-    ['fogo', 'Fogo', '🔥', '#ff7a3c', 'burst'], ['gelo', 'Gelo', '❄️', '#7fd4ff', 'shards'],
-    ['raio', 'Raio', '⚡', '#ffe45e', 'beam'], ['cura', 'Cura', '💚', '#62e39a', 'rise'],
-    ['escudo', 'Escudo', '🛡', '#8fb7ff', 'ring'], ['veneno', 'Veneno', '☠', '#9be15d', 'rise'],
-    ['explosao', 'Explosão', '💥', '#ff9f43', 'burst'], ['portal', 'Portal', '🌀', '#b388ff', 'spiral'],
-    ['flechas', 'Chuva de flechas', '🏹', '#ffd28f', 'rain'], ['sombra', 'Sombra', '🌑', '#8e7cc3', 'spiral'],
-    ['luz', 'Luz sagrada', '✨', '#fff3b0', 'beam'], ['terra', 'Terra', '🪨', '#c9a06c', 'shards']
+    ['fogo', 'Fogo', '🔥', '#ff7a3c', 'combate'], ['gelo', 'Gelo', '❄️', '#7fd4ff', 'combate'],
+    ['raio', 'Raio', '⚡', '#ffe45e', 'combate'], ['cura', 'Cura', '💚', '#62e39a', 'magia'],
+    ['escudo', 'Escudo', '🛡', '#8fb7ff', 'combate'], ['veneno', 'Veneno', '☠', '#9be15d', 'combate'],
+    ['explosao', 'Explosão', '💥', '#ff9f43', 'combate'], ['portal', 'Portal', '🌀', '#b388ff', 'magia'],
+    ['flechas', 'Chuva de flechas', '🏹', '#ffd28f', 'combate'], ['sombra', 'Sombra', '🌑', '#8e7cc3', 'magia'],
+    ['luz', 'Luz sagrada', '✨', '#fff3b0', 'magia'], ['terra', 'Terra', '🪨', '#c9a06c', 'ambiente'],
+    ['visao', 'Cone de visão', '👁', '#74efbc', 'sentidos'],
+    ['sonar', 'Eco de sonar', '◉', '#75ddf4', 'sentidos'],
+    ['rastros', 'Rastro de pegadas', '👣', '#e5c78d', 'sentidos'],
+    ['pressentir', 'Pressentimento', '◈', '#e6b5ff', 'sentidos'],
+    ['teleporte', 'Transposição', '⇄', '#bd9bfa', 'magia'],
+    ['correntes', 'Correntes arcanas', '⛓', '#b6d7fa', 'combate'],
+    ['nevoeiro', 'Névoa baixa', '≋', '#a3c5d8', 'ambiente'],
+    ['corte', 'Arco cortante', '✦', '#ffc8ab', 'combate'],
+    ['agua', 'Onda d’água', '🌊', '#7cecff', 'ambiente'],
+    ['vendaval', 'Vendaval', '💨', '#b9e7e2', 'ambiente'],
+    ['gravidade', 'Poço gravitacional', '⊙', '#cc9bff', 'magia'],
+    ['selo', 'Selo rúnico', '✧', '#eed39b', 'magia']
   ];
   var VFX_VARIANTS = [
     ['clássico', 1, 0], ['intenso', 1.5, 18], ['suave', .7, -18],
     ['amplo', 1.25, 36], ['denso', 1.8, -36], ['lendário', 2.2, 54]
   ];
-  var VFX_LIBRARY = [];
-  VFX_FAMILIES.forEach(function (f) {
+  var VFX_LIBRARY = [], vfxCatalog = Object.create(null);
+  VFX_FAMILIES.forEach(function (f, index) {
     VFX_VARIANTS.forEach(function (v, i) {
-      VFX_LIBRARY.push({ id: f[0] + '-' + (i + 1), family: f[0],
-        name: f[1] + ' ' + v[0], icon: f[2], color: f[3], shape: f[4],
-        power: v[1], hue: v[2] });
+      var effect = { id: f[0] + '-' + (i + 1), family: f[0], group: f[4], novo: index >= 12,
+        name: f[1] + ' ' + v[0], icon: f[2], color: f[3], power: v[1], hue: v[2] };
+      VFX_LIBRARY.push(effect);
+      vfxCatalog[effect.id] = effect;
     });
   });
   var selectedVfxId = 'fogo-1';
-  try { selectedVfxId = localStorage.getItem('fvtt:vfx') || selectedVfxId; } catch (e) {}
-  function vfxById(id) {
-    return VFX_LIBRARY.filter(function (v) { return v.id === id; })[0] || VFX_LIBRARY[0];
+  var vfxGroup = '';
+  try {
+    selectedVfxId = localStorage.getItem('fvtt:vfx') || selectedVfxId;
+    if (!vfxCatalog[selectedVfxId]) selectedVfxId = 'fogo-1';
+  } catch (e) {}
+  function vfxById(id) { return vfxCatalog[id] || VFX_LIBRARY[0]; }
+  function vfxNormalize(value) {
+    return String(value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
   }
 
   /* Renderização e catálogo são separados: todos os IDs da mesa continuam válidos. */
@@ -3492,84 +3668,141 @@
     });
     if (vfxAtivos.length) vfxRAF = requestAnimationFrame(desenharVfx);
   }
-  var vfxBusca = '', vfxFavs = [], vfxRecentes = [];
+  var vfxBusca = '', vfxFavs = [], vfxRecentes = [], vfxPreviewRAF = null;
   try {
-    vfxFavs = JSON.parse(localStorage.getItem('fvtt:vfx-favs') || '[]');
-    vfxRecentes = JSON.parse(localStorage.getItem('fvtt:vfx-recentes') || '[]');
+    var savedVfxFavs = JSON.parse(localStorage.getItem('fvtt:vfx-favs') || '[]');
+    var savedVfxRecentes = JSON.parse(localStorage.getItem('fvtt:vfx-recentes') || '[]');
+    if (Array.isArray(savedVfxFavs)) vfxFavs = savedVfxFavs;
+    if (Array.isArray(savedVfxRecentes)) vfxRecentes = savedVfxRecentes;
   } catch (e) {}
-  function vfxSectionHtml() {
-    if (!pluginOn('vfx') || isSpectator()) return '';
-    var sel = vfxById(selectedVfxId);
-    var q = vfxBusca.trim().toLowerCase();
-    var lista = VFX_LIBRARY.filter(function (v) {
-      return !q || v.name.toLowerCase().indexOf(q) >= 0;
+  function vfxList() {
+    var q = vfxNormalize(vfxBusca);
+    return VFX_LIBRARY.filter(function (v) {
+      if (vfxGroup === 'favoritos' && vfxFavs.indexOf(v.id) < 0) return false;
+      if (vfxGroup === 'novos' && !v.novo) return false;
+      if (vfxGroup && vfxGroup !== 'novos' && vfxGroup !== 'favoritos' && v.group !== vfxGroup) return false;
+      return !q || vfxNormalize(v.name).indexOf(q) >= 0;
     }).sort(function (a, b) {
       var fa = vfxFavs.indexOf(a.id) >= 0 ? 0 : 1, fb = vfxFavs.indexOf(b.id) >= 0 ? 0 : 1;
       if (fa !== fb) return fa - fb;
       var ra = vfxRecentes.indexOf(a.id), rb = vfxRecentes.indexOf(b.id);
       return (ra < 0 ? 99 : ra) - (rb < 0 ? 99 : rb);
     });
-    return '<section class="hub-section"><h3>🎆 Biblioteca de VFX</h3>' +
-      '<p class="muted" style="margin:.2rem 0">' + VFX_LIBRARY.length +
-      ' efeitos próprios em 12 famílias. Tocar = <b>prévia só para mim</b>; lançar manda pra mesa toda. ⭐ favorita.</p>' +
-      '<input id="vfx-search" type="search" placeholder="🔎 Buscar efeito…" value="' + esc(vfxBusca) + '" aria-label="Buscar VFX">' +
-      '<p class="muted" style="margin:.2rem 0">Escolhido: <b>' + sel.icon + ' ' + esc(sel.name) + '</b>' +
-      (vfxFavs.indexOf(sel.id) >= 0 ? ' ⭐' : '') + '</p>' +
-      '<div class="vfx-grid">' + lista.map(function (v) {
+  }
+  function vfxSectionHtml() {
+    if (!pluginOn('vfx') || isSpectator()) return '';
+    var sel = vfxById(selectedVfxId), lista = vfxList();
+    var grupos = [['', 'Todas'], ['novos', 'Novos']].concat(VFX_GROUPS, [['favoritos', 'Favoritos']]);
+    return '<section class="hub-section vfx-library"><h3>🎆 Biblioteca de VFX</h3>' +
+      '<p class="muted vfx-intro">' + VFX_LIBRARY.length + ' efeitos em ' + VFX_FAMILIES.length +
+      ' famílias. Efeitos são visuais; não mudam a iluminação nem revelam áreas escondidas.</p>' +
+      '<div class="vfx-filters"><label>Categoria<select id="vfx-group">' +
+      grupos.map(function (g) {
+        return '<option value="' + g[0] + '"' + (g[0] === vfxGroup ? ' selected' : '') + '>' + g[1] + '</option>';
+      }).join('') + '</select></label><label>Buscar VFX' +
+      '<input id="vfx-search" type="search" placeholder="Ex.: visão ou fogo" value="' + esc(vfxBusca) + '"></label></div>' +
+      '<p class="muted vfx-count" aria-live="polite">' + lista.length +
+        (lista.length === 1 ? ' efeito encontrado' : ' efeitos encontrados') + '</p>' +
+      '<div class="vfx-grid">' + (lista.length ? lista.map(function (v) {
+        var fav = vfxFavs.indexOf(v.id) >= 0;
         return '<button type="button" class="vfx-btn' + (v.id === sel.id ? ' active' : '') +
-          '" data-vfx-pick="' + v.id + '" title="' + esc(v.name) +
-          '" aria-label="Escolher VFX ' + esc(v.name) + '" style="--vfx:' + v.color + '">' +
-          '<span>' + v.icon + (vfxFavs.indexOf(v.id) >= 0 ? '⭐' : '') +
+          '" data-vfx-pick="' + v.id + '" title="' + esc(v.name) + '" aria-pressed="' + (v.id === sel.id) +
+          '" aria-label="Escolher VFX ' + esc(v.name) + (fav ? ' (favorito)' : '') + '" style="--vfx:' + v.color + '">' +
+          '<span aria-hidden="true">' + v.icon + (fav ? ' ⭐' : '') +
           '</span><small>' + esc(v.name) + '</small></button>';
-      }).join('') + '</div>' +
-      '<div class="hub-row"><button type="button" class="btn" id="hub-vfx-preview">👁 Prévia só para mim</button>' +
-      '<button type="button" class="btn" id="hub-vfx-fav">' +
-      (vfxFavs.indexOf(sel.id) >= 0 ? '⭐ Desfavoritar' : '☆ Favoritar') + '</button></div>' +
-      '<div class="hub-row"><button type="button" class="btn primary" id="hub-vfx-play">' +
-      '🚀 Lançar na mesa (token selecionado)</button></div>' +
-      '<div class="hub-row"><button type="button" class="btn ghost" id="hub-vfx-quality">' +
-      (vfxQualidade === 'reduzida' ? 'Qualidade reduzida: ligada (menos flash)' : 'Qualidade reduzida: desligada') +
+      }).join('') : '<p class="muted vfx-empty">' +
+        (vfxGroup === 'favoritos' && !vfxBusca ? 'Marque um efeito como favorito para encontrá-lo aqui.' : 'Nenhum efeito corresponde. Tente outra busca ou categoria.') +
+        '</p>') + '</div>' +
+      '<div class="vfx-current"><div><small class="muted">Efeito selecionado</small><strong>' +
+      sel.icon + ' ' + esc(sel.name) + '</strong></div>' +
+      '<button type="button" class="btn" id="hub-vfx-fav" aria-pressed="' + (vfxFavs.indexOf(sel.id) >= 0) + '">' +
+      (vfxFavs.indexOf(sel.id) >= 0 ? '⭐ Favorito' : '☆ Favoritar') + '</button></div>' +
+      '<canvas id="vfx-preview-canvas" aria-hidden="true"></canvas>' +
+      '<div class="hub-row vfx-actions"><button type="button" class="btn" id="hub-vfx-preview">👁 Prévia só para mim</button>' +
+      '<button type="button" class="btn primary" id="hub-vfx-play">Lançar na mesa</button></div>' +
+      '<p class="muted vfx-intro">Com um token selecionado, o efeito é lançado nele. Senão, vai para o centro da sua visão do mapa.</p>' +
+      '<div class="hub-row"><button type="button" class="btn ghost" id="hub-vfx-quality" aria-pressed="' +
+      (vfxQualidade === 'reduzida') + '">Qualidade reduzida' + (vfxQualidade === 'reduzida' ? ': ligada' : ': desligada') +
       '</button></div></section>';
+  }
+  function vfxAtSelection() {
+    var tok = selectedId ? currentToken(selectedId) : null;
+    return tok ? { x: Number(tok.x), y: Number(tok.y), tokenId: tok.id } : centerWorld();
+  }
+  function previewSelectedVfx(onBoard) {
+    var target = vfxAtSelection();
+    if (onBoard) tocarVfx(selectedVfxId, target.x, target.y);
+    var c = $('#vfx-preview-canvas'), renderer = window.FrontiersVfx;
+    if (!c || !renderer) return;
+    var rect = c.getBoundingClientRect(), w = rect.width, h = rect.height;
+    if (!(w > 0 && h > 0)) return;
+    if (vfxPreviewRAF) cancelAnimationFrame(vfxPreviewRAF);
+    var dpr = Math.min(1.5, window.devicePixelRatio || 1);
+    c.width = Math.round(w*dpr); c.height = Math.round(h*dpr);
+    var ctx = c.getContext('2d'), effect = vfxById(selectedVfxId);
+    if (!ctx) return;
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    var start = performance.now(), motion = reducedMotion();
+    var length = renderer.duration(effect.family, motion), seed = Math.random() * 1000;
+    function frame(ts) {
+      vfxPreviewRAF = null;
+      if (!c.isConnected) return;
+      ctx.clearRect(0,0,w,h);
+      var t = Math.max(0, (ts-start)/length);
+      if (t >= 1) return;
+      renderer.paint(ctx,effect,w*.5,h*.64,Math.min(w*.19,h*.28) * Math.min(1.16, Math.sqrt(effect.power)),t,
+        {seed:seed,reducedMotion:motion,reducedQuality:vfxQualidade === 'reduzida'});
+      vfxPreviewRAF = requestAnimationFrame(frame);
+    }
+    vfxPreviewRAF = requestAnimationFrame(frame);
+  }
+  function vfxRebuild(focusId, preserveGrid) {
+    var grid = $('.vfx-grid'), top = grid && preserveGrid ? grid.scrollTop : 0;
+    buildHub(true);
+    grid = $('.vfx-grid'); if (grid) grid.scrollTop = top;
+    var focus = focusId && $(focusId);
+    if (focus) focus.focus({ preventScroll: true });
   }
   function wireVfx() {
     $$('[data-vfx-pick]').forEach(function (b) {
-      b.addEventListener('click', function () {
+      b.addEventListener('click', function (ev) {
         selectedVfxId = b.getAttribute('data-vfx-pick');
         try { localStorage.setItem('fvtt:vfx', selectedVfxId); } catch (e) {}
-        var c = centerWorld(); tocarVfx(selectedVfxId, c.x, c.y); // prévia local
-        buildHub(true);
+        vfxRebuild(ev.detail === 0 ? '[data-vfx-pick="' + selectedVfxId + '"]' : null, true);
+        previewSelectedVfx(true);
       });
     });
     on('vfx-search', 'input', function (ev) {
       vfxBusca = ev.target.value;
       var pos = ev.target.selectionStart;
-      buildHub(true);
+      vfxRebuild('#vfx-search', false);
       var campo = document.getElementById('vfx-search');
-      if (campo) { campo.focus(); try { campo.setSelectionRange(pos, pos); } catch (e) {} }
+      if (campo) { try { campo.setSelectionRange(pos, pos); } catch (e) {} }
     });
-    on('hub-vfx-preview', 'click', function () {
-      var c = centerWorld(); tocarVfx(selectedVfxId, c.x, c.y);
+    on('vfx-group', 'change', function (ev) {
+      vfxGroup = ev.target.value;
+      vfxRebuild('#vfx-group', false);
     });
+    on('hub-vfx-preview', 'click', function () { previewSelectedVfx(true); });
     on('hub-vfx-fav', 'click', function () {
       var i = vfxFavs.indexOf(selectedVfxId);
       if (i >= 0) vfxFavs.splice(i, 1); else vfxFavs.push(selectedVfxId);
       try { localStorage.setItem('fvtt:vfx-favs', JSON.stringify(vfxFavs)); } catch (e) {}
-      buildHub(true);
+      vfxRebuild('#hub-vfx-fav', true);
     });
     on('hub-vfx-quality', 'click', function () {
       vfxQualidade = vfxQualidade === 'reduzida' ? 'normal' : 'reduzida';
       try { localStorage.setItem('fvtt:vfx-q', vfxQualidade); } catch (e) {}
-      buildHub(true);
+      vfxRebuild('#hub-vfx-quality', true);
     });
     on('hub-vfx-play', 'click', function () {
-      vfxRecentes = [selectedVfxId].concat(vfxRecentes.filter(function (id) {
-        return id !== selectedVfxId;
-      })).slice(0, 8);
-      try { localStorage.setItem('fvtt:vfx-recentes', JSON.stringify(vfxRecentes)); } catch (e) {}
-      var tok = selectedId ? currentToken(selectedId) : null;
-      var c = centerWorld();
-      App.api('vfx.play', tok ? { vfxId: selectedVfxId, tokenId: tok.id }
-        : { vfxId: selectedVfxId, x: Math.round(c.x), y: Math.round(c.y) })
+      var target = vfxAtSelection(), id = selectedVfxId;
+      App.api('vfx.play', target.tokenId ? { vfxId: id, tokenId: target.tokenId }
+        : { vfxId: id, x: Math.round(target.x), y: Math.round(target.y) })
+        .then(function () {
+          vfxRecentes = [id].concat(vfxRecentes.filter(function (old) { return old !== id; })).slice(0, 8);
+          try { localStorage.setItem('fvtt:vfx-recentes', JSON.stringify(vfxRecentes)); } catch (e) {}
+        })
         .catch(function (e) { App.toast(e.message || 'Não consegui soltar o VFX.'); });
     });
   }
@@ -3650,9 +3883,12 @@
       '<label>Duração<input id="ability-duration" maxlength="60" placeholder="Ex.: 1 minuto"></label></div>' +
       (pluginOn('vfx')
         ? '<label>VFX ao usar<select id="ability-vfx"><option value="">— sem VFX —</option>' +
-          VFX_LIBRARY.map(function (v) {
-            return '<option value="' + v.id + '"' + (v.id === selectedVfxId ? ' selected' : '') +
-              '>' + v.icon + ' ' + esc(v.name) + '</option>';
+          VFX_GROUPS.map(function (g) {
+            return '<optgroup label="' + esc(g[1]) + '">' +
+              VFX_LIBRARY.filter(function (v) { return v.group === g[0]; }).map(function (v) {
+                return '<option value="' + v.id + '"' + (v.id === selectedVfxId ? ' selected' : '') +
+                  '>' + v.icon + ' ' + esc(v.name) + '</option>';
+              }).join('') + '</optgroup>';
           }).join('') + '</select></label>'
         : '<p class="muted">Liga o plugin Biblioteca de VFX pra escolher efeito visual aqui.</p>') +
       '<div class="hub-row"><button type="button" class="btn primary" id="ability-add">Criar botão</button></div>';
@@ -3744,7 +3980,7 @@
   }
   var PLUGIN_INFO = [
     ['abilities', '✦ Habilidades e magias custom', 'Botão teu: dado, tabela por faixa, custo e VFX'],
-    ['vfx', '🎆 Biblioteca de VFX', '72 efeitos próprios pra escolher e soltar na mesa'],
+    ['vfx', '🎆 Biblioteca de VFX', '144 efeitos próprios pra escolher e soltar na mesa'],
     ['combat', '⚔ Combate semi-automático', 'Mirar, rolar contra a defesa e confirmar o dano'],
     ['effects', '✨ Efeitos e dano flutuante', 'Brilho no token e número subindo'],
     ['ambush', '👁 Emboscada num clique', 'Revelar todos os escondidos de uma vez'],
@@ -4129,12 +4365,9 @@
   function moveLimitSectionHtml() {
     if (!pluginOn('movelimit')) return '';
     var ml = S().moveLimit || { cells: 6, used: {} };
-    var ini = S().initiative || {};
-    var usado = ini.turnId ? (ml.used[ini.turnId] || 0) : 0;
     var html = '<section class="hub-section"><h3>👣 Movimento por turno</h3>' +
-      '<p class="muted" style="margin:.2rem 0">' + esc(ml.cells) + ' casa(s) por turno na iniciativa.' +
-      (ini.turnId ? ' Turno atual já andou ' + usado.toFixed(1) + ' — restam ' +
-        Math.max(0, ml.cells - usado).toFixed(1) + '.' : ' Sem iniciativa, ninguém é travado.') + '</p>';
+      '<p class="muted" style="margin:.2rem 0">' + esc(ml.cells) +
+      ' casa(s) de limite base. Veja o saldo do turno na ordem de combate. Sem iniciativa, ninguém é travado.</p>';
     if (isMaster()) {
       html += '<div class="hub-form"><input id="movelimit-cells" type="number" min="1" max="60" value="' +
         esc(ml.cells) + '" aria-label="Casas por turno">' +
@@ -4787,7 +5020,10 @@
         switchRow('hub-grid-visible', 'Grade visível', '', g.visible) +
         '<label>Tamanho da grade: <b id="hub-grid-val">' + g.size + '</b>' +
         '<input type="range" id="hub-grid-size" min="24" max="180" step="2" value="' + g.size + '"></label>' +
-        '<label>Metros por casa (régua e área)<input id="hub-grid-meters" type="number" min="0.1" max="100" step="0.5" value="' + g.metersPerCell + '"></label>' +
+        '<label>Metros por casa<input id="hub-grid-meters" type="number" min="0.1" max="100" step="0.5" value="' + g.metersPerCell + '"></label>' +
+        '<label>Diagonais da régua e do movimento<select id="hub-grid-diagonal">' +
+        '<option value="euclidean"' + (g.diagonal === 'euclidean' ? ' selected' : '') + '>Distância geométrica (padrão)</option>' +
+        '<option value="one-cell"' + (g.diagonal === 'one-cell' ? ' selected' : '') + '>Uma casa na diagonal</option></select></label>' +
         '<div class="hub-row"><button type="button" class="btn ghost" id="hub-grid-reset">Zerar deslocamento da grade</button></div>' +
         '</section>';
 
@@ -5302,6 +5538,9 @@
         .then(function () { App.toast('Grade: ' + fmtNum(metros) + ' m por casa.'); })
         .catch(function () {});
     });
+    on('hub-grid-diagonal', 'change', function (ev) {
+      sendMap({ grid: { diagonal: ev.target.value } }).catch(function () {});
+    });
     on('hub-grid-reset', 'click', function () {
       sendMap({ grid: { offsetX: 0, offsetY: 0 } }).catch(function () {});
     });
@@ -5777,6 +6016,22 @@
   }
   function wireStage() {
     var stage = $('#stage'), pointers = {}, pinch = null, panStart = null, tapStart = null;
+    var touchPoints = {}, multiTouch = false;
+    var tapBtn = document.createElement('button');
+    tapBtn.id = 'tt-tap-move'; tapBtn.className = 'btn small'; tapBtn.type = 'button';
+    tapBtn.textContent = 'Mover por toque'; tapBtn.hidden = true;
+    tapBtn.setAttribute('aria-pressed', 'false');
+    $('#token-tools-name').after(tapBtn);
+    tapBtn.addEventListener('click', function () {
+      var t = currentToken(selectedId);
+      if (!t || !canMove(t)) return;
+      if (tapMoveId) { setTapMove(null); return; }
+      if (fogOn || drawOn || measureOn || pingOn || tool !== 'move') {
+        App.toast('Desative a ferramenta do mapa para mover o token.'); return;
+      }
+      setTapMove(t.id);
+      App.toast('Toque no destino do token.');
+    });
     var panVel = null, inertiaRAF = null; // deslize do pan ao soltar (sem reduced-motion)
     function pararInercia() {
       if (inertiaRAF) { cancelAnimationFrame(inertiaRAF); inertiaRAF = null; }
@@ -5800,6 +6055,47 @@
       inertiaRAF = requestAnimationFrame(passo);
     }
     var longTimer = null, longPing = false;
+    // Capture observa os dois dedos mesmo quando o primeiro está sobre um token.
+    stage.addEventListener('pointerdown', function (ev) {
+      if (ev.pointerType !== 'touch' || ev.target.closest('#empty-map-actions')) return;
+      touchPoints[ev.pointerId] = { x: ev.clientX, y: ev.clientY };
+      var ids = Object.keys(touchPoints);
+      if (ids.length < 2 && !multiTouch) return;
+      ev.stopImmediatePropagation();
+      if (multiTouch) return;
+      multiTouch = true;
+      cancelTokenDrag();
+      clearTimeout(longTimer); pararInercia();
+      tapStart = panStart = null; pingDrag = longPing = false;
+      if (fogDraft) cancelarRascunhoNevoa();
+      if (drawDraft) { drawDraft = null; renderDrawings(); }
+      if (measureDraft) { measureDraft = null; renderAreas(); }
+      stage.classList.remove('panning');
+      pointers = {};
+      ids.forEach(function (id) {
+        pointers[id] = touchPoints[id];
+        try { stage.setPointerCapture(Number(id)); } catch (_) {}
+      });
+      var a = pointers[ids[0]], b = pointers[ids[1]];
+      pinch = {d:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y)),cx:(a.x+b.x)/2,cy:(a.y+b.y)/2};
+    }, true);
+    stage.addEventListener('pointermove', function (ev) {
+      if (touchPoints[ev.pointerId]) touchPoints[ev.pointerId] = {x:ev.clientX,y:ev.clientY};
+    }, true);
+    function finishTouch(ev) {
+      if (!touchPoints[ev.pointerId]) return;
+      delete touchPoints[ev.pointerId];
+      if (!multiTouch) return;
+      delete pointers[ev.pointerId]; pinch = null;
+      if (!Object.keys(touchPoints).length) multiTouch = false;
+    }
+    window.addEventListener('pointerup', finishTouch, true);
+    window.addEventListener('pointercancel', finishTouch, true);
+    stage.addEventListener('lostpointercapture', function (ev) {
+      if (ev.target === stage && pointers[ev.pointerId]) {
+        finishTouch(ev); endPointer(ev);
+      }
+    });
     stage.addEventListener('pointerdown', function (ev) {
       // Controles no palco precisam receber pointerup/click, sem captura do mapa.
       if (ev.target.closest('#empty-map-actions') || ev.button !== 0) return;
@@ -5807,9 +6103,10 @@
       pointers[ev.pointerId] = { x: ev.clientX, y: ev.clientY };
       stage.setPointerCapture(ev.pointerId);
       var pts = Object.values(pointers);
-      if (fogOn && pts.length === 1) {
+      if (fogOn && !fogPreview && pts.length === 1) {
+        ev.preventDefault(); // não deixe o navegador iniciar seleção/arraste nativo
         panStart = null; tapStart = null;
-        pintarNevoa(screenToWorld(ev.clientX, ev.clientY));
+        pintarNevoa(screenToWorld(ev.clientX, ev.clientY), true);
       } else if (pingOn && pts.length === 1) {
         pingDrag = true; panStart = null; tapStart = null;
         enviarPing(screenToWorld(ev.clientX, ev.clientY));
@@ -5843,7 +6140,7 @@
         tapStart = { x: ev.clientX, y: ev.clientY, t: Date.now() };
         stage.classList.add('panning');
         // segurar no mapa (sem o modo apontar) também pinga, estilo Pointer
-        if (tool === 'move' && !measureOn && !drawOn && !fogOn) {
+        if (tool === 'move' && !measureOn && !drawOn && !fogOn && !tapMoveId) {
           longPing = false;
           clearTimeout(longTimer);
           longTimer = setTimeout(function () {
@@ -5861,8 +6158,8 @@
       }
     });
     stage.addEventListener('pointermove', function (ev) {
-      if (fogDraft && pointers[ev.pointerId]) {
-        pintarNevoa(screenToWorld(ev.clientX, ev.clientY));
+      if (fogDraft && fogDraft.shape !== 'polygon' && pointers[ev.pointerId]) {
+        pintarNevoa(screenToWorld(ev.clientX, ev.clientY), false);
       }
       if (pingDrag && pointers[ev.pointerId]) {
         enviarPing(screenToWorld(ev.clientX, ev.clientY));
@@ -5891,12 +6188,12 @@
       if (pinch && pts.length === 2) {
         var d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
         var r = stage.getBoundingClientRect();
-        zoomAt(pinch.cx - r.left, pinch.cy - r.top, d / pinch.d);
+        if (d > 0) zoomAt(pinch.cx - r.left, pinch.cy - r.top, d / pinch.d);
         view.x += (pts[0].x + pts[1].x) / 2 - pinch.cx;
         view.y += (pts[0].y + pts[1].y) / 2 - pinch.cy;
-        pinch = { d: d, cx: (pts[0].x + pts[1].x) / 2, cy: (pts[0].y + pts[1].y) / 2 };
+        pinch = { d: Math.max(1, d), cx: (pts[0].x + pts[1].x) / 2, cy: (pts[0].y + pts[1].y) / 2 };
         scheduleView();
-      } else if (panStart && tool === 'move' && !measureOn && !pingOn && !drawOn && !fogOn) {
+      } else if (panStart && tool === 'move' && !measureOn && !pingOn && !drawOn && (!fogOn || fogPreview)) {
         view.x = panStart.vx + (ev.clientX - panStart.x);
         view.y = panStart.vy + (ev.clientY - panStart.y);
         var agoraPan = performance.now(), dtPan = agoraPan - panStart.pt;
@@ -5920,12 +6217,13 @@
         tapStart = null;
         return;
       }
-      if (fogDraft && ev.type === 'pointerup') {
+      if (fogOn && !fogPreview && pointers[ev.pointerId]) {
         delete pointers[ev.pointerId];
-        concluirNevoa();
+        if (fogDraft && fogDraft.shape !== 'polygon') {
+          if (ev.type === 'pointerup') concluirNevoa(); else cancelarRascunhoNevoa();
+        }
         return;
       }
-      if (fogDraft && ev.type === 'pointercancel') { fogDraft = null; drawFog(); }
       if (drawDraft && ev.type === 'pointerup') {
         delete pointers[ev.pointerId];
         concluirTraco();
@@ -5961,6 +6259,13 @@
         if (velocidadePan) { panVel = velocidadePan; deslizarPan(); }
       }
       if (wasTap && ev.type === 'pointerup' && !drawOn) {
+        if (tapMoveId && tool === 'move' && !measureOn && !fogOn && !pingOn) {
+          var t = currentToken(tapMoveId), p = screenToWorld(ev.clientX, ev.clientY);
+          setTapMove(null);
+          if (t && canMove(t)) commitTokenMove(t.id, tokenDestination(p.x,p.y),
+            {x:Math.round(t.x),y:Math.round(t.y)}, t.name || 'token');
+          return;
+        }
         if (!stageTap(screenToWorld(ev.clientX, ev.clientY))) { select(null); selectProp(null); }
       }
       tapStart = null;
@@ -5984,7 +6289,14 @@
           String(ev.key).toLowerCase() === 'z') { // Ctrl+Z / Cmd+Z
         ev.preventDefault(); voltar(); return;
       }
+      if (!digitando && ev.key === 'Enter' && fogDraft && fogDraft.shape === 'polygon' &&
+          fogDraft.points.length >= 3 && !(alvo && alvo.closest && alvo.closest('button'))) {
+        ev.preventDefault(); concluirNevoa(); return;
+      }
       if (ev.key === 'Escape') {
+        if (fogDraft) { cancelarRascunhoNevoa(); ev.preventDefault(); return; }
+        if (cancelTokenDrag()) { ev.preventDefault(); return; }
+        if (tapMoveId) { setTapMove(null); ev.preventDefault(); return; }
         if (hpOpen) { hpOpen = false; renderHpPanel(); }
         else if (conditionOpen) { conditionOpen = false; renderConditionPanel(); }
         else if (fogOn) setFog(false);
@@ -5995,6 +6307,11 @@
         else if (tool !== 'move') { tool = 'move'; stage.classList.remove('drawing'); }
         else openDrawer(null);
       }
+    });
+    window.addEventListener('blur', function () {
+      cancelTokenDrag(); clearTimeout(longTimer); pararInercia();
+      pointers = {}; touchPoints = {}; multiTouch = false; pinch = panStart = tapStart = null;
+      stage.classList.remove('panning');
     });
     window.addEventListener('resize', function () { drawFog(); drawLight(); });
   }
@@ -6053,6 +6370,7 @@
     renderCalendar();
     var fogBtn = $('#fog-btn'); if (fogBtn) fogBtn.hidden = !isMaster();
     if (!isMaster() && fogOn) setFog(false);
+    else if (fogOn) refreshFogTools();
     renderHandouts();
     renderSecrets();
     renderMusic();
@@ -6113,12 +6431,24 @@
       $('#fog-size').textContent = ['•', '●', '⬤', '⬢'][fogBrush];
       App.toast('Pincel da névoa: ' + ['pequeno', 'médio', 'grande', 'enorme'][fogBrush] + '.');
     });
+    $('#fog-shape').addEventListener('change', function (ev) {
+      fogShape = ev.target.value; cancelarRascunhoNevoa();
+    });
+    wireNavButton($('#fog-finish'), concluirNevoa);
+    wireNavButton($('#fog-preview'), function () {
+      if (!isMaster()) return;
+      fogPreview = !fogPreview; fogDraft = null; setFog(true);
+    });
     wireNavButton($('#fog-toggle'), function () {
+      if (!isMaster() || fogPreview || fogSaving) return;
+      cancelarRascunhoNevoa();
       App.act('fog.set', { on: !nevoaManual().on }, 'Não consegui mexer na névoa.')
         .then(function () { App.toast(nevoaManual().on ? 'Névoa ligada.' : 'Névoa desligada.'); })
         .catch(function () {});
     });
     wireNavButton($('#fog-clear'), function () {
+      if (!isMaster() || fogPreview || fogSaving) return;
+      cancelarRascunhoNevoa();
       if (!confirm('Apagar a névoa inteira e o explorado?')) return;
       App.act('fog.clear', {}, 'Não consegui apagar a névoa.').catch(function () {});
     });

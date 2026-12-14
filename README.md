@@ -178,3 +178,18 @@ com vagas, kick, formato desconhecido e erro de gravação. Imprime
 - `slots` cheio bloqueia entrada de jogador novo mesmo com o código
   (espectador e mestre entram). Para liberar, o mestre aumenta `slots` ou
   põe `null` na ação `public`.
+
+### Ensaio de retomada e cópia de segurança
+
+A exportação da campanha e a cópia do volume servem para coisas diferentes. O JSON exportado pelo mestre não contém chat, rolagens, sussurros, notas pessoais nem credenciais. A importação traz de volta a rodada e a iniciativa compatível, sem religar um cronômetro antigo. Numa mesa diferente, fichas só são remapeadas para participantes compatíveis pelo nome e papel.
+
+Uma cópia integral do volume deve ficar com o responsável pelo servidor, em armazenamento privado. Para ensaiar a restauração, pare a instância de teste antes de copiar e restaure em um diretório novo:
+
+```sh
+node tools/restaurar-backup.mjs /caminho/privado/frontiers-v2.json /caminho/novo-para-verificacao
+DATA_DIR=/caminho/novo-para-verificacao PORT=9900 npm start
+```
+
+O comando valida o formato e recusa destinos que já existem. Não aponte o servidor publicado para essa cópia durante a verificação. A suíte testa a cópia integral com seis jogadores, além de revisar o sigilo após reinício. Não é um teste de recuperação do volume de produção.
+
+Na ficha, **Só você e mestre** esconde o conteúdo da ficha dos demais. PV públicos do token são uma configuração separada. Materiais já compartilhados não podem ser retirados da memória de quem os viu.

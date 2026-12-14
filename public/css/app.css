@@ -120,6 +120,21 @@ label.check input{width:22px;height:22px;min-height:0;margin:0;accent-color:var(
 .vfx-btn span{font-size:1.25rem;filter:drop-shadow(0 0 6px var(--vfx))}
 .vfx-btn small{font-size:.62rem;line-height:1.15;text-align:center}
 .vfx-btn.active{border-color:var(--vfx);box-shadow:0 0 0 1px var(--vfx),0 0 14px -4px var(--vfx)}
+
+.vfx-library .vfx-intro,.vfx-library .vfx-count{margin:.35rem 0;font-size:.82rem;line-height:1.35}
+.vfx-filters{display:grid;grid-template-columns:minmax(6.25rem,.8fr) minmax(0,1.2fr);gap:.55rem}
+.vfx-filters label{display:grid;min-width:0;align-content:end;gap:.15rem;font-size:.83rem}
+.vfx-filters input,.vfx-filters select{width:100%;min-width:0}
+.vfx-grid{max-height:245px;scrollbar-width:thin;overscroll-behavior:contain;grid-auto-rows:minmax(60px,auto)}
+.vfx-empty{grid-column:1/-1;margin:.55rem 0;font-size:.85rem}
+.vfx-current{display:flex;align-items:center;justify-content:space-between;gap:.5rem;margin:.6rem 0 .4rem}
+.vfx-current strong,.vfx-current small{display:block;line-height:1.25}
+.vfx-current strong{font-size:.91rem}.vfx-current button{flex:none}
+#vfx-preview-canvas{width:100%;height:118px;display:block;border:1px solid var(--line);border-radius:12px;
+ background:radial-gradient(ellipse at 50% 68%,rgba(106,78,176,.19),transparent 71%),#10091e}
+.vfx-actions{display:grid;grid-template-columns:1fr 1fr}
+.vfx-actions .btn{white-space:normal;font-size:.85rem}
+@media(max-width:400px){.vfx-grid{max-height:196px}.vfx-current .btn{font-size:.8rem}}
 #empty-map{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;z-index:2}
 #empty-map p{color:var(--muted);background:rgba(13,7,32,.72);border:1px dashed var(--line);
   padding:.9rem 1.3rem;border-radius:14px;max-width:86vw;text-align:center}

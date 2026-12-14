@@ -390,7 +390,8 @@ function normalizarItemBiblioteca(bruto) {
     data = { image, grid: {
       size: Math.max(8, Math.min(500, num(g.size) ?? 64)),
       offsetX: num(g.offsetX) ?? 0, offsetY: num(g.offsetY) ?? 0,
-      visible: g.visible !== false, metersPerCell: metros } };
+      visible: g.visible !== false, metersPerCell: metros,
+       diagonal: g.diagonal === "one-cell" ? "one-cell" : "euclidean" } };
   } else if (kind === "music") {
     const url = dataBruta.url ?? dataBruta.src ?? null;
     const urlOk = typeof url === "string" &&
@@ -497,6 +498,10 @@ function filtrarMensagem(member, room, msg) {
   }
   // Chat comum e cartão de magia são públicos; a rolagem anexada é filtrada.
   const out = clone(msg);
+  if (out.spell && room.sheets[msg.authorId]?.private === true &&
+      !podeVerFicha(member, room.sheets[msg.authorId], msg.authorId)) {
+    delete out.spell.resourceBlockId; delete out.spell.remaining;
+  }
   if (roll) {
     const visivel = filtrarRolagem(member, roll);
     if (visivel) out.roll = visivel;
@@ -515,7 +520,16 @@ function tokenVisivel(member, room, token) {
 function tokenPara(member, token) {
   const out = clone(token);
   if (!ehMestre(member) && !out.npcPhraseVisible) delete out.npcPhrase;
+  if (out.hp?.visible === false && !ehMestre(member) &&
+      token.ownerId !== member.id && token.sheetId !== member.id) delete out.hp;
   return out;
+}
+
+const podeVerFicha = (member, sheet, ownerId) =>
+  sheet && (sheet.private !== true || ehMestre(member) || member.id === ownerId);
+function fichasPara(member, sheets) {
+  return Object.fromEntries(Object.entries(sheets || {}).filter(([ownerId, sheet]) =>
+    podeVerFicha(member, sheet, ownerId)).map(([ownerId, sheet]) => [ownerId, clone(sheet)]));
 }
 
 const TIPOS_PISTA = new Set(["jornal", "carta", "documento", "cartaz", "celular"]);
@@ -620,11 +634,13 @@ function iniciativaPara(member, room) {
   const entries = iniciativaOrdenada(room)
     .filter((e) => entradaVisivel(member, room, e)).map(clone);
   const call = room.initiative.call;
+  const turnoVisivel = entries.some((e) => e.id === room.initiative.turnId);
+  const timer = clone(normalizarTimerTurno(room));
+  if (!turnoVisivel) { timer.endsAt = null; timer.turnId = null; }
   return {
-    timer: clone(normalizarTimerTurno(room)),
+    timer,
     round: room.initiative.round,
-    turnId: entries.some((e) => e.id === room.initiative.turnId)
-      ? room.initiative.turnId : null,
+    turnId: turnoVisivel ? room.initiative.turnId : null,
     entries,
     // Chamado do mestre: quem ainda não rolou fica pendente, visível p/ todos.
     call: call ? {
@@ -1234,9 +1250,33 @@ function normalizarMoveLimit(bruto) {
   }
   return { cells: Math.max(1, Math.min(60, cells)), used };
 }
+function limiteDeMovimento(room, cells, ownerId) {
+  if (!ownerId || !normalizarPlugins(room.plugins).backpack) return cells;
+  const mochila = normalizarBackpack(room.backpack);
+  const capacidade = mochila.capacities[ownerId] ?? mochila.capacity;
+  return cargaMochila(room, ownerId) > capacidade ? Math.max(1, Math.floor(cells / 2)) : cells;
+}
+function casasDaGrade(grid, dx, dy) {
+  const tamanho = num(grid?.size);
+  const distancia = grid?.diagonal === "one-cell"
+    ? Math.max(Math.abs(dx), Math.abs(dy)) : Math.hypot(dx, dy);
+  return distancia / (tamanho > 0 ? tamanho : 64);
+}
 function moveLimitPara(member, room) {
   if (!normalizarPlugins(room.plugins).movelimit) return null;
-  return clone(normalizarMoveLimit(room.moveLimit));
+  const limite = normalizarMoveLimit(room.moveLimit);
+  const atual = room.initiative?.entries?.find((e) => e.id === room.initiative.turnId);
+  for (const id of Object.keys(limite.used)) {
+    if (!room.initiative?.entries?.some((e) => e.id === id && entradaVisivel(member, room, e)))
+      delete limite.used[id];
+  }
+  if (!atual || !entradaVisivel(member, room, atual)) return { ...limite, active: null };
+  const token = atual.tokenId ? room.tokens.find((t) => t.id === atual.tokenId) : null;
+  const ownerId = token?.ownerId ?? atual.ownerId ?? atual.memberId;
+  if (!ehMestre(member) && ownerId !== member.id) return { ...limite, active: null };
+  const budget = limiteDeMovimento(room, limite.cells, ownerId);
+  const used = limite.used[atual.id] || 0;
+  return { ...limite, active: { turnId: atual.id, budget, used, remaining: Math.max(0, budget - used) } };
 }
 
 
@@ -1732,14 +1772,26 @@ function importarCampanha(room, member, bruto) {
   room.plugins = { ...normalizarPlugins(bruto.plugins), export: true };
   room.bestiary = normalizarBestiario(bruto.bestiary);
   room.worldMap = normalizarMapaMundi(bruto.worldMap);
+  // Esses módulos já fazem parte do backup v1. Não mantenha os dados
+  // do destino ao restaurar uma cópia da campanha.
+  room.skillTree = normalizarSkillTree(bruto.skillTree);
+  room.skillTree.unlocked = Object.fromEntries(Object.entries(room.skillTree.unlocked)
+    .filter(([id]) => dono(id)).map(([id, nodes]) => [dono(id), nodes]));
+  room.quests = normalizarQuests(bruto.quests);
+  room.moveLimit = normalizarMoveLimit(bruto.moveLimit);
+  room.terrain = normalizarTerrain(bruto.terrain);
   room.abilities = normalizarHabilidades(comDono(bruto.abilities, 300));
   room.equipment = normalizarEquipamentos(comDono(bruto.equipment, 500));
   const ini = isObj(bruto.initiative) ? bruto.initiative : {};
-  room.initiative = { round: intIn(ini.round ?? 1, 1, 9999) ?? 1, turnId: null,
-    entries: lista(ini.entries, 100).filter((e) => isObj(e) &&
-      tokens.some((t) => t.id === e.tokenId))
-      .map((e) => ({ ...clone(e), memberId: dono(e.memberId) })),
-    call: null, timer: { on: false, seconds: 60, endsAt: null, turnId: null } };
+  const entries = lista(ini.entries, 100).filter((e) => isObj(e) && str(e.id, 80) &&
+      (!e.tokenId || tokens.some((t) => t.id === e.tokenId)))
+      .map((e) => ({ ...clone(e), memberId: dono(e.memberId), ownerId: dono(e.ownerId),
+        rollId: null, callId: null }));
+  room.initiative = { round: intIn(ini.round ?? 1, 1, 9999) ?? 1,
+    turnId: entries.some((e) => e.id === ini.turnId) ? ini.turnId : null, entries,
+    // A rodada é retomada, mas não relançamos um relógio antigo do backup.
+    call: null, timer: { on: false, seconds: intIn(ini.timer?.seconds ?? 60, 10, 600) ?? 60,
+      endsAt: null, turnId: null } };
   for (const t of room.tokens) sincronizarVidaDoToken(room, t);
   registrarHistorico(room, "campanha", "📦 Campanha importada pelo mestre.");
 }
@@ -1778,7 +1830,7 @@ function estadoPara(member, room) {
     doors: cortina ? [] : clone(room.doors),
     handouts: room.handouts.filter((h) => handoutVisivel(member, room, h)).map(handoutPara),
     secrets: segredosPara(member, room),
-    sheets: clone(room.sheets),
+    sheets: fichasPara(member, room.sheets),
     weather: clone(room.weather),
     music: clone(room.music),
     ambience: clone(room.ambience ?? null),
@@ -1831,8 +1883,13 @@ function broadcast(room, event, montar) {
   for (const client of [...clients]) {
     const member = membro(room, client.memberId);
     if (!member || member.kicked) continue;
-    const payload = montar(member);
+    let payload = montar(member);
     if (payload === null || payload === undefined) continue;
+    if (payload.sheet && payload.ownerId && !podeVerFicha(member, payload.sheet, payload.ownerId)) {
+      // Um delta null retira a versão anteriormente pública da interface.
+      payload = { ...payload, sheet: null };
+    }
+    if (payload.sheets) payload = { ...payload, sheets: fichasPara(member, payload.sheets) };
     enviarSse(client, event, { type: event, revision: room.revision, ...payload });
   }
 }
@@ -2292,7 +2349,7 @@ function aplicarAcao(room, member, type, payload) {
           resposta: { tokenId: id },
           evento: type,
           montar: (m) => (tokenVisivel(m, room, existente)
-            ? { tokenId: id, initiative: iniciativaPara(m, room) }
+            ? { tokenId: id, initiative: iniciativaPara(m, room), moveLimit: moveLimitPara(m, room) }
             : cortinaPara(m) && existente.layer !== "secreta" ? pingCortina() : null),
         };
       }
@@ -2302,13 +2359,14 @@ function aplicarAcao(room, member, type, payload) {
           campos.ownerId !== null && campos.ownerId !== member.id) {
         throw forbidden("Jogador não passa token para outra pessoa.");
       }
+      const camadaAnterior = existente.layer;
       if (campos.layer !== undefined || campos.camada !== undefined || campos.secret !== undefined) {
         const novaCamada = camadaDe({ ...existente, ...campos });
         if (novaCamada === "secreta" && !mestre) {
           throw forbidden("Só o mestre coloca token na camada secreta.");
         }
-        existente.layer = novaCamada;
-        delete campos.layer; delete campos.camada; delete campos.secret;
+        campos.layer = novaCamada;
+        delete campos.camada; delete campos.secret;
       }
       if (campos.conditions !== undefined) {
         campos.conditions = normalizarCondicoes(campos.conditions);
@@ -2355,21 +2413,15 @@ function aplicarAcao(room, member, type, payload) {
         if (ehDoTurno && payload.force !== true) {
           const limite = normalizarMoveLimit(room.moveLimit);
           room.moveLimit = limite;
-          const tamanhoCasa = num(room.map?.grid?.size) || 50;
           const dx = (num(campos.x) ?? existente.x ?? 0) - (existente.x ?? 0);
           const dy = (num(campos.y) ?? existente.y ?? 0) - (existente.y ?? 0);
-          let casas = Math.hypot(dx, dy) / tamanhoCasa;
+          let casas = casasDaGrade(room.map?.grid, dx, dy);
           const destino = { ...existente, x: num(campos.x) ?? existente.x, y: num(campos.y) ?? existente.y };
           if (zonaDoToken(room, destino, "dificil")) casas *= 2; // terreno difícil custa o dobro
           const usado = limite.used[ini.turnId] || 0;
-          if (normalizarPlugins(room.plugins).backpack && existente.ownerId) {
-            const cfgMochila = normalizarBackpack(room.backpack);
-            const capacidade = cfgMochila.capacities[existente.ownerId] ?? cfgMochila.capacity;
-            if (cargaMochila(room, existente.ownerId) > capacidade)
-              limite.cells = Math.max(1, Math.floor(limite.cells / 2)); // mochila pesada: metade
-          }
-          if (usado + casas > limite.cells + 0.01)
-            throw bad(`Movimento acabou: restam ${Math.max(0, limite.cells - usado).toFixed(1)} casa(s) neste turno.`);
+          const orcamento = limiteDeMovimento(room, limite.cells, existente.ownerId);
+          if (usado + casas > orcamento + 0.01)
+            throw bad(`Movimento acabou: restam ${Math.max(0, orcamento - usado).toFixed(1)} casa(s) neste turno.`);
           limite.used[ini.turnId] = usado + casas;
         }
       }
@@ -2378,9 +2430,18 @@ function aplicarAcao(room, member, type, payload) {
         resposta: { token: tokenPara(member, existente), tokenId: id,
           moveLimit: moveLimitPara(member, room) },
         evento: type,
-        montar: (m) => (tokenVisivel(m, room, existente)
-          ? { token: tokenPara(m, existente) }
-          : cortinaPara(m) && existente.layer !== "secreta" ? pingCortina() : null),
+        montar: (m) => {
+          const mudouCamada = existente.layer !== camadaAnterior;
+          if (tokenVisivel(m, room, existente)) return {
+            token: tokenPara(m, existente), moveLimit: moveLimitPara(m, room),
+            ...(mudouCamada ? { initiative: iniciativaPara(m, room) } : {}),
+          };
+          if (!cortinaPara(m) && mudouCamada && camadaAnterior !== "secreta") return {
+            hiddenTokenId: existente.id, initiative: iniciativaPara(m, room),
+            moveLimit: moveLimitPara(m, room),
+          };
+          return cortinaPara(m) && existente.layer !== "secreta" ? pingCortina() : null;
+        },
       };
     }
 
@@ -2547,6 +2608,7 @@ function aplicarAcao(room, member, type, payload) {
           offsetY: num(g.offsetY) ?? 0,
           visible: g.visible !== false,
           metersPerCell: num(metros),
+          diagonal: (g.diagonal ?? room.map?.grid?.diagonal) === "one-cell" ? "one-cell" : "euclidean",
         },
       };
       return {
@@ -2752,6 +2814,9 @@ function aplicarAcao(room, member, type, payload) {
       if (!isObj(payload.sheet)) throw bad("sheet.save precisa de {sheet: {...}}.");
       if (JSON.stringify(payload.sheet).length > 1024 * 1024) throw bad("Ficha grande demais.");
       const sheet = { ...clone(payload.sheet), ownerId: member.id }; // dono forçado
+      // Clientes antigos não devem desprivatizar uma ficha ao salvá-la.
+      sheet.private = typeof sheet.private === "boolean" ? sheet.private
+        : room.sheets[member.id]?.private === true;
       room.sheets[member.id] = sheet;
       // Barra "Vida" da ficha reflete no(s) token(s) ligado(s) na hora.
       const ligados = room.tokens.filter((t) =>
@@ -3066,7 +3131,7 @@ function aplicarAcao(room, member, type, payload) {
           roll: filtrarRolagem(member, roll), rollId: roll.id },
         evento: "initiative",
         montar: (m) => ({
-          initiative: iniciativaPara(m, room),
+          initiative: iniciativaPara(m, room), moveLimit: moveLimitPara(m, room),
           ...(filtrarMensagem(m, room, msg) ? { message: filtrarMensagem(m, room, msg) } : {}),
         }),
       };
@@ -3086,7 +3151,7 @@ function aplicarAcao(room, member, type, payload) {
       return {
         resposta: { initiative: iniciativaPara(member, room) },
         evento: "initiative",
-        montar: (m) => ({ initiative: iniciativaPara(m, room), message: clone(msg) }),
+        montar: (m) => ({ initiative: iniciativaPara(m, room), moveLimit: moveLimitPara(m, room), message: clone(msg) }),
       };
     }
 
@@ -3116,7 +3181,7 @@ function aplicarAcao(room, member, type, payload) {
           roll: filtrarRolagem(member, roll), rollId: roll.id },
         evento: "initiative",
         montar: (m) => ({
-          initiative: iniciativaPara(m, room),
+          initiative: iniciativaPara(m, room), moveLimit: moveLimitPara(m, room),
           ...(filtrarMensagem(m, room, msg) ? { message: filtrarMensagem(m, room, msg) } : {}),
         }),
       };
@@ -3142,7 +3207,7 @@ function aplicarAcao(room, member, type, payload) {
         resposta: { initiative: iniciativaPara(member, room), rolled: mensagens.length },
         evento: "initiative",
         montar: (m) => ({
-          initiative: iniciativaPara(m, room),
+          initiative: iniciativaPara(m, room), moveLimit: moveLimitPara(m, room),
           messages: mensagens.map((msg) => filtrarMensagem(m, room, msg)).filter(Boolean),
         }),
       };
@@ -3161,7 +3226,7 @@ function aplicarAcao(room, member, type, payload) {
       return {
         resposta: { initiative: iniciativaPara(member, room) },
         evento: "initiative",
-        montar: (m) => ({ initiative: iniciativaPara(m, room) }),
+        montar: (m) => ({ initiative: iniciativaPara(m, room), moveLimit: moveLimitPara(m, room) }),
       };
     }
 
@@ -3183,7 +3248,7 @@ function aplicarAcao(room, member, type, payload) {
       return {
         resposta: { initiative: iniciativaPara(member, room) },
         evento: "initiative",
-        montar: (m) => ({ initiative: iniciativaPara(m, room) }),
+        montar: (m) => ({ initiative: iniciativaPara(m, room), moveLimit: moveLimitPara(m, room) }),
       };
     }
 
@@ -3194,7 +3259,7 @@ function aplicarAcao(room, member, type, payload) {
       return {
         resposta: { initiative: iniciativaPara(member, room) },
         evento: "initiative",
-        montar: (m) => ({ initiative: iniciativaPara(m, room) }),
+        montar: (m) => ({ initiative: iniciativaPara(m, room), moveLimit: moveLimitPara(m, room) }),
       };
     }
 
@@ -3743,7 +3808,7 @@ function aplicarAcao(room, member, type, payload) {
       if (alvo) room.backpack.capacities[alvo] = capacity;
       else room.backpack.capacity = capacity;
       return { resposta: { backpack: backpackPara(member, room) },
-        evento: "backpack", montar: (m) => ({ backpack: backpackPara(m, room) }) };
+        evento: "backpack", montar: (m) => ({ backpack: backpackPara(m, room), moveLimit: moveLimitPara(m, room) }) };
     }
 
     case "survival.set": {
@@ -4016,7 +4081,7 @@ function aplicarAcao(room, member, type, payload) {
       const respostaEquip = (extra = {}) => ({
         resposta: { equipment: equipamentosPara(member, room), ...extra },
         evento: "equipment",
-        montar: (m) => ({ equipment: equipamentosPara(m, room) }),
+        montar: (m) => ({ equipment: equipamentosPara(m, room), moveLimit: moveLimitPara(m, room) }),
       });
       if (type === "equipment.add") {
         if (room.equipment.filter((e) => e.ownerId === member.id).length >= 60)
