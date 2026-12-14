@@ -109,4 +109,12 @@ teste('cartas de pista: cinco tipos com visual próprio roxo', () => {
   assert.ok(css.includes('.clue-bubble.other'));
 });
 
+teste('loja: comprar debita e cai no inventário, mestre vê vendas', () => {
+  assert.ok(js.includes('function shopSectionHtml') && js.includes('shop.add') &&
+    js.includes('shop.buy') && js.includes('shop.remove'));
+  assert.ok(js.includes('data-shop-buy') && js.includes('Vendas') &&
+    js.includes('Seu dinheiro na ficha'));
+  assert.ok(css.includes('.shop-row'));
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');

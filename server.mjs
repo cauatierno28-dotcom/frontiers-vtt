@@ -122,6 +122,7 @@ function novaSala(name, pub) {
     clocks: [], // relógios de tensão {id,name,segments,filled}
     macros: [], // macros de ataque+dano {id,ownerId,name,attack,damage}
     macroUses: [], // usos aguardando confirmação do mestre
+    shop: { items: [], sales: [] }, // loja simples: itens do mestre + vendas (só mestre vê)
     areas: [], // áreas de magia {id,ownerId,shape,x,y,x2,y2,layer,label}
     drawings: [], // desenho/texto no mapa {id,kind,ownerId,layer,color,points?|text,x,y}
     processed: {}, // "memberId:clientId" -> {revision,type,...ids} (idempotência)
@@ -217,6 +218,7 @@ function carregar() {
       room.clocks = normalizarRelogios(room.clocks);
       room.macros = normalizarMacros(room.macros);
       room.macroUses = normalizarUsosMacro(room.macroUses);
+      room.shop = normalizarLoja(room.shop);
       for (const t of room.tokens) if (isObj(t)) sincronizarVidaDoToken(room, t);
       room.map ??= null; room.weather ??= null; room.music ??= null;
       room.curtain = !!room.curtain; room.public = !!room.public;
@@ -641,6 +643,98 @@ function usosMacroPara(member, room) {
     .filter((u) => ehMestre(member) || u.authorId === member.id).map(clone);
 }
 
+
+// ------------------------------------------------------------- loja simples
+// Mestre cadastra item+preço; comprar debita o bloco de dinheiro da ficha
+// (Dinheiro/Ouro/Moedas...) e o item cai no bloco Inventário — tudo no
+// servidor, numa ação só. Sem saldo, nada muda. Vendas: só o mestre vê.
+function normalizarLoja(bruto) {
+  const loja = isObj(bruto) ? bruto : {};
+  const items = [];
+  for (const item of Array.isArray(loja.items) ? loja.items : []) {
+    if (!isObj(item)) continue;
+    const id = str(item.id, 80), name = str(item.name ?? item.nome, 80);
+    const price = intIn(item.price ?? item.preco, 0, 1000000);
+    if (!id || !name || price === null) continue;
+    const stock = item.stock === null || item.stock === undefined
+      ? null : intIn(item.stock ?? item.estoque, 0, 100000);
+    if (stock === null && item.stock !== null && item.stock !== undefined) continue;
+    items.push({ id, name, price, stock,
+      description: typeof (item.description ?? item.descricao) === "string"
+        ? (item.description ?? item.descricao).trim().slice(0, 300) : "" });
+    if (items.length >= 100) break;
+  }
+  const sales = (Array.isArray(loja.sales) ? loja.sales : [])
+    .filter((v) => isObj(v) && str(v.id, 80) && str(v.buyerId, 80))
+    .slice(-100).map(clone);
+  return { items, sales };
+}
+function lojaPara(member, room) {
+  const loja = normalizarLoja(room.shop);
+  return { items: clone(loja.items),
+    sales: ehMestre(member) ? clone(loja.sales) : [] };
+}
+const NOMES_DINHEIRO = ["dinheiro", "ouro", "moeda", "moedas", "gold", "coins", "grana", "reais"];
+const NOMES_INVENTARIO = ["inventario", "mochila", "itens", "equipamentos", "bolsa"];
+function nomeBloco(b) {
+  return semAcento(b?.nome ?? b?.name ?? b?.titulo ?? b?.title ?? b?.label ?? "");
+}
+function blocosDaFicha(sheet) {
+  // blocos (UI) e blocks (espelho do servidor) são a mesma ficha.
+  if (!Array.isArray(sheet.blocos)) sheet.blocos = [];
+  if (!Array.isArray(sheet.blocks)) sheet.blocks = [];
+  return [sheet.blocos, sheet.blocks];
+}
+function acharBloco(sheet, nomes, tipos) {
+  for (const lista of blocosDaFicha(sheet)) {
+    const bloco = lista.find((b) => isObj(b) &&
+      tipos.includes(semAcento(b.tipo ?? b.type ?? "")) &&
+      nomes.some((n) => nomeBloco(b).includes(n)));
+    if (bloco) return bloco;
+  }
+  return null;
+}
+function saldoDinheiro(sheet) {
+  if (!isObj(sheet)) return null;
+  const bloco = acharBloco(sheet, NOMES_DINHEIRO, ["contador", "counter", "barra", "bar"]);
+  if (!bloco) return null;
+  const valor = num(bloco.valor ?? bloco.value ?? bloco.current);
+  return valor === null ? null : { bloco, valor };
+}
+function debitarDinheiro(sheet, preco) {
+  // Atualiza todas as representações do mesmo bloco (mesmo id).
+  const saldo = saldoDinheiro(sheet);
+  if (!saldo) return null;
+  const restante = saldo.valor - preco;
+  for (const lista of blocosDaFicha(sheet)) {
+    for (const b of lista) {
+      if (isObj(b) && b.id === saldo.bloco.id) { b.valor = restante; b.value = restante; }
+    }
+  }
+  return restante;
+}
+function guardarNoInventario(sheet, itemNome) {
+  let bloco = acharBloco(sheet, NOMES_INVENTARIO, ["texto", "text"]);
+  const linha = `• ${itemNome}`;
+  if (!bloco) {
+    const id = uid();
+    bloco = { id, tipo: "texto", titulo: "Inventário", texto: linha };
+    sheet.blocos.push(bloco);
+    sheet.blocks.push({ id, tipo: "texto", type: "text", titulo: "Inventário",
+      title: "Inventário", texto: linha, text: linha });
+    return bloco;
+  }
+  for (const lista of blocosDaFicha(sheet)) {
+    for (const b of lista) {
+      if (!isObj(b) || b.id !== bloco.id) continue;
+      const atual = typeof (b.texto ?? b.text) === "string" ? (b.texto ?? b.text) : "";
+      const novo = (atual ? `${atual.replace(/\s+$/, "")}\n` : "") + linha;
+      b.texto = novo.slice(0, 4000); b.text = b.texto;
+    }
+  }
+  return bloco;
+}
+
 /** Estado completo da sala, filtrado para esta pessoa. */
 function estadoPara(member, room) {
   const mestre = ehMestre(member);
@@ -675,6 +769,7 @@ function estadoPara(member, room) {
     clocks: clone(normalizarRelogios(room.clocks)),
     macros: macrosPara(member, room),
     macroUses: usosMacroPara(member, room),
+    shop: lojaPara(member, room),
     areas: areasPara(member, room),
     drawings: desenhosPara(member, room),
   };
@@ -789,7 +884,7 @@ const ACOES_MESTRE = new Set([
   "handout.remove", "weather", "music", "public", "kick",
   "initiative.next", "initiative.clear", "initiative.call", "initiative.rollNpcs", "initiative.timer",
   "groupRoll.call", "groupRoll.rollNpcs", "groupRoll.close", "groupRoll.clear", "fog.set", "fog.paint", "fog.clear", "clock.add", "clock.set", "clock.remove",
-  "macro.confirm", "macro.reject",
+  "macro.confirm", "macro.reject", "shop.add", "shop.remove",
 ]);
 
 function camadaDe(token) {
@@ -1932,6 +2027,7 @@ function aplicarAcao(room, member, type, payload) {
     case "macro.use": {
       room.macros = normalizarMacros(room.macros);
       room.macroUses = normalizarUsosMacro(room.macroUses);
+      room.shop = normalizarLoja(room.shop);
       const macroId = str(payload.macroId ?? payload.id, 80);
       const macro = room.macros.find((m) => m.id === macroId);
       if (!macro) throw notFound("Macro não encontrada.");
@@ -1972,7 +2068,8 @@ function aplicarAcao(room, member, type, payload) {
       const mensagens = [msgAtaque, msgDano];
       return {
         resposta: { macros: macrosPara(member, room),
-          macroUses: usosMacroPara(member, room), macroUse: clone(uso) },
+          macroUses: usosMacroPara(member, room),
+    shop: lojaPara(member, room), macroUse: clone(uso) },
         evento: "macros",
         montar: (m) => ({
           macros: macrosPara(m, room), macroUses: usosMacroPara(m, room),
@@ -1983,6 +2080,7 @@ function aplicarAcao(room, member, type, payload) {
     case "macro.confirm":
     case "macro.reject": { // só mestre (ACOES_MESTRE)
       room.macroUses = normalizarUsosMacro(room.macroUses);
+      room.shop = normalizarLoja(room.shop);
       const id = str(payload.useId ?? payload.id, 80);
       const uso = room.macroUses.find((u) => u.id === id);
       if (!uso) throw notFound("Uso de macro não encontrado.");
@@ -2017,7 +2115,8 @@ function aplicarAcao(room, member, type, payload) {
       if (room.chat.length > MAX_CHAT) room.chat.splice(0, room.chat.length - MAX_CHAT);
       return {
         resposta: { macros: macrosPara(member, room),
-          macroUses: usosMacroPara(member, room), macroUse: clone(uso),
+          macroUses: usosMacroPara(member, room),
+    shop: lojaPara(member, room), macroUse: clone(uso),
           ...(token ? { token: tokenPara(member, token) } : {}),
           ...(sheetLigada ? { sheet: sheetLigada, ownerId } : {}) },
         evento: "macros",
@@ -2029,6 +2128,88 @@ function aplicarAcao(room, member, type, payload) {
                 ...(sheetLigada ? { sheet: sheetLigada, ownerId } : {}) } : {}),
         }),
       };
+    }
+
+
+    case "shop.add":
+    case "shop.remove":
+    case "shop.buy": {
+      room.shop = normalizarLoja(room.shop);
+      const respostaLoja = (extra = {}, msg = null, sheet = null) => ({
+        resposta: { shop: lojaPara(member, room), ...extra },
+        evento: "shop",
+        montar: (m) => ({
+          shop: lojaPara(m, room),
+          ...(msg && filtrarMensagem(m, room, msg)
+            ? { message: filtrarMensagem(m, room, msg) } : {}),
+          ...(sheet && (ehMestre(m) || m.id === member.id)
+            ? { sheet: clone(sheet), ownerId: member.id } : {}),
+        }),
+      });
+      if (type === "shop.add") { // só mestre (ACOES_MESTRE)
+        if (room.shop.items.length >= 100) throw bad("Loja cheia (máx. 100 itens).");
+        const bruto = isObj(payload.item) ? payload.item : payload;
+        const name = str(bruto.name ?? bruto.nome, 80);
+        if (!name) throw bad("Item da loja precisa de nome.");
+        const price = intIn(bruto.price ?? bruto.preco, 0, 1000000);
+        if (price === null) throw bad("Preço deve ser um número inteiro de 0 em diante.");
+        let stock = null;
+        if (bruto.stock !== undefined && bruto.stock !== null && bruto.stock !== "") {
+          stock = intIn(bruto.stock ?? bruto.estoque, 0, 100000);
+          if (stock === null) throw bad("Estoque deve ser um número inteiro de 0 em diante.");
+        }
+        const item = { id: uid(), name, price, stock,
+          description: typeof (bruto.description ?? bruto.descricao) === "string"
+            ? (bruto.description ?? bruto.descricao).trim().slice(0, 300) : "" };
+        room.shop.items.push(item);
+        return respostaLoja({ item: clone(item), itemId: item.id });
+      }
+      const itemId = str(payload.itemId ?? payload.id, 80);
+      const item = room.shop.items.find((i) => i.id === itemId);
+      if (!item) throw notFound("Item não encontrado na loja.");
+      if (type === "shop.remove") { // só mestre
+        room.shop.items = room.shop.items.filter((i) => i.id !== itemId);
+        return respostaLoja({ itemId });
+      }
+      // shop.buy: espectador não compra; saldo e estoque validados antes.
+      if (member.role === "espectador") {
+        throw forbidden("Espectador só assiste: não compra na loja.");
+      }
+      if (item.stock !== null && item.stock <= 0) {
+        throw new HttpError(422, `${item.name} acabou na loja.`, "sem_estoque");
+      }
+      const sheet = isObj(room.sheets[member.id]) ? room.sheets[member.id] : null;
+      const saldo = sheet ? saldoDinheiro(sheet) : null;
+      const dinheiro = saldo ? saldo.valor : 0;
+      if (dinheiro < item.price) {
+        throw new HttpError(422,
+          saldo
+            ? `Dinheiro insuficiente: ${item.name} custa ${item.price} e você tem ${dinheiro}.`
+            : `Sua ficha não tem bloco de dinheiro (Dinheiro/Ouro/Moedas) para pagar ${item.price}.`,
+          "sem_dinheiro");
+      }
+      const ficha = sheet || { ownerId: member.id, nome: member.name, blocos: [], blocks: [] };
+      room.sheets[member.id] = ficha;
+      const restante = item.price > 0 ? debitarDinheiro(ficha, item.price) : dinheiro;
+      guardarNoInventario(ficha, item.name);
+      if (item.stock !== null) item.stock -= 1;
+      const venda = { id: uid(), itemId: item.id, itemName: item.name,
+        price: item.price, buyerId: member.id, buyerName: member.name,
+        balanceAfter: restante, createdAt: now() };
+      room.shop.sales.push(venda);
+      if (room.shop.sales.length > 100) {
+        room.shop.sales.splice(0, room.shop.sales.length - 100);
+      }
+      const msg = {
+        id: uid(), kind: "system", authorId: member.id, authorName: member.name,
+        text: `🛒 ${member.name} comprou ${item.name} por ${item.price}.`,
+        createdAt: now(), revision: room.revision,
+      };
+      room.chat.push(msg);
+      if (room.chat.length > MAX_CHAT) room.chat.splice(0, room.chat.length - MAX_CHAT);
+      return respostaLoja(
+        { item: clone(item), sale: clone(venda), balanceAfter: restante,
+          sheet: clone(ficha), ownerId: member.id }, msg, ficha);
     }
 
     case "area.add":

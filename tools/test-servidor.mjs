@@ -858,6 +858,58 @@ async function main() {
       timerDesligado.json.initiative.timer.seconds === 60);
     await acao(base, code, mestre, "initiative.clear", {});
 
+    // --- loja simples: debita dinheiro e item cai no inventário ----------
+    const lojaJogador = await acao(base, code, ana.memberId, "shop.add",
+      { name: "Contrabando", price: 1 });
+    check("jogador não põe item na loja (403)", lojaJogador.status === 403);
+    const precoInvalido = await acao(base, code, mestre, "shop.add",
+      { name: "Quebrado", price: -5 });
+    check("preço inválido na loja é 400", precoInvalido.status === 400);
+    const pocao = await acao(base, code, mestre, "shop.add",
+      { name: "Poção de cura", price: 30, stock: 1, description: "recupera vida" });
+    const pocaoId = pocao.json.itemId;
+    check("mestre põe item com preço e estoque na loja",
+      pocao.status === 200 && pocao.json.item.price === 30 && pocao.json.item.stock === 1);
+    await acao(base, code, duda.memberId, "sheet.save", { sheet: {
+      nome: "Duda", blocos: [
+        { id: "ouro-duda", tipo: "contador", nome: "Ouro", valor: 20 },
+        { id: "inv-duda", tipo: "texto", titulo: "Inventário", texto: "• Corda" }],
+      blocks: [
+        { id: "ouro-duda", tipo: "contador", nome: "Ouro", valor: 20, value: 20 },
+        { id: "inv-duda", tipo: "texto", titulo: "Inventário", texto: "• Corda", text: "• Corda" }],
+    } });
+    const semSaldo = await acao(base, code, duda.memberId, "shop.buy", { itemId: pocaoId });
+    st = await estado(base, code, duda.memberId);
+    check("sem dinheiro não compra e nada muda",
+      semSaldo.status === 422 &&
+      st.sheets[duda.memberId].blocos.find((b) => b.id === "ouro-duda").valor === 20 &&
+      !JSON.stringify(st.sheets[duda.memberId]).includes("Poção de cura") &&
+      st.shop.items.find((i) => i.id === pocaoId).stock === 1);
+    await acao(base, code, ana.memberId, "sheet.save", { sheet: {
+      nome: "Ana", blocos: [
+        { id: "ouro-ana", tipo: "contador", nome: "Dinheiro", valor: 50 }],
+      blocks: [{ id: "ouro-ana", tipo: "contador", nome: "Dinheiro", valor: 50, value: 50 }],
+    } });
+    const compra = await acao(base, code, ana.memberId, "shop.buy", { itemId: pocaoId });
+    const fichaAnaLoja = compra.json.sheet;
+    check("comprar debita o dinheiro e o item cai no Inventário da ficha",
+      compra.status === 200 && compra.json.balanceAfter === 20 &&
+      fichaAnaLoja.blocos.find((b) => b.id === "ouro-ana").valor === 20 &&
+      fichaAnaLoja.blocks.find((b) => b.id === "ouro-ana").value === 20 &&
+      fichaAnaLoja.blocos.some((b) => b.titulo === "Inventário" &&
+        b.texto.includes("Poção de cura")));
+    const esgotado = await acao(base, code, ana.memberId, "shop.buy", { itemId: pocaoId });
+    check("estoque zerado não vende de novo (422)", esgotado.status === 422);
+    const compraEspia = await acao(base, code, espia.memberId, "shop.buy", { itemId: pocaoId });
+    check("espectador não compra (403)", compraEspia.status === 403);
+    const stMestreLoja = await estado(base, code, mestre);
+    const stAnaLoja = await estado(base, code, ana.memberId);
+    check("mestre vê as vendas; jogador não vê a lista de vendas",
+      stMestreLoja.shop.sales.some((v) => v.itemName === "Poção de cura" &&
+        v.buyerName === "Ana" && v.price === 30) &&
+      stAnaLoja.shop.sales.length === 0 &&
+      stAnaLoja.shop.items.some((i) => i.id === pocaoId));
+
     // --- régua/área de magia + voltar (ações inversas) ----------------------
     const mapaMetros = await acao(base, code, mestre, "map.set",
       { image: null, grid: { size: 64, metersPerCell: 1.5 } });

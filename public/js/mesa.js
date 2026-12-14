@@ -2332,6 +2332,60 @@
     });
   }
 
+  /* ================= loja simples ================= */
+  function meuDinheiro() {
+    var sheet = (S().sheets || {})[me().id] || {};
+    var blocos = (sheet.blocos || []).concat(sheet.blocks || []);
+    var nomes = ['dinheiro', 'ouro', 'moeda', 'gold', 'coins', 'grana', 'reais'];
+    for (var i = 0; i < blocos.length; i++) {
+      var b = blocos[i] || {};
+      var nome = String(b.nome || b.name || b.titulo || b.title || '').toLowerCase();
+      if (nomes.some(function (n) { return nome.indexOf(n) >= 0; })) {
+        var v = Number(b.valor != null ? b.valor : b.value);
+        if (isFinite(v)) return v;
+      }
+    }
+    return null;
+  }
+  function shopSectionHtml() {
+    var st = S(), master = isMaster(), shop = st.shop || { items: [], sales: [] };
+    var dinheiro = meuDinheiro();
+    var html = '<section class="hub-section"><h3>Loja</h3>';
+    if (!isSpectator()) {
+      html += '<p class="muted" style="margin:.2rem 0">' + (dinheiro === null
+        ? 'Sua ficha ainda não tem bloco de dinheiro (Dinheiro, Ouro ou Moedas).'
+        : 'Seu dinheiro na ficha: <b>' + esc(dinheiro) + '</b>. Comprar debita sozinho e o item cai no Inventário.') + '</p>';
+    }
+    if ((shop.items || []).length) {
+      html += shop.items.map(function (item) {
+        var acabou = item.stock !== null && item.stock !== undefined && item.stock <= 0;
+        return '<div class="shop-row"><span class="who"><b>' + esc(item.name) + '</b><span>' +
+          esc(item.price) + ' de dinheiro' +
+          (item.stock === null || item.stock === undefined ? '' : ' · estoque ' + esc(item.stock)) +
+          (item.description ? ' · ' + esc(item.description) : '') + '</span></span>' +
+          (!isSpectator()
+            ? '<button type="button" class="btn small primary" data-shop-buy="' + esc(item.id) + '"' +
+              (acabou ? ' disabled' : '') + '>' + (acabou ? 'Acabou' : 'Comprar') + '</button>' : '') +
+          (master ? '<button type="button" class="btn small danger" data-shop-remove="' +
+            esc(item.id) + '">Tirar</button>' : '') + '</div>';
+      }).join('');
+    } else html += '<p class="muted">Nenhum item na loja ainda.</p>';
+    if (master) {
+      html += '<label>Item<input id="hub-shop-name" maxlength="80" placeholder="Ex.: Poção de cura"></label>' +
+        '<label>Preço<input id="hub-shop-price" type="number" min="0" step="1" value="10"></label>' +
+        '<label>Estoque (vazio = sem limite)<input id="hub-shop-stock" type="number" min="0" step="1" placeholder="∞"></label>' +
+        '<label>Descrição<input id="hub-shop-desc" maxlength="140" placeholder="Opcional"></label>' +
+        '<div class="hub-row"><button type="button" class="btn primary" id="hub-shop-add">Pôr na loja</button></div>';
+      if ((shop.sales || []).length) {
+        html += '<h3 style="margin-top:.8rem">Vendas</h3>' + shop.sales.slice().reverse().map(function (v) {
+          return '<div class="shop-row"><span class="who"><b>' + esc(v.itemName) + '</b><span>' +
+            esc(v.buyerName) + ' pagou ' + esc(v.price) + '</span></span></div>';
+        }).join('');
+      }
+    }
+    return html + '</section>';
+  }
+
   /* ================= hub "Mais" ================= */
   function switchRow(id, label, sub, on) {
     return '<div class="switch-row"><span class="lbl">' + esc(label) +
@@ -2354,7 +2408,7 @@
     var sig = JSON.stringify([master, isSpectator(), members().map(function (m) { return m.id + m.role; }),
       (st.handouts || []).map(function (h) { return h.id + clueKind(h) + JSON.stringify(h.revealedTo || []); }),
       st.curtain, normWeather(st.weather), st.public, grid(), activeLayer, tool, visionOn(),
-      !!(st.music && (st.music.url || st.music.src || typeof st.music === 'string'))]);
+      !!(st.music && (st.music.url || st.music.src || typeof st.music === 'string')), JSON.stringify(st.shop || {}), meuDinheiro()]);
     if (!force && sig === hubSig) return;
     var focused = document.activeElement;
     if (!force && focused && $('#drawer-more').contains(focused) &&
@@ -2473,6 +2527,8 @@
         '<button type="button" class="btn primary" id="hub-handout-add-reveal">Criar e revelar</button></div>';
     }
     html += '</section>';
+
+    html += shopSectionHtml();
 
     if (master) {
       var musicUrl = st.music && typeof st.music === 'object' ? (st.music.url || '') : '';
@@ -2719,6 +2775,32 @@
     }
     on('hub-handout-add', 'click', function () { addHandout(false); });
     on('hub-handout-add-reveal', 'click', function () { addHandout(true); });
+
+    $$('[data-shop-buy]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        App.act('shop.buy', { itemId: b.getAttribute('data-shop-buy') },
+          'Não consegui comprar.').then(function (r) {
+            App.toast('Comprado! Caiu no teu Inventário' +
+              (r && r.balanceAfter != null ? ' · sobrou ' + r.balanceAfter : '') + '.');
+          }).catch(function () {});
+      });
+    });
+    $$('[data-shop-remove]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        App.act('shop.remove', { itemId: b.getAttribute('data-shop-remove') },
+          'Não consegui tirar o item.').catch(function () {});
+      });
+    });
+    on('hub-shop-add', 'click', function () {
+      var name = ($('#hub-shop-name').value || '').trim();
+      if (!name) { App.toast('Escreve o nome do item.'); return; }
+      var stock = ($('#hub-shop-stock').value || '').trim();
+      App.act('shop.add', { name: name, price: Number($('#hub-shop-price').value || 0),
+        stock: stock === '' ? null : Number(stock),
+        description: ($('#hub-shop-desc').value || '').trim() },
+        'Não consegui pôr na loja.').then(function () { App.toast(name + ' entrou na loja.'); })
+        .catch(function () {});
+    });
 
     on('hub-music-play', 'click', function () {
       var url = ($('#hub-music-url').value || '').trim();

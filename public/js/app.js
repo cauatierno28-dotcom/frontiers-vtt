@@ -212,6 +212,22 @@
         } catch (e) {}
       });
     });
+    es.addEventListener('shop', function (ev) {
+      try {
+        var d = JSON.parse(ev.data);
+        if (!state || !d || !d.shop) return;
+        var chat = state.chat || [];
+        if (d.message && d.message.id && !chat.some(function (m) { return m.id === d.message.id; }))
+          chat = chat.concat([d.message]);
+        var sheets = state.sheets || {};
+        if (d.sheet && d.ownerId) {
+          sheets = Object.assign({}, sheets); sheets[d.ownerId] = d.sheet;
+        }
+        state = Object.assign({}, state, { shop: d.shop, chat: chat, sheets: sheets,
+          revision: d.revision != null ? d.revision : state.revision });
+        listeners.slice().forEach(function (fn) { try { fn(state, 'shop'); } catch (e) {} });
+      } catch (e) {}
+    });
     es.addEventListener('ping', function (ev) {
       try {
         var d = JSON.parse(ev.data);
