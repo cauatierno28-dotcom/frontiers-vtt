@@ -176,4 +176,17 @@ teste('props: grade medieval/cartoon, imagem própria e Alt+Z', () => {
     css.includes('#prop-tools'));
 });
 
+teste('biblioteca da conta: opcional, salvar e reusar entre mesas', () => {
+  const app = readFileSync(join(aqui, '..', 'public', 'js', 'app.js'), 'utf8');
+  assert.ok(app.includes('/api/account/register') && app.includes('/api/account/login') &&
+    app.includes('/api/account/library') && app.includes('fvtt:account-token'));
+  assert.ok(js.includes('function librarySectionHtml') &&
+    js.includes('Biblioteca da conta') && js.includes('Entrar na mesa continua sem login'));
+  assert.ok(js.includes('hub-library-save-map') && js.includes('hub-library-save-token') &&
+    js.includes('hub-library-save-prop') && js.includes('data-library-save-handout'));
+  assert.ok(js.includes('function usarItemBiblioteca') && js.includes('data-library-use') &&
+    js.includes('data-library-remove'));
+  assert.ok(css.includes('.library-row') && css.includes('.library-kind'));
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');

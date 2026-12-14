@@ -1429,6 +1429,95 @@ async function main() {
       st.tokens.find((t) => t.id === "tok-ana")?.hp?.current === 8 &&
       st.tokens.find((t) => t.id === "tok-ana")?.hp?.max === 20);
 
+    // --- conta opcional + biblioteca -------------------------------------------
+    const reqConta = (metodo, caminho, corpo, token) => fetch(base + caminho, {
+      method: metodo,
+      headers: { "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: corpo ? JSON.stringify(corpo) : undefined,
+    }).then(async (res) => {
+      const texto = await res.text();
+      let json = null;
+      try { json = JSON.parse(texto); } catch { /* texto */ }
+      return { status: res.status, texto, json };
+    });
+    const semConta = await reqConta("GET", "/api/account/me");
+    check("biblioteca sem conta é 401, mesa segue sem login", semConta.status === 401);
+    const senhaCurta = await reqConta("POST", "/api/account/register",
+      { username: "bakz", password: "curta" });
+    const usuarioRuim = await reqConta("POST", "/api/account/register",
+      { username: "a!", password: "senha-boa-123" });
+    check("senha curta e usuário inválido são 400",
+      senhaCurta.status === 400 && usuarioRuim.status === 400);
+    const contaCriada = await reqConta("POST", "/api/account/register",
+      { username: "BakZ", password: "senha-boa-123", displayName: "Cauã" });
+    check("criar conta devolve sessão e biblioteca vazia, sem senha/hash",
+      contaCriada.status === 201 && typeof contaCriada.json.token === "string" &&
+      contaCriada.json.account.username === "bakz" &&
+      contaCriada.json.account.library.length === 0 &&
+      !contaCriada.texto.includes("senha-boa-123") &&
+      !contaCriada.texto.includes("scrypt$"));
+    const contaToken = contaCriada.json.token;
+    const duplicada = await reqConta("POST", "/api/account/register",
+      { username: "bakz", password: "outra-senha-123" });
+    check("usuário duplicado é 409", duplicada.status === 409);
+    const loginErrado = await reqConta("POST", "/api/account/login",
+      { username: "bakz", password: "senha-errada-123" });
+    const loginInexistente = await reqConta("POST", "/api/account/login",
+      { username: "ninguem", password: "senha-errada-123" });
+    check("login errado e inexistente respondem igual (401 genérico)",
+      loginErrado.status === 401 && loginInexistente.status === 401 &&
+      loginErrado.json.error === loginInexistente.json.error);
+    const loginOk = await reqConta("POST", "/api/account/login",
+      { username: "bakz", password: "senha-boa-123" });
+    check("login certo devolve sessão nova",
+      loginOk.status === 200 && typeof loginOk.json.token === "string" &&
+      loginOk.json.token !== contaToken);
+
+    const salvarItem = (kind, name, data, token = contaToken) =>
+      reqConta("POST", "/api/account/library", { kind, name, data }, token);
+    const itemToken = await salvarItem("token", "Ana, a maga",
+      { name: "Ana, a maga", image: "data:image/png;base64,iVBORw0KGgo=", size: 64 });
+    const itemMapa = await salvarItem("mapa", "Cripta",
+      { image: "https://exemplo.com/cripta.png", grid: { size: 64, metersPerCell: 1.5 } });
+    const itemMusica = await salvarItem("musica", "Tema da taverna",
+      { url: "https://exemplo.com/taverna.mp3" });
+    const itemPista = await salvarItem("pista", "Carta rasgada",
+      { kind: "carta", title: "Carta rasgada", body: "Não confie no taverneiro." });
+    const itemProp = await salvarItem("prop", "Baú medieval",
+      { kind: "bau", style: "medieval", name: "Baú", size: 96 });
+    check("biblioteca guarda token, mapa, música, pista e prop",
+      [itemToken, itemMapa, itemMusica, itemPista, itemProp]
+        .every((r) => r.status === 201 && r.json.item?.id) &&
+      itemMapa.json.item.kind === "map" && itemMusica.json.item.kind === "music" &&
+      itemPista.json.item.kind === "handout");
+    const itemRuim = await salvarItem("dragao", "Dragão", {});
+    const itemMapaRuim = await salvarItem("map", "Mapa ruim",
+      { image: "javascript:alert(1)" });
+    check("item de biblioteca inválido é 400",
+      itemRuim.status === 400 && itemMapaRuim.status === 400);
+    const minhaConta = await reqConta("GET", "/api/account/me", null, contaToken);
+    check("minha biblioteca lista os 5 itens",
+      minhaConta.status === 200 && minhaConta.json.account.library.length === 5);
+
+    const outraConta = await reqConta("POST", "/api/account/register",
+      { username: "enzo", password: "senha-do-enzo-123" });
+    const outraBiblioteca = await reqConta("GET", "/api/account/me", null,
+      outraConta.json.token);
+    const apagarItemAlheio = await reqConta("DELETE",
+      `/api/account/library/${itemToken.json.item.id}`, null, outraConta.json.token);
+    check("biblioteca não vaza nem apaga entre contas",
+      outraBiblioteca.json.account.library.length === 0 &&
+      apagarItemAlheio.status === 404 &&
+      !outraBiblioteca.texto.includes("Ana, a maga"));
+    const apagarItem = await reqConta("DELETE",
+      `/api/account/library/${itemMusica.json.item.id}`, null, contaToken);
+    check("dono apaga item da própria biblioteca",
+      apagarItem.status === 200 && apagarItem.json.libraryCount === 4);
+    const logout = await reqConta("POST", "/api/account/logout", {}, loginOk.json.token);
+    const depoisLogout = await reqConta("GET", "/api/account/me", null, loginOk.json.token);
+    check("logout invalida a sessão", logout.status === 200 && depoisLogout.status === 401);
+
     // --- cortina --------------------------------------------------------------
     await acao(base, code, mestre, "curtain", { on: true });
     // Mestre prepara a próxima sala atrás da cortina:
@@ -1537,6 +1626,17 @@ async function main() {
       stMestreR.areas.some((a) => a.id === "area-persistente") &&
       stMestreR.map.grid.metersPerCell === 1.5 &&
       stMestreR.sheets[ana.memberId]?.name === "Ana, a maga");
+    const relogin = await fetch(base + "/api/account/login", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "bakz", password: "senha-boa-123" }),
+    }).then(async (res) => ({ status: res.status, json: await res.json() }));
+    const arquivoDados = fs.readFileSync(path.join(dataDir, "frontiers-v2.json"), "utf8");
+    check("conta e biblioteca sobrevivem ao reinício; senha só como hash scrypt",
+      relogin.status === 200 &&
+      relogin.json.account.library.length === 4 &&
+      relogin.json.account.library.some((i) => i.kind === "prop") &&
+      arquivoDados.includes("scrypt$") &&
+      !arquivoDados.includes("senha-boa-123"));
     const dupAposRestart = await acao(base, code, ana.memberId, "chat",
       { text: "só uma vez" }, "chat-1");
     check("idempotência sobrevive ao reinício", dupAposRestart.json.duplicate === true);

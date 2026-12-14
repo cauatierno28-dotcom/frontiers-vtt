@@ -10,6 +10,11 @@
   var listeners = [];
   var es = null, esRetry = 0, esTimer = null;
   var toastTimer = null;
+  var account = null;          // conta opcional da biblioteca (null = sem login)
+  var accountLoaded = false;
+  var accountListeners = [];
+  var accountToken = null;
+  try { accountToken = localStorage.getItem('fvtt:account-token'); } catch (e) {}
 
   /* ---------- util ---------- */
   function toast(msg) {
@@ -92,6 +97,83 @@
       toast(errMsg || e.message || 'Não deu certo. Tenta de novo.');
       throw e;
     });
+  }
+
+  /* ---------- conta opcional (biblioteca) ----------
+     Nunca é barreira: entrar na mesa continua só com nome. A conta só guarda
+     tokens/mapas/músicas/pistas/props para reusar entre mesas. */
+  function avisarConta() {
+    accountListeners.slice().forEach(function (fn) {
+      try { fn(account); } catch (e) {}
+    });
+  }
+  async function accountFetch(path, opts) {
+    var headers = { 'Content-Type': 'application/json' };
+    if (accountToken) headers.Authorization = 'Bearer ' + accountToken;
+    return fetchJSON(path, Object.assign({ headers: headers }, opts || {}));
+  }
+  function guardarSessaoConta(data) {
+    accountToken = data.token || null;
+    account = data.account || null;
+    accountLoaded = true;
+    try {
+      if (accountToken) localStorage.setItem('fvtt:account-token', accountToken);
+      else localStorage.removeItem('fvtt:account-token');
+    } catch (e) {}
+    avisarConta();
+    return account;
+  }
+  async function loadAccount() {
+    if (!accountToken) { accountLoaded = true; avisarConta(); return null; }
+    try {
+      var data = await accountFetch('/api/account/me');
+      account = data.account || null;
+    } catch (e) {
+      account = null; accountToken = null;
+      try { localStorage.removeItem('fvtt:account-token'); } catch (err) {}
+    }
+    accountLoaded = true;
+    avisarConta();
+    return account;
+  }
+  async function registerAccount(username, password) {
+    var data = await accountFetch('/api/account/register', {
+      method: 'POST', body: JSON.stringify({ username: username, password: password })
+    });
+    return guardarSessaoConta(data);
+  }
+  async function loginAccount(username, password) {
+    var data = await accountFetch('/api/account/login', {
+      method: 'POST', body: JSON.stringify({ username: username, password: password })
+    });
+    return guardarSessaoConta(data);
+  }
+  async function logoutAccount() {
+    try { await accountFetch('/api/account/logout', { method: 'POST', body: '{}' }); }
+    catch (e) {}
+    account = null; accountToken = null; accountLoaded = true;
+    try { localStorage.removeItem('fvtt:account-token'); } catch (e) {}
+    avisarConta();
+  }
+  async function saveToLibrary(kind, name, data) {
+    var res = await accountFetch('/api/account/library', {
+      method: 'POST', body: JSON.stringify({ kind: kind, name: name, data: data })
+    });
+    if (account && res.item) {
+      account = Object.assign({}, account, {
+        library: (account.library || []).concat([res.item]) });
+      avisarConta();
+    }
+    return res.item;
+  }
+  async function removeFromLibrary(id) {
+    await accountFetch('/api/account/library/' + encodeURIComponent(id),
+      { method: 'DELETE' });
+    if (account) {
+      account = Object.assign({}, account, {
+        library: (account.library || []).filter(function (i) { return i.id !== id; }) });
+      avisarConta();
+    }
   }
 
   /* ---------- SSE ---------- */
@@ -585,9 +667,23 @@
     copyText: copyText,
     roomCode: function () { return session ? session.code : null; },
     memberId: function () { return session ? session.memberId : null; },
-    refresh: refreshState
+    refresh: refreshState,
+    account: function () { return account; },
+    accountLoaded: function () { return accountLoaded; },
+    onAccount: function (fn) {
+      accountListeners.push(fn);
+      return function () {
+        accountListeners = accountListeners.filter(function (f) { return f !== fn; });
+      };
+    },
+    registerAccount: registerAccount,
+    loginAccount: loginAccount,
+    logoutAccount: logoutAccount,
+    saveToLibrary: saveToLibrary,
+    removeFromLibrary: removeFromLibrary
   };
 
   wireHome();
   route();
+  loadAccount();
 })();

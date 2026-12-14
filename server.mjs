@@ -82,6 +82,10 @@ const notFound = (msg) => new HttpError(404, msg || "Não encontrado.", "nao_enc
 const rooms = new Map();
 /** @type {Map<string, Set<object>>} code -> conexões SSE {res, memberId} */
 const sseClients = new Map();
+/** Contas opcionais (biblioteca): nunca são barreira para entrar sem login. */
+const accounts = new Map(); // username -> conta
+const sessoesConta = new Map(); // sha256(token) -> {accountId, expiresAt}
+const tentativasConta = new Map(); // ip:username -> [timestamps] (anti-força-bruta)
 const ultimoPing = new Map(); // anti-spam do pointer (efêmero, em memória)
 const ultimaReacao = new Map(); // anti-spam das reações rápidas (idem)
 let dirty = false; // há mudança em memória ainda não persistida
@@ -149,6 +153,7 @@ function persistir() {
       version: 1,
       savedAt: now(),
       rooms: [...rooms.values()],
+      accounts: [...accounts.values()],
     });
     await fsp.mkdir(DATA_DIR, { recursive: true });
     const tmp = `${DATA_FILE}.tmp-${process.pid}-${crypto.randomBytes(4).toString("hex")}`;
@@ -199,6 +204,11 @@ function carregar() {
       console.warn("[frontiers] arquivo de dados em formato desconhecido; começando limpo.");
       return;
     }
+    for (const conta of Array.isArray(dados.accounts) ? dados.accounts : []) {
+      const normalizada = normalizarConta(conta);
+      if (normalizada && !accounts.has(normalizada.username))
+        accounts.set(normalizada.username, normalizada);
+    }
     for (const room of dados.rooms) {
       if (!isObj(room) || typeof room.code !== "string" ||
           typeof room.hostKey !== "string" || !Array.isArray(room.members)) continue;
@@ -234,6 +244,178 @@ function carregar() {
   } catch {
     console.warn("[frontiers] arquivo de dados ilegível; começando limpo.");
   }
+}
+
+// ------------------------------------------------------- conta e biblioteca
+// Conta é OPCIONAL: serve só para guardar tokens/mapas/músicas/pistas/props
+// e reusar entre mesas. Entrar numa sala continua sem login, só com nome.
+// Senha nunca é guardada: só hash scrypt com sal próprio. Sessão é token
+// aleatório; no servidor fica só o sha256 dele, com validade de 30 dias.
+const MAX_BIBLIOTECA_ITENS = 200;
+const MAX_BIBLIOTECA_BYTES = 24 * 1024 * 1024;
+const MAX_ITEM_BIBLIOTECA = 8.5 * 1024 * 1024;
+const SESSAO_CONTA_MS = 30 * 24 * 60 * 60 * 1000;
+
+function usernameValido(v) {
+  if (typeof v !== "string") return null;
+  const username = v.trim().toLowerCase();
+  return /^[a-z0-9][a-z0-9._-]{2,23}$/.test(username) ? username : null;
+}
+function scryptAsync(senha, sal) {
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(senha, sal, 64, { N: 16384, r: 8, p: 1 },
+      (err, chave) => (err ? reject(err) : resolve(chave)));
+  });
+}
+async function hashSenha(senha) {
+  const sal = crypto.randomBytes(16);
+  const chave = await scryptAsync(senha, sal);
+  return `scrypt$${sal.toString("base64url")}$${chave.toString("base64url")}`;
+}
+async function senhaConfere(senha, guardado) {
+  const partes = typeof guardado === "string" ? guardado.split("$") : [];
+  if (partes.length !== 3 || partes[0] !== "scrypt") return false;
+  try {
+    const sal = Buffer.from(partes[1], "base64url");
+    const esperado = Buffer.from(partes[2], "base64url");
+    if (sal.length < 8 || esperado.length !== 64) return false;
+    const chave = await scryptAsync(senha, sal);
+    return crypto.timingSafeEqual(chave, esperado);
+  } catch { return false; }
+}
+const hashTokenSessao = (token) =>
+  crypto.createHash("sha256").update(String(token)).digest("hex");
+function criarSessaoConta(conta) {
+  const token = crypto.randomBytes(32).toString("base64url");
+  const expiresAt = Date.now() + SESSAO_CONTA_MS;
+  sessoesConta.set(hashTokenSessao(token), { accountId: conta.id, expiresAt });
+  return { token, expiresAt };
+}
+function contaDaSessao(req) {
+  const cabecalho = String(req.headers.authorization || "");
+  const token = cabecalho.startsWith("Bearer ") ? cabecalho.slice(7).trim() : "";
+  if (!token) return null;
+  const sessao = sessoesConta.get(hashTokenSessao(token));
+  if (!sessao || sessao.expiresAt < Date.now()) {
+    if (sessao) sessoesConta.delete(hashTokenSessao(token));
+    return null;
+  }
+  for (const conta of accounts.values())
+    if (conta.id === sessao.accountId) return conta;
+  return null;
+}
+function contaOu401(req) {
+  const conta = contaDaSessao(req);
+  if (!conta) {
+    throw new HttpError(401, "Entre na sua conta para usar a biblioteca.", "sem_conta");
+  }
+  return conta;
+}
+function limitarTentativasConta(req, username) {
+  const ip = String(req.socket?.remoteAddress || "desconhecido");
+  const chave = `${ip}:${username}`;
+  const agora = Date.now();
+  const recentes = (tentativasConta.get(chave) || [])
+    .filter((quando) => agora - quando < 10 * 60 * 1000);
+  if (recentes.length >= 10) {
+    tentativasConta.set(chave, recentes);
+    throw new HttpError(429, "Muitas tentativas. Espera um pouco e tenta de novo.",
+      "muitas_tentativas");
+  }
+  recentes.push(agora);
+  tentativasConta.set(chave, recentes);
+}
+
+const TIPOS_BIBLIOTECA = {
+  token: "token", mapa: "map", map: "map", musica: "music", music: "music",
+  pista: "handout", handout: "handout", prop: "prop",
+};
+function normalizarItemBiblioteca(bruto) {
+  if (!isObj(bruto)) return null;
+  const id = str(bruto.id, 80);
+  const kind = TIPOS_BIBLIOTECA[semAcento(bruto.kind ?? bruto.tipo ?? "")];
+  const dataBruta = isObj(bruto.data) ? bruto.data : null;
+  if (!id || !kind || !dataBruta) return null;
+  let data = null;
+  if (kind === "token") {
+    const image = dataBruta.image ?? null;
+    if (image !== null && !imagemPropValida(image)) return null;
+    const size = intIn(dataBruta.size ?? 64, 20, 600);
+    if (size === null) return null;
+    data = { name: str(dataBruta.name ?? dataBruta.nome, 60) || "Token", image, size };
+  } else if (kind === "map") {
+    const image = dataBruta.image ?? null;
+    if (typeof image !== "string" || image.length > 8 * 1024 * 1024 ||
+        !/^(data:image\/|https?:\/\/|\/)/.test(image)) return null;
+    const g = isObj(dataBruta.grid) ? dataBruta.grid : {};
+    const metros = num(g.metersPerCell ?? g.meters ?? 1.5);
+    if (metros === null || metros < 0.1 || metros > 100) return null;
+    data = { image, grid: {
+      size: Math.max(8, Math.min(500, num(g.size) ?? 64)),
+      offsetX: num(g.offsetX) ?? 0, offsetY: num(g.offsetY) ?? 0,
+      visible: g.visible !== false, metersPerCell: metros } };
+  } else if (kind === "music") {
+    const url = dataBruta.url ?? dataBruta.src ?? null;
+    const urlOk = typeof url === "string" &&
+      ((url.length <= 4096 && /^(https?:\/\/|\/)/.test(url)) ||
+       (url.length <= 8 * 1024 * 1024 && /^data:audio\/[\w.+-]+;base64,/.test(url)));
+    if (!urlOk) return null;
+    data = { url, name: str(dataBruta.name ?? dataBruta.nome, 60) || "Música" };
+  } else if (kind === "handout") {
+    const tipoPista = normalizarTipoPista(dataBruta.kind ?? dataBruta.tipo ?? "documento");
+    const title = str(dataBruta.title ?? dataBruta.titulo, 200);
+    const body = typeof (dataBruta.body ?? dataBruta.text) === "string"
+      ? (dataBruta.body ?? dataBruta.text).slice(0, 20000) : "";
+    const image = dataBruta.image ?? null;
+    if (!tipoPista || !title) return null;
+    if (image !== null && (typeof image !== "string" ||
+        image.length > 6 * 1024 * 1024 ||
+        !/^(data:image\/|https?:\/\/|\/)/.test(image))) return null;
+    data = { kind: tipoPista, title, body, image };
+  } else if (kind === "prop") {
+    const prop = normalizarProp({ ...dataBruta, id: "biblioteca", ownerId: "biblioteca",
+      x: 0, y: 0, layer: "publica" });
+    if (!prop) return null;
+    data = { kind: prop.kind, style: prop.style, name: prop.name,
+      image: prop.image, size: prop.size };
+  }
+  if (!data || JSON.stringify(data).length > MAX_ITEM_BIBLIOTECA) return null;
+  const nomePadrao = data.name || data.title ||
+    { token: "Token", map: "Mapa", music: "Música", handout: "Pista", prop: "Prop" }[kind];
+  return { id, kind,
+    name: str(bruto.name ?? bruto.nome, 80) || nomePadrao,
+    data,
+    createdAt: typeof bruto.createdAt === "string" ? bruto.createdAt : now() };
+}
+function normalizarBiblioteca(lista) {
+  if (!Array.isArray(lista)) return [];
+  const vistos = new Set(); const out = []; let bytes = 0;
+  for (const bruto of lista) {
+    const item = normalizarItemBiblioteca(bruto);
+    if (!item || vistos.has(item.id)) continue;
+    bytes += JSON.stringify(item).length;
+    if (bytes > MAX_BIBLIOTECA_BYTES) break;
+    vistos.add(item.id); out.push(item);
+    if (out.length >= MAX_BIBLIOTECA_ITENS) break;
+  }
+  return out;
+}
+function normalizarConta(bruto) {
+  if (!isObj(bruto)) return null;
+  const id = str(bruto.id, 80);
+  const username = usernameValido(bruto.username);
+  if (!id || !username || typeof bruto.passwordHash !== "string" ||
+      !bruto.passwordHash.startsWith("scrypt$")) return null;
+  return { id, username,
+    displayName: str(bruto.displayName, 40) || username,
+    passwordHash: bruto.passwordHash,
+    createdAt: typeof bruto.createdAt === "string" ? bruto.createdAt : now(),
+    library: normalizarBiblioteca(bruto.library) };
+}
+function contaPublica(conta) {
+  return { id: conta.id, username: conta.username,
+    displayName: conta.displayName, createdAt: conta.createdAt,
+    library: clone(normalizarBiblioteca(conta.library)) };
 }
 
 // ------------------------------------------------------- sigilo (lição nº 1)
@@ -2778,6 +2960,107 @@ async function rotaApi(req, res, url, partes) {
       ok: true, code: room.code, hostKey: room.hostKey,
       memberId: mestre.id, role: "mestre", revision: room.revision,
     });
+  }
+
+  // /api/account/... — conta opcional da biblioteca (entrar na mesa não pede)
+  if (partes[1] === "account") {
+    if (partes.length === 3 && partes[2] === "register" && req.method === "POST") {
+      const body = await lerCorpo(req);
+      const username = usernameValido(body.username);
+      if (!username) {
+        throw bad("Usuário deve ter 3–24 letras/números, ponto, hífen ou underline.");
+      }
+      const senha = typeof body.password === "string" ? body.password : "";
+      if (senha.length < 8 || senha.length > 128) {
+        throw bad("Senha deve ter de 8 a 128 caracteres.");
+      }
+      limitarTentativasConta(req, username);
+      if (accounts.has(username)) {
+        throw new HttpError(409, "Esse usuário já existe. Entra com ele ou escolhe outro.",
+          "usuario_existe");
+      }
+      const conta = { id: uid(), username,
+        displayName: str(body.displayName ?? body.name, 40) || username,
+        passwordHash: await hashSenha(senha), createdAt: now(), library: [] };
+      accounts.set(username, conta);
+      dirty = true;
+      try { await garantirPersistido(); }
+      catch (err) { accounts.delete(username); throw err; }
+      const sessao = criarSessaoConta(conta);
+      return responderJson(res, 201, { ok: true, ...sessao, account: contaPublica(conta) });
+    }
+    if (partes.length === 3 && partes[2] === "login" && req.method === "POST") {
+      const body = await lerCorpo(req);
+      const username = usernameValido(body.username);
+      const senha = typeof body.password === "string" ? body.password : "";
+      if (!username || !senha || senha.length > 128) {
+        throw new HttpError(401, "Usuário ou senha não conferem.", "login_invalido");
+      }
+      limitarTentativasConta(req, username);
+      const conta = accounts.get(username) || null;
+      // Mesmo custo com usuário inexistente: não entrega quem tem conta.
+      const confere = await senhaConfere(senha, conta?.passwordHash ||
+        "scrypt$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
+      if (!conta || !confere) {
+        throw new HttpError(401, "Usuário ou senha não conferem.", "login_invalido");
+      }
+      const sessao = criarSessaoConta(conta);
+      return responderJson(res, 200, { ok: true, ...sessao, account: contaPublica(conta) });
+    }
+    if (partes.length === 3 && partes[2] === "logout" && req.method === "POST") {
+      const cabecalho = String(req.headers.authorization || "");
+      const token = cabecalho.startsWith("Bearer ") ? cabecalho.slice(7).trim() : "";
+      if (token) sessoesConta.delete(hashTokenSessao(token));
+      return responderJson(res, 200, { ok: true });
+    }
+    if (partes.length === 3 && partes[2] === "me" && req.method === "GET") {
+      const conta = contaOu401(req);
+      return responderJson(res, 200, { ok: true, account: contaPublica(conta) });
+    }
+    if (partes.length === 3 && partes[2] === "library" && req.method === "POST") {
+      const conta = contaOu401(req);
+      const body = await lerCorpo(req);
+      conta.library = normalizarBiblioteca(conta.library);
+      if (conta.library.length >= MAX_BIBLIOTECA_ITENS) {
+        throw new HttpError(422, `Biblioteca cheia (${MAX_BIBLIOTECA_ITENS} itens). Apaga algo antes.`,
+          "biblioteca_cheia");
+      }
+      const item = normalizarItemBiblioteca({ ...body, id: uid(), createdAt: now() });
+      if (!item) {
+        throw bad("Item inválido: confira o tipo (token, mapa, música, pista ou prop) e o conteúdo.");
+      }
+      const bytes = conta.library.reduce(
+        (soma, atual) => soma + JSON.stringify(atual).length, 0) +
+        JSON.stringify(item).length;
+      if (bytes > MAX_BIBLIOTECA_BYTES) {
+        throw new HttpError(422, "Biblioteca cheia (24 MB). Apaga um mapa ou música grande antes.",
+          "biblioteca_cheia");
+      }
+      conta.library.push(item);
+      dirty = true;
+      try { await garantirPersistido(); }
+      catch (err) {
+        conta.library = conta.library.filter((atual) => atual.id !== item.id);
+        throw err;
+      }
+      return responderJson(res, 201, { ok: true, item: clone(item),
+        libraryCount: conta.library.length });
+    }
+    if (partes.length === 4 && partes[2] === "library" && req.method === "DELETE") {
+      const conta = contaOu401(req);
+      conta.library = normalizarBiblioteca(conta.library);
+      const antes = conta.library;
+      conta.library = antes.filter((item) => item.id !== partes[3]);
+      if (conta.library.length === antes.length) {
+        throw notFound("Item não encontrado na sua biblioteca.");
+      }
+      dirty = true;
+      try { await garantirPersistido(); }
+      catch (err) { conta.library = antes; throw err; }
+      return responderJson(res, 200, { ok: true, removed: partes[3],
+        libraryCount: conta.library.length });
+    }
+    throw notFound("Rota de conta não encontrada.");
   }
 
   // /api/rooms/:code/...

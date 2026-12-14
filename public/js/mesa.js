@@ -2818,6 +2818,209 @@
     return html + '</section>';
   }
 
+  /* ================= biblioteca da conta =================
+     Conta opcional: guarda token/mapa/música/pista/prop e reusa em qualquer
+     mesa. Sem conta, tudo continua igual (entrar só com nome). Usar um item
+     passa pelas ações normais da mesa, então papel/camada seguem valendo. */
+  var LIBRARY_KINDS = {
+    token: ['🧑', 'Token'], map: ['🗺️', 'Mapa'], music: ['🎵', 'Música'],
+    handout: ['🃏', 'Pista'], prop: ['🪑', 'Prop']
+  };
+  function librarySectionHtml() {
+    var conta = App.account ? App.account() : null;
+    var html = '<section class="hub-section"><h3>📚 Biblioteca da conta</h3>';
+    if (!conta) {
+      html += '<p class="muted" style="margin:.2rem 0">Conta opcional, só para guardar ' +
+        'tokens, mapas, músicas, pistas e props e reusar em qualquer mesa. ' +
+        'Entrar na mesa continua sem login, só com seu nome.</p>' +
+        '<label>Usuário<input id="hub-account-user" maxlength="24" autocomplete="username" ' +
+        'placeholder="Ex.: bakz"></label>' +
+        '<label>Senha<input id="hub-account-pass" type="password" maxlength="128" ' +
+        'autocomplete="current-password" placeholder="Mínimo 8 caracteres"></label>' +
+        '<div class="hub-row"><button type="button" class="btn primary" id="hub-account-login">Entrar</button>' +
+        '<button type="button" class="btn" id="hub-account-register">Criar conta</button></div>';
+      return html + '</section>';
+    }
+    var st = S(), master = isMaster(), spec = isSpectator();
+    var tok = selectedId ? currentToken(selectedId) : null;
+    var prop = selectedPropId ? currentProp(selectedPropId) : null;
+    html += '<p class="muted" style="margin:.2rem 0">Conta de <b>' +
+      esc(conta.displayName || conta.username) + '</b> · ' +
+      (conta.library || []).length + ' item(ns) guardado(s).</p>' +
+      '<div class="hub-row">' +
+      (master && st.map && st.map.image
+        ? '<button type="button" class="btn small" id="hub-library-save-map">Salvar mapa atual</button>' : '') +
+      (master && st.music && st.music.url
+        ? '<button type="button" class="btn small" id="hub-library-save-music">Salvar música atual</button>' : '') +
+      (tok ? '<button type="button" class="btn small" id="hub-library-save-token">Salvar token selecionado</button>' : '') +
+      (prop ? '<button type="button" class="btn small" id="hub-library-save-prop">Salvar prop selecionado</button>' : '') +
+      '<button type="button" class="btn small ghost" id="hub-account-logout">Sair da conta</button></div>';
+    if (master && (st.handouts || []).length) {
+      html += '<p class="muted" style="margin:.35rem 0">Salvar pista:</p>' +
+        st.handouts.map(function (h) {
+          return '<div class="library-row"><span class="library-kind">🃏</span>' +
+            '<span class="who"><b>' + esc(h.title || 'Pista') + '</b><span>' +
+            esc(CLUE_KINDS[clueKind(h)]) + '</span></span>' +
+            '<button type="button" class="btn small" data-library-save-handout="' +
+            esc(h.id) + '">Salvar</button></div>';
+        }).join('');
+    }
+    var itens = (conta.library || []).slice().reverse();
+    if (!itens.length) {
+      html += '<p class="muted">Nada guardado ainda. Salva o mapa, um token ou um prop ' +
+        'desta mesa e ele aparece aqui em qualquer sala.</p>';
+    } else {
+      html += itens.map(function (item) {
+        var meta = LIBRARY_KINDS[item.kind] || ['📦', item.kind];
+        var precisaMestre = ['map', 'music', 'handout'].indexOf(item.kind) >= 0;
+        var podeUsar = !spec && (!precisaMestre || master);
+        return '<div class="library-row"><span class="library-kind">' + meta[0] + '</span>' +
+          '<span class="who"><b>' + esc(item.name) + '</b><span>' + meta[1] +
+          (precisaMestre && !master ? ' · só o mestre põe na mesa' : '') + '</span></span>' +
+          '<button type="button" class="btn small primary" data-library-use="' + esc(item.id) + '"' +
+          (podeUsar ? '' : ' disabled') + '>Usar</button>' +
+          '<button type="button" class="btn small danger" data-library-remove="' +
+          esc(item.id) + '">Apagar</button></div>';
+      }).join('');
+    }
+    return html + '</section>';
+  }
+  async function usarItemBiblioteca(item) {
+    var c = centerWorld();
+    var camada = isMaster() && activeLayer === 'secret' ? 'secreta' : 'publica';
+    if (item.kind === 'token') {
+      var criado = await App.api('token.add', {
+        name: item.data.name || item.name, image: item.data.image || null,
+        size: item.data.size || grid().size,
+        x: Math.round(c.x), y: Math.round(c.y),
+        layer: isMaster() ? activeLayer : 'tokens',
+        ownerId: isMaster() ? null : me().id
+      });
+      var id = criado.tokenId || (criado.token && criado.token.id);
+      if (id) registrarDesfazer('colocar ' + item.name, function () {
+        return App.api('token.remove', { id: id, tokenId: id });
+      });
+    } else if (item.kind === 'map') {
+      await App.api('map.set', { image: item.data.image, grid: item.data.grid });
+      fitted = false;
+    } else if (item.kind === 'music') {
+      await App.api('music', { url: item.data.url, src: item.data.url });
+    } else if (item.kind === 'handout') {
+      await App.api('handout.add', {
+        kind: item.data.kind, title: item.data.title, body: item.data.body,
+        image: item.data.image || null, to: null
+      });
+      App.toast('Pista guardada escondida. Revela quando quiser em Cartas de pista.');
+      buildHub(true);
+      return;
+    } else if (item.kind === 'prop') {
+      var propCriado = await App.api('prop.add', {
+        kind: item.data.kind, style: item.data.style, name: item.data.name || item.name,
+        image: item.data.image || null, size: item.data.size || Math.round(grid().size * 1.5),
+        x: Math.round(c.x), y: Math.round(c.y), layer: camada
+      });
+      var propId = propCriado.propId || (propCriado.prop && propCriado.prop.id);
+      if (propId) registrarDesfazer('colocar ' + item.name, function () {
+        return App.api('prop.remove', { id: propId });
+      });
+    }
+    App.toast(item.name + ' entrou na mesa.');
+    openDrawer(null);
+  }
+  function wireLibrary() {
+    function credenciais() {
+      return { user: (($('#hub-account-user') || {}).value || '').trim(),
+        pass: ($('#hub-account-pass') || {}).value || '' };
+    }
+    on('hub-account-login', 'click', async function () {
+      var c = credenciais();
+      if (!c.user || !c.pass) { App.toast('Preenche usuário e senha.'); return; }
+      try {
+        await App.loginAccount(c.user, c.pass);
+        App.toast('Conta conectada. Biblioteca liberada!');
+        buildHub(true);
+      } catch (e) { App.toast(e.message || 'Não consegui entrar na conta.'); }
+    });
+    on('hub-account-register', 'click', async function () {
+      var c = credenciais();
+      if (!c.user || c.pass.length < 8) {
+        App.toast('Usuário e senha de pelo menos 8 caracteres.'); return;
+      }
+      try {
+        await App.registerAccount(c.user, c.pass);
+        App.toast('Conta criada! Agora dá pra guardar coisas na biblioteca.');
+        buildHub(true);
+      } catch (e) { App.toast(e.message || 'Não consegui criar a conta.'); }
+    });
+    on('hub-account-logout', 'click', async function () {
+      await App.logoutAccount();
+      App.toast('Saiu da conta. A mesa continua sem login.');
+      buildHub(true);
+    });
+    function salvar(kind, name, data) {
+      App.saveToLibrary(kind, name, data).then(function () {
+        App.toast(name + ' guardado na biblioteca 📚');
+        buildHub(true);
+      }).catch(function (e) {
+        App.toast(e.message || 'Não consegui guardar na biblioteca.');
+      });
+    }
+    on('hub-library-save-map', 'click', function () {
+      var st = S();
+      if (st.map && st.map.image)
+        salvar('map', 'Mapa de ' + (st.name || 'mesa'),
+          { image: st.map.image, grid: st.map.grid });
+    });
+    on('hub-library-save-music', 'click', function () {
+      var st = S();
+      if (st.music && st.music.url)
+        salvar('music', 'Música de ' + (st.name || 'mesa'), { url: st.music.url });
+    });
+    on('hub-library-save-token', 'click', function () {
+      var tok = selectedId ? currentToken(selectedId) : null;
+      if (tok) salvar('token', tok.name || 'Token',
+        { name: tok.name || 'Token', image: tok.image || null, size: tokenSize(tok) });
+    });
+    on('hub-library-save-prop', 'click', function () {
+      var prop = selectedPropId ? currentProp(selectedPropId) : null;
+      if (prop) salvar('prop', prop.name || 'Prop',
+        { kind: prop.kind, style: prop.style, name: prop.name,
+          image: prop.image || null, size: prop.size });
+    });
+    $$('[data-library-save-handout]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var h = (S().handouts || []).filter(function (x) {
+          return x.id === b.getAttribute('data-library-save-handout');
+        })[0];
+        if (h) salvar('handout', h.title || 'Pista',
+          { kind: clueKind(h), title: h.title || 'Pista',
+            body: h.body || h.text || '', image: h.image || null });
+      });
+    });
+    $$('[data-library-use]').forEach(function (b) {
+      b.addEventListener('click', async function () {
+        var conta = App.account();
+        var item = conta && (conta.library || []).filter(function (i) {
+          return i.id === b.getAttribute('data-library-use');
+        })[0];
+        if (!item) return;
+        try { await usarItemBiblioteca(item); }
+        catch (e) { App.toast(e.message || 'Não consegui usar esse item.'); }
+      });
+    });
+    $$('[data-library-remove]').forEach(function (b) {
+      b.addEventListener('click', async function () {
+        var id = b.getAttribute('data-library-remove');
+        if (!confirm('Apagar esse item da biblioteca?')) return;
+        try {
+          await App.removeFromLibrary(id);
+          App.toast('Item apagado da biblioteca.');
+          buildHub(true);
+        } catch (e) { App.toast(e.message || 'Não consegui apagar.'); }
+      });
+    });
+  }
+
   /* ================= hub "Mais" ================= */
   function switchRow(id, label, sub, on) {
     return '<div class="switch-row"><span class="lbl">' + esc(label) +
@@ -2840,7 +3043,8 @@
     var sig = JSON.stringify([master, isSpectator(), members().map(function (m) { return m.id + m.role; }),
       (st.handouts || []).map(function (h) { return h.id + clueKind(h) + JSON.stringify(h.revealedTo || []); }),
       st.curtain, normWeather(st.weather), weatherOn, JSON.stringify(st.calendar || null), JSON.stringify(st.journal || null), st.public, grid(), activeLayer, tool, visionOn(),
-      !!(st.music && (st.music.url || st.music.src || typeof st.music === 'string')), JSON.stringify(st.shop || {}), meuDinheiro(), !!(st.ambience && st.ambience.url), st.ambience && st.ambience.name, propStyle]);
+      !!(st.music && (st.music.url || st.music.src || typeof st.music === 'string')), JSON.stringify(st.shop || {}), meuDinheiro(), !!(st.ambience && st.ambience.url), st.ambience && st.ambience.name, propStyle, selectedId, selectedPropId,
+      App.account ? (App.account() ? App.account().id + ':' + (App.account().library || []).map(function (i) { return i.id + i.name; }).join(',') : 'sem-conta') : 'sem-conta']);
     if (!force && sig === hubSig) return;
     var focused = document.activeElement;
     if (!force && focused && $('#drawer-more').contains(focused) &&
@@ -3014,6 +3218,8 @@
         '<div class="hub-row"><button type="button" class="btn primary" id="hub-public-save">Salvar mesa pública</button></div></section>';
     }
 
+    html += librarySectionHtml();
+
     html += journalSectionHtml();
 
     html += '<section class="hub-section"><h3>Quem está na mesa</h3>' +
@@ -3079,6 +3285,7 @@
 
   var pendingTokenPhoto = null, pendingHandoutImage = null;
   function wireHub() {
+    wireLibrary();
     on('hub-curtain', 'click', function () {
       App.act('curtain', { on: !S().curtain, curtain: !S().curtain }, 'Não consegui mexer na cortina.')
         .catch(function () {});
@@ -3915,6 +4122,9 @@
     wireProps();
     atualizarUndo();
     App.onState(render);
+    if (App.onAccount) App.onAccount(function () {
+      if (!$('#drawer-more').hidden) buildHub(true);
+    });
     render();
   }
 
