@@ -360,6 +360,12 @@
         listeners.slice().forEach(function (fn) { try { fn(state, 'areas'); } catch (e) {} });
       } catch (e) {}
     });
+    es.addEventListener('vfx', function (ev) {
+      try {
+        var d = JSON.parse(ev.data);
+        if (d && d.vfx) window.dispatchEvent(new CustomEvent('frontiers:vfx', { detail: d.vfx }));
+      } catch (e) {}
+    });
     es.addEventListener('reaction', function (ev) {
       try {
         var d = JSON.parse(ev.data);

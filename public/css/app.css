@@ -113,6 +113,13 @@ label.check input{width:22px;height:22px;min-height:0;margin:0;accent-color:var(
 #prop-layer,#door-layer,#token-layer{position:absolute;left:0;top:0;width:100%;height:100%}
 #light-canvas,#fog-canvas,#weather-canvas{position:absolute;inset:0;pointer-events:none}
 #weather-canvas{z-index:6}#fog-canvas{z-index:5}#light-canvas{z-index:4}
+#vfx-canvas{position:absolute;inset:0;pointer-events:none;z-index:26}
+#float-layer{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:27}
+.vfx-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:.4rem;max-height:320px;overflow:auto;padding:.2rem}
+.vfx-btn{background:var(--surface-2,#241b3a);color:var(--text,#f2eefc);border:1px solid var(--border,#45356e);border-radius:12px;padding:.45rem .25rem;cursor:pointer;display:flex;flex-direction:column;gap:.15rem;align-items:center}
+.vfx-btn span{font-size:1.25rem;filter:drop-shadow(0 0 6px var(--vfx))}
+.vfx-btn small{font-size:.62rem;line-height:1.15;text-align:center}
+.vfx-btn.active{border-color:var(--vfx);box-shadow:0 0 0 1px var(--vfx),0 0 14px -4px var(--vfx)}
 #empty-map{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;z-index:2}
 #empty-map p{color:var(--muted);background:rgba(13,7,32,.72);border:1px dashed var(--line);
   padding:.9rem 1.3rem;border-radius:14px;max-width:86vw;text-align:center}

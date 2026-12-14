@@ -88,6 +88,7 @@ const sessoesConta = new Map(); // sha256(token) -> {accountId, expiresAt}
 const tentativasConta = new Map(); // ip:username -> [timestamps] (anti-força-bruta)
 const ultimoPing = new Map(); // anti-spam do pointer (efêmero, em memória)
 const ultimaReacao = new Map(); // anti-spam das reações rápidas (idem)
+const ultimoVfx = new Map(); // anti-spam de VFX efêmero
 let dirty = false; // há mudança em memória ainda não persistida
 
 function novaSala(name, pub) {
@@ -1085,7 +1086,15 @@ const PLUGINS = {
   combat: "Combate semi-automático", effects: "Efeitos e dano flutuante",
   ambush: "Emboscada num clique", level: "Subir de nível",
   equipment: "Equipamento na ficha", bestiary: "Bestiário",
-  worldmap: "Mapa-múndi",
+  worldmap: "Mapa-múndi", abilities: "Habilidades e magias custom",
+  vfx: "Biblioteca de VFX", skilltree: "Árvore de habilidades",
+  quests: "Missões da campanha", qrinvite: "Convite com QR code",
+  movelimit: "Movimento limitado por turno", reaction: "Reação e contra-ataque",
+  terrain: "Cobertura e terreno difícil", crit: "Crítico com efeito",
+  backpack: "Mochila com peso", survival: "Fome, sono e sanidade",
+  factions: "Facções e reputação", npctalk: "NPC com retrato e balão",
+  generator: "Gerador de nome e loot", poll: "Enquete rápida",
+  presence: "Presença e digitando", livemode: "Modo espectador de live",
 };
 function normalizarPlugins(bruto) {
   const out = {};
@@ -3098,6 +3107,31 @@ function aplicarAcao(room, member, type, payload) {
       return respostaProps({ prop: clone(existente), propId: id });
     }
 
+    case "vfx.play": {
+      exigirPlugin(room, "vfx");
+      if (member.role === "espectador") throw forbidden("Espectador só assiste.");
+      const vfxId = str(payload.vfxId ?? payload.id, 60);
+      if (!/^[a-z]{3,20}-[1-6]$/.test(vfxId || "")) throw bad("VFX desconhecido.");
+      let x = num(payload.x), y = num(payload.y), secreto = false;
+      const tokenId = str(payload.tokenId, 80);
+      if (tokenId) {
+        const token = room.tokens.find((t) => t.id === tokenId);
+        if (!token) throw notFound("Token não encontrado.");
+        if (!tokenVisivel(member, room, token)) throw forbidden("Esse token não está visível para você.");
+        x = num(token.x); y = num(token.y); secreto = token.layer === "secreta";
+      }
+      if (x === null || y === null || x < -20000 || x > 40000 || y < -20000 || y > 40000)
+        throw bad("VFX precisa de um ponto ou token válido.");
+      const agoraVfx = Date.now();
+      const chaveVfx = room.code + ":" + member.id;
+      if (agoraVfx - (ultimoVfx.get(chaveVfx) || 0) < 350) throw bad("Calma com os efeitos :)");
+      ultimoVfx.set(chaveVfx, agoraVfx);
+      const vfx = { id: uid(), vfxId, x, y, tokenId: tokenId || null,
+        authorId: member.id, authorName: member.name, secret: secreto, createdAt: now() };
+      return { resposta: { vfx }, evento: "vfx",
+        montar: (m) => (secreto && !ehMestre(m)) || cortinaPara(m) ? null : { vfx } };
+    }
+
     case "reaction": {
       // Reação rápida efêmera: flutua na tela de todos e some. Não grava
       // na campanha nem consome revisão (a rota trata fora da persistência).
@@ -3485,6 +3519,11 @@ async function rotaApi(req, res, url, partes) {
         ultimaReacao.set(chaveReacao, agora);
         broadcast(room, resultadoReacao.evento, resultadoReacao.montar);
         return responderJson(res, 200, { ok: true, type, ...resultadoReacao.resposta });
+      }
+      if (type === "vfx.play") {
+        const resultadoVfx = aplicarAcao(room, member, type, payload);
+        broadcast(room, resultadoVfx.evento, resultadoVfx.montar);
+        return responderJson(res, 200, { ok: true, type, ...resultadoVfx.resposta });
       }
       if (type === "ping") {
         const resultadoPing = aplicarAcao(room, member, type, payload); // valida antes

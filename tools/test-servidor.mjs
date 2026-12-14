@@ -1673,6 +1673,22 @@ async function main() {
     check("cura/multi-alvo sem plugin é recusado", usoSemPlugin.status === 403);
     await acao(base, code, mestre, "plugin.set", { plugin: "combat", on: true });
 
+
+    // --- biblioteca de VFX (plugin) ---------------------------------------
+    const vfxSemPlugin = await acao(base, code, ana.memberId, "vfx.play",
+      { vfxId: "fogo-1", x: 100, y: 100 });
+    check("VFX sem plugin é recusado", vfxSemPlugin.status === 403);
+    await acao(base, code, mestre, "plugin.set", { plugin: "vfx", on: true });
+    const vfxOk = await acao(base, code, ana.memberId, "vfx.play",
+      { vfxId: "portal-6", tokenId: "tok-combate-a" });
+    check("VFX sincroniza no token", vfxOk.status === 200 && vfxOk.json.vfx.vfxId === "portal-6");
+    const vfxRuim = await acao(base, code, ana.memberId, "vfx.play",
+      { vfxId: "inventado-9", x: 1, y: 1 });
+    check("VFX desconhecido é 400", vfxRuim.status === 400);
+    const vfxSecreto = await acao(base, code, ana.memberId, "vfx.play",
+      { vfxId: "fogo-1", tokenId: "tok-secreto" });
+    check("jogador não solta VFX em token secreto", vfxSecreto.status === 403);
+
     // --- persistência: reiniciar o processo ------------------------------------
     for (const sse of sses) sse.fechar();
     await derrubar(servidor.proc);

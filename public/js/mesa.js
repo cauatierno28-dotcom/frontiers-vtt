@@ -3150,6 +3150,146 @@
     });
   }
 
+
+  /* ================= biblioteca de VFX (plugin) =================
+     72 efeitos próprios por código: 12 famílias x 6 variações de
+     cor/forma/intensidade. Canvas leve, sincronizado, reduced-motion
+     mostra só um anel parado. Nenhuma arte de terceiros. */
+  var VFX_FAMILIES = [
+    ['fogo', 'Fogo', '🔥', '#ff7a3c', 'burst'], ['gelo', 'Gelo', '❄️', '#7fd4ff', 'shards'],
+    ['raio', 'Raio', '⚡', '#ffe45e', 'beam'], ['cura', 'Cura', '💚', '#62e39a', 'rise'],
+    ['escudo', 'Escudo', '🛡', '#8fb7ff', 'ring'], ['veneno', 'Veneno', '☠', '#9be15d', 'rise'],
+    ['explosao', 'Explosão', '💥', '#ff9f43', 'burst'], ['portal', 'Portal', '🌀', '#b388ff', 'spiral'],
+    ['flechas', 'Chuva de flechas', '🏹', '#ffd28f', 'rain'], ['sombra', 'Sombra', '🌑', '#8e7cc3', 'spiral'],
+    ['luz', 'Luz sagrada', '✨', '#fff3b0', 'beam'], ['terra', 'Terra', '🪨', '#c9a06c', 'shards']
+  ];
+  var VFX_VARIANTS = [
+    ['clássico', 1, 0], ['intenso', 1.5, 18], ['suave', .7, -18],
+    ['amplo', 1.25, 36], ['denso', 1.8, -36], ['lendário', 2.2, 54]
+  ];
+  var VFX_LIBRARY = [];
+  VFX_FAMILIES.forEach(function (f) {
+    VFX_VARIANTS.forEach(function (v, i) {
+      VFX_LIBRARY.push({ id: f[0] + '-' + (i + 1), family: f[0],
+        name: f[1] + ' ' + v[0], icon: f[2], color: f[3], shape: f[4],
+        power: v[1], hue: v[2] });
+    });
+  });
+  var selectedVfxId = 'fogo-1';
+  try { selectedVfxId = localStorage.getItem('fvtt:vfx') || selectedVfxId; } catch (e) {}
+  function vfxById(id) {
+    return VFX_LIBRARY.filter(function (v) { return v.id === id; })[0] || VFX_LIBRARY[0];
+  }
+  var vfxAtivos = [], vfxRAF = null;
+  function tocarVfx(vfxId, x, y) {
+    var v = vfxById(vfxId);
+    vfxAtivos.push({ v: v, x: x, y: y, start: performance.now(),
+      seed: Math.random() * 1000 });
+    if (vfxAtivos.length > 12) vfxAtivos.splice(0, vfxAtivos.length - 12);
+    if (!vfxRAF) vfxRAF = requestAnimationFrame(desenharVfx);
+  }
+  function desenharVfx(agora) {
+    vfxRAF = null;
+    var canvas = $('#vfx-canvas'), stage = $('#stage');
+    if (!canvas || !stage) { vfxAtivos = []; return; }
+    var r = stage.getBoundingClientRect();
+    var dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    if (canvas.width !== Math.round(r.width * dpr)) {
+      canvas.width = Math.round(r.width * dpr);
+      canvas.height = Math.round(r.height * dpr);
+    }
+    var ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, r.width, r.height);
+    var reduzido = reducedMotion();
+    vfxAtivos = vfxAtivos.filter(function (a) { return agora - a.start < 1400; });
+    vfxAtivos.forEach(function (a) {
+      var t = Math.min(1, (agora - a.start) / 1400);
+      var cx = view.x + a.x * view.scale, cy = view.y + a.y * view.scale;
+      var base = Math.max(28, 70 * view.scale) * a.v.power;
+      ctx.save();
+      ctx.globalAlpha = reduzido ? .85 : 1 - t * .75;
+      ctx.strokeStyle = a.v.color; ctx.fillStyle = a.v.color;
+      ctx.shadowColor = a.v.color; ctx.shadowBlur = reduzido ? 0 : 14;
+      ctx.lineWidth = 3;
+      if (reduzido || a.v.shape === 'ring') {
+        ctx.beginPath(); ctx.arc(cx, cy, base * (reduzido ? .7 : .35 + t * .75), 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.arc(cx, cy, base * .45, 0, Math.PI * 2); ctx.stroke();
+      } else if (a.v.shape === 'beam') {
+        ctx.beginPath(); ctx.moveTo(cx, cy - base * 2.2);
+        ctx.lineTo(cx + Math.sin(a.seed + t * 18) * 12, cy); ctx.stroke();
+        ctx.beginPath(); ctx.arc(cx, cy, base * (.3 + t * .5), 0, Math.PI * 2); ctx.stroke();
+      } else if (a.v.shape === 'rain') {
+        for (var i = 0; i < 22; i++) {
+          var px = cx + Math.sin(a.seed + i * 37) * base;
+          var py = cy - base + ((t * 2 + (i % 7) / 7) % 1) * base * 1.7;
+          ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px - 7, py + 18); ctx.stroke();
+        }
+      } else if (a.v.shape === 'spiral') {
+        for (var j = 0; j < 26; j++) {
+          var ang = a.seed + j * .55 + t * 7, rad = base * (j / 26) * (1 - t * .35);
+          ctx.beginPath(); ctx.arc(cx + Math.cos(ang) * rad, cy + Math.sin(ang) * rad, 3.5, 0, Math.PI * 2); ctx.fill();
+        }
+      } else if (a.v.shape === 'rise') {
+        for (var k = 0; k < 24; k++) {
+          var rx = cx + Math.sin(a.seed + k * 29) * base * .75;
+          var ry = cy + base * .55 - ((t + (k % 6) / 6) % 1) * base * 1.45;
+          ctx.beginPath(); ctx.arc(rx, ry, 3 + (k % 3), 0, Math.PI * 2); ctx.fill();
+        }
+      } else { // burst / shards
+        for (var q = 0; q < 28; q++) {
+          var aa = a.seed + q * (Math.PI * 2 / 28);
+          var rr = base * (.25 + t * .95) * (.65 + ((q * 17) % 10) / 18);
+          var x2 = cx + Math.cos(aa) * rr, y2 = cy + Math.sin(aa) * rr;
+          ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x2, y2); ctx.stroke();
+          ctx.beginPath(); ctx.arc(x2, y2, 3, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+      ctx.restore();
+    });
+    if (vfxAtivos.length) vfxRAF = requestAnimationFrame(desenharVfx);
+    else ctx.clearRect(0, 0, r.width, r.height);
+  }
+  function vfxSectionHtml() {
+    if (!pluginOn('vfx') || isSpectator()) return '';
+    var sel = vfxById(selectedVfxId);
+    return '<section class="hub-section"><h3>🎆 Biblioteca de VFX</h3>' +
+      '<p class="muted" style="margin:.2rem 0">' + VFX_LIBRARY.length +
+      ' efeitos próprios. Toca pra escolher e ver a prévia no centro; depois solta no token selecionado pra todo mundo ver.</p>' +
+      '<p class="muted" style="margin:.2rem 0">Escolhido: <b>' + sel.icon + ' ' + esc(sel.name) + '</b></p>' +
+      '<div class="vfx-grid">' + VFX_LIBRARY.map(function (v) {
+        return '<button type="button" class="vfx-btn' + (v.id === sel.id ? ' active' : '') +
+          '" data-vfx-pick="' + v.id + '" title="' + esc(v.name) +
+          '" aria-label="Escolher VFX ' + esc(v.name) + '" style="--vfx:' + v.color + '">' +
+          '<span>' + v.icon + '</span><small>' + esc(v.name) + '</small></button>';
+      }).join('') + '</div>' +
+      '<div class="hub-row"><button type="button" class="btn primary" id="hub-vfx-play">' +
+      'Soltar no token selecionado</button></div></section>';
+  }
+  function wireVfx() {
+    $$('[data-vfx-pick]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        selectedVfxId = b.getAttribute('data-vfx-pick');
+        try { localStorage.setItem('fvtt:vfx', selectedVfxId); } catch (e) {}
+        var c = centerWorld(); tocarVfx(selectedVfxId, c.x, c.y); // prévia local
+        buildHub(true);
+      });
+    });
+    on('hub-vfx-play', 'click', function () {
+      var tok = selectedId ? currentToken(selectedId) : null;
+      var c = centerWorld();
+      App.api('vfx.play', tok ? { vfxId: selectedVfxId, tokenId: tok.id }
+        : { vfxId: selectedVfxId, x: Math.round(c.x), y: Math.round(c.y) })
+        .catch(function (e) { App.toast(e.message || 'Não consegui soltar o VFX.'); });
+    });
+  }
+  function wireVfxEvents() {
+    window.addEventListener('frontiers:vfx', function (ev) {
+      var d = ev.detail || {};
+      if (d.vfxId) tocarVfx(d.vfxId, +d.x || 0, +d.y || 0);
+    });
+  }
+
   /* ================= hub "Mais" ================= */
   function switchRow(id, label, sub, on) {
     return '<div class="switch-row"><span class="lbl">' + esc(label) +
@@ -3168,6 +3308,8 @@
       '<input type="file" id="' + id + '" accept="' + accept + '"></label>';
   }
   var PLUGIN_INFO = [
+    ['abilities', '✦ Habilidades e magias custom', 'Botão teu: dado, tabela por faixa, custo e VFX'],
+    ['vfx', '🎆 Biblioteca de VFX', '72 efeitos próprios pra escolher e soltar na mesa'],
     ['combat', '⚔ Combate semi-automático', 'Mirar, rolar contra a defesa e confirmar o dano'],
     ['effects', '✨ Efeitos e dano flutuante', 'Brilho no token e número subindo'],
     ['ambush', '👁 Emboscada num clique', 'Revelar todos os escondidos de uma vez'],
@@ -3213,6 +3355,7 @@
     var html = '';
 
     html += pluginsSectionHtml();
+    html += vfxSectionHtml();
     if (master) {
       html += '<section class="hub-section"><h3>Mestre</h3>' +
         switchRow('hub-curtain', 'Cortina', 'Esconde a cena dos jogadores enquanto você prepara', !!st.curtain) +
@@ -3476,6 +3619,7 @@
   var pendingTokenPhoto = null, pendingHandoutImage = null;
   function wireHub() {
     wirePlugins();
+    wireVfx();
     wireLibrary();
     on('hub-curtain', 'click', function () {
       App.act('curtain', { on: !S().curtain, curtain: !S().curtain }, 'Não consegui mexer na cortina.')
@@ -4394,6 +4538,7 @@
     wirePing();
     wireDraw();
     wireReactions();
+    wireVfxEvents();
     wireProps();
     atualizarUndo();
     App.onState(render);
