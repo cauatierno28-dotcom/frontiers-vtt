@@ -109,6 +109,9 @@
     var limpo = String(texto == null ? '' : texto).replace(/\s+/g, '').toLowerCase();
     if (!limpo) throw new Error('fórmula vazia');
     var dice = [], modifier = 0, consumido = '';
+    limpo = limpo.replace(/−/g, '-');
+    if (!/^[+-]?(?:\d*d\d+|\d+)(?:[+-](?:\d*d\d+|\d+))*$/.test(limpo))
+      throw new Error('Fórmula inválida. Exemplo: 2d6 + 3.');
     var re = /([+-]?)(\d*)d(\d+)|([+-]?\d+)/g, m;
     while ((m = re.exec(limpo)) !== null) {
       consumido += m[0];
@@ -264,10 +267,10 @@
     if (planos.length) {
       // Descartado (vantagem) não entra na contagem: a fórmula honesta
       // é 1d20 (vantagem), não 2d20.
-      var selecao = normalizarSelecao(planos
-        .filter(function (d) { return !d.dropped; })
-        .map(function (d) { return { sides: d.sides, count: 1 }; }));
-      return formulaTextual(selecao, roll.modifier, vantagemDaRolagem(roll));
+      try {
+        return formulaTextual(selecaoDoRegistro(roll), roll.modifier, vantagemDaRolagem(roll)) +
+          (roll.exploding ? ' !' : '');
+      } catch (e) { return planos.length + ' dados'; }
     }
     if (roll && roll.formula) return String(roll.formula);
     return '—';
@@ -307,7 +310,97 @@
     return 'roll-' + Date.now().toString(36) + '-' + contadorId + '-' + aleatorio;
   }
 
+  // Espaço normalizado. Apenas o ID oficial alimenta o movimento, nunca o resultado.
+  // Todos usam os mesmos passos de 1/90 s, inclusive na prévia e com FPS diferentes.
+  function lancamento(id, quantidade) {
+    var seed = 2166136261;
+    for (var i = 0; i < id.length; i++) seed = Math.imul(seed ^ id.charCodeAt(i), 16777619);
+    function random() {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    }
+    if (quantidade > 62) return function (_, corpos, width, height) {
+      distribuir(corpos, width, height);
+      return false;
+    };
+    var n = quantidade, w = 760, h = 500;
+    var r = Math.min(n === 1 ? 96 : 76, 198 / Math.sqrt(n));
+    var passo = 0, dt = 1/90, fim = 171;
+    var lista = Array.from({ length:n }, function (_, index) {
+      return { x:r + random()*120, y:r + (h-2*r)*((index+.5)/n),
+        vx:950+random()*850, vy:(random()-.5)*1450, z:65+random()*55,
+        vz:80+random()*110, ax:random()*5, ay:random()*5, az:random()*5,
+        sx:random()*16-8, sy:15+random()*13, sz:random()*24-12 };
+    });
+    function limitar(p) {
+      if (p.x<r || p.x>w-r) { p.vx *= -.58; p.x = Math.max(r,Math.min(w-r,p.x)); }
+      if (p.y<r || p.y>h-r) { p.vy *= -.58; p.y = Math.max(r,Math.min(h-r,p.y)); }
+    }
+    function separar() {
+      for (var a=0; a<n; a++) for (var b=a+1; b<n; b++) {
+        var p=lista[a], q=lista[b], dx=q.x-p.x, dy=q.y-p.y;
+        if (Math.abs(dx)>2*r || Math.abs(dy)>2*r) continue;
+        var dist=Math.hypot(dx,dy);
+        if (dist>=2*r) continue;
+        var nx=dist ? dx/dist : 1, ny=dist ? dy/dist : 0;
+        var overlap=r-dist*.5;
+        p.x-=nx*overlap; p.y-=ny*overlap; q.x+=nx*overlap; q.y+=ny*overlap;
+        var impulse=Math.max(0, ((p.vx-q.vx)*nx+(p.vy-q.vy)*ny)*.81);
+        p.vx-=nx*impulse; p.vy-=ny*impulse; q.vx+=nx*impulse; q.vy+=ny*impulse;
+        p.sz+=impulse*.003; q.sz-=impulse*.003;
+      }
+      lista.forEach(limitar);
+    }
+    function tick() {
+      passo++;
+      lista.forEach(function (p) {
+        p.vz-=1490*dt; p.z+=p.vz*dt;
+        if (p.z<0) { p.z=0; p.vz=p.vz < -44 ? -p.vz*.42 : 0; }
+        var friction=passo>112 ? .91 : p.z>0 ? .993 : .962;
+        p.vx*=friction; p.vy*=friction;
+        p.x+=p.vx*dt; p.y+=p.vy*dt;
+        p.ax+=p.sx*dt; p.ay+=p.sy*dt; p.az+=p.sz*dt;
+        p.sx*=friction; p.sy*=friction; p.sz*=friction;
+        if (passo>112) {
+          var k=1/(fim-passo+1);
+          ['ax','ay','az'].forEach(function (key) {
+            p[key]+=(Math.round(p[key]/(2*Math.PI))*2*Math.PI-p[key])*k;
+          });
+        }
+      });
+      separar();
+      if (passo===fim) for (var i=0;i<16;i++) separar();
+    }
+    return function projetar(ms, corpos, width, height) {
+      var alvo=Math.min(fim,Math.floor(ms*90/1000));
+      while (passo<alvo) tick();
+      var scale=Math.min(width/w,height/h);
+      lista.forEach(function (p,i) {
+        var c=corpos[i];
+        c.r=r*scale*.94;
+        c.x=width/2+(p.x-w/2)*scale;
+        c.y=height/2+(p.y-h/2)*scale;
+        c.alturaVisual=Math.min(1,p.z/130);
+        c.rotX=p.ax; c.rotY=p.ay; c.angulo=p.az;
+        c.fase=passo===fim ? 'pousado' : 'voando';
+        if (passo===fim) { c.angulo=0; c.rotX = 0; c.rotY = 0; c.alturaVisual=0; }
+      });
+      return passo<fim;
+    };
+  }
+
+
+  function selecaoDoRegistro(roll) {
+    var lista = [];
+    (roll.dice || []).forEach(function (g) {
+      if (!g || g.dropped) return;
+      lista.push({ sides: Number(g.sides), count: g.baseCount || (g.results ? g.results.length : 1) });
+    });
+    return normalizarSelecao(lista);
+  }
+
   var DadosLogica = {
+    lancamento: lancamento,
     LADOS_VALIDOS: LADOS_VALIDOS,
     FORMAS: FORMAS,
     MODOS: MODOS,
@@ -349,7 +442,12 @@
 
   var animandoIds = {}; // rolagem animando: total escondido até pousar
   function marcarAnimando(roll){ if(roll&&roll.id) animandoIds[roll.id]=true; }
-  function revelar(roll){ if(roll&&roll.id) delete animandoIds[roll.id];
+  function revelar(roll){
+    if (roll && roll.id) {
+      delete animandoIds[roll.id];
+      if (!vistos.has(roll.id)) vistos.set(roll.id, Promise.resolve());
+      if (vistos.size > 128) vistos.delete(vistos.keys().next().value);
+    }
     try{window.dispatchEvent(new CustomEvent('fvtt:roll-revealed',{detail:{id:roll&&roll.id}}));}catch(e){}
     if(els&&els.historico) renderHistorico(); }
   var estado = {
@@ -371,13 +469,14 @@
   };
   try { estado.skin = skinPorId(localStorage.getItem('fvtt:dice-skin')).id; } catch (e) {}
   try { estado.modo = localStorage.getItem('fvtt:dice-mode') === 'mapa' ? 'mapa' : 'bandeja'; } catch (e) {}
+  var skinLocal = false, modoLocal = false;
   function minhaSkin() {
     var a = app();
     try {
       var st = a && a.state && a.state();
       var eu = st && st.you;
-      if (eu && eu.diceSkin) estado.skin = skinPorId(eu.diceSkin).id;
-      if (eu && eu.diceMode) estado.modo = eu.diceMode === 'mapa' ? 'mapa' : 'bandeja';
+      if (!skinLocal && eu && eu.diceSkin) estado.skin = skinPorId(eu.diceSkin).id;
+      if (!modoLocal && eu && eu.diceMode) estado.modo = eu.diceMode === 'mapa' ? 'mapa' : 'bandeja';
     } catch (e) {}
     return estado.skin;
   }
@@ -523,6 +622,7 @@
     els.explodir.dataset.tip = 'Explosivos';
     els.explodir.addEventListener('click', function () {
       estado.exploding = !estado.exploding;
+      atualizarBarra();
       els.explodir.classList.toggle('dados-adv-ativo', estado.exploding);
       toast(estado.exploding ? '💥 Explosivos ligados: máximo rola de novo.' : 'Explosivos desligados.');
     });
@@ -587,7 +687,37 @@
           sk.luz + ',' + sk.base + ' 58%,' + sk.sombra + ');border-color:' + sk.borda +
           ';color:' + sk.numero + '">20</span><span>' + sk.nome + '</span></button>';
       }).join('') + '</div>';
-    bandeja.append(topo, corpo, els.favoritos, els.historico, barra, els.popup, els.skins);
+    var linha = el('form', 'dados-expressao');
+    var campo = el('input');
+    campo.type = 'text';
+    campo.autocomplete = 'off';
+    campo.spellcheck = false;
+    campo.maxLength = 96;
+    campo.placeholder = 'Ex. 2d6 + 1d20 + 3';
+    campo.setAttribute('aria-label', 'Fórmula rápida. Enter para rolar.');
+    var enviar = el('button', '', 'Rolar ↵');
+    enviar.type = 'submit';
+    linha.append(campo, enviar);
+    linha.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (estado.rolando) return;
+      try {
+        var p = parseFormula(campo.value);
+        if (!p.dice.length || Math.abs(p.modifier) > 99) throw new Error('Use dados e um modificador entre −99 e +99.');
+        if (estado.advantage && !p.dice.some(function (g) { return g.sides === 20; }))
+          throw new Error('Inclua um d20 ou desative a vantagem.');
+        estado.selecao = {};
+        p.dice.forEach(function (g) { estado.selecao[g.sides] = g.count; });
+        estado.modifier = p.modifier;
+        estado.label = '';
+        campo.value = '';
+        campo.blur();
+        executarRolagem();
+      } catch (erro) { toast(erro.message); }
+    });
+    els.campo = campo;
+    els.detalhe = el('div', 'dados-detalhe');
+    bandeja.append(topo, linha, els.detalhe, corpo, els.favoritos, els.historico, barra, els.popup, els.skins);
     fundo.appendChild(bandeja);
     document.body.appendChild(fundo);
     Object.assign(els, { fundo: fundo, bandeja: bandeja });
@@ -658,15 +788,11 @@
 
   function marcarSkinAtual() {
     if (!els.skins) return;
-    els.skins.querySelectorAll('[data-modo]').forEach(function (b) {
-      b.addEventListener('click', function () { definirModo(b.getAttribute('data-modo')); });
-    });
     els.skins.querySelectorAll('[data-skin]').forEach(function (b) {
-      var ativa = b.getAttribute('data-skin') === minhaSkin();
+      var ativa = b.getAttribute('data-skin') === estado.skin;
       b.classList.toggle('dados-skin-ativa', ativa);
       b.setAttribute('aria-pressed', ativa ? 'true' : 'false');
     });
-    minhaSkin();
     els.skins.querySelectorAll('[data-modo]').forEach(function (b) {
       var ativo = b.getAttribute('data-modo') === estado.modo;
       b.classList.toggle('dados-skin-ativa', ativo);
@@ -674,6 +800,7 @@
     });
   }
   function definirModo(modo) {
+    modoLocal = true;
     estado.modo = modo === 'mapa' ? 'mapa' : 'bandeja';
     try { localStorage.setItem('fvtt:dice-mode', estado.modo); } catch (e) {}
     marcarSkinAtual();
@@ -682,6 +809,7 @@
     toast(estado.modo === 'mapa' ? '🗺️ Dados rolando sobre o mapa!' : '🎲 Dados na bandeja!');
   }
   function definirSkin(id) {
+    skinLocal = true;
     estado.skin = skinPorId(id).id;
     try { localStorage.setItem('fvtt:dice-skin', estado.skin); } catch (e) {}
     marcarSkinAtual();
@@ -694,11 +822,11 @@
   }
   /* Arrastar um dado e soltar com força relança (rolagem oficial nova).
    * Soltar devagar só arremessa o corpo visual, valor travado. */
+  var arrasto = null;
   function ligarArrastoCanvas() {
-    var arrasto = null;
     els.canvas.style.touchAction = 'none';
     els.canvas.addEventListener('pointerdown', function (e) {
-      if (estado.rolando) return;
+      if (estado.rolando || arrasto || e.button !== 0 || !e.isPrimary) return;
       var r = els.canvas.getBoundingClientRect();
       var x = e.clientX - r.left, y = e.clientY - r.top;
       var corpo = null;
@@ -707,14 +835,15 @@
         if (Math.hypot(c.x - x, c.y - y) <= c.r * 1.15) { corpo = c; break; }
       }
       if (!corpo) return;
-      arrasto = { corpo: corpo, dx: corpo.x - x, dy: corpo.y - y,
+      pouso = null;
+      arrasto = { corpo: corpo, pointer: e.pointerId, dx: corpo.x - x, dy: corpo.y - y,
         ultimoX: x, ultimoY: y, ultimoT: performance.now(), vx: 0, vy: 0 };
       corpo.fase = 'arrastando';
       els.canvas.setPointerCapture(e.pointerId);
       desenhar(performance.now());
     });
     els.canvas.addEventListener('pointermove', function (e) {
-      if (!arrasto) return;
+      if (!arrasto || arrasto.pointer !== e.pointerId) return;
       var r = els.canvas.getBoundingClientRect();
       var x = e.clientX - r.left, y = e.clientY - r.top, agora = performance.now();
       var dt = Math.max(1, agora - arrasto.ultimoT) / 1000;
@@ -728,8 +857,8 @@
       arrasto.corpo.rotY = (arrasto.corpo.rotY || 0) + arrasto.vx * dt * 0.01;
       desenhar(agora);
     });
-    function soltar() {
-      if (!arrasto) return;
+    function soltar(e) {
+      if (!arrasto || arrasto.pointer !== e.pointerId) return;
       var velocidade = Math.hypot(arrasto.vx, arrasto.vy);
       var corpo = arrasto.corpo, vxSolto = arrasto.vx, vySolto = arrasto.vy;
       arrasto = null;
@@ -750,12 +879,19 @@
       iniciarLaco();
     }
     els.canvas.addEventListener('pointerup', soltar);
-    els.canvas.addEventListener('pointercancel', soltar);
+    els.canvas.addEventListener('pointercancel', function (e) {
+      if (!arrasto || arrasto.pointer !== e.pointerId) return;
+      arrasto.corpo.fase = 'pousado';
+      arrasto.corpo.rotX = arrasto.corpo.rotY = arrasto.corpo.angulo = 0;
+      arrasto = null;
+      desenhar(performance.now());
+    });
   }
 
   function ligarBotaoDado(botao, sides) {
     var temporizador = 0, removeu = false;
-    botao.addEventListener('pointerdown', function () {
+    botao.addEventListener('pointerdown', function (e) {
+      if (e.button !== 0) return;
       removeu = false;
       temporizador = setTimeout(function () { removeu = true; removerDado(sides); }, 450);
     });
@@ -763,7 +899,7 @@
       botao.addEventListener(ev, function () { clearTimeout(temporizador); });
     });
     botao.addEventListener('click', function () { if (!removeu) adicionarDado(sides); });
-    botao.addEventListener('contextmenu', function (e) { e.preventDefault(); removerDado(sides); });
+    botao.addEventListener('contextmenu', function (e) { e.preventDefault(); clearTimeout(temporizador); if (!removeu) removerDado(sides); removeu = true; });
   }
 
   function selecaoAtual() {
@@ -783,9 +919,12 @@
     if (estado.rolando || !estado.selecao[sides]) return;
     estado.selecao[sides] -= 1;
     if (!estado.selecao[sides]) delete estado.selecao[sides];
+    if (!estado.selecao[20]) estado.advantage = null;
     aoMudarSelecao();
   }
   function aoMudarSelecao() {
+    els.detalhe.textContent = '';
+    els.total.classList.remove('dados-total-critico');
     els.total.textContent = '—';
     els.aviso.hidden = true;
     mostrarPrevia();
@@ -805,6 +944,11 @@
   }
   function definirVantagem(adv) {
     estado.advantage = adv;
+    if (adv && !estado.selecao[20] && totalSelecionado() >= MAX_DADOS) {
+      estado.advantage = null;
+      toast('Remova um dado para incluir o d20.');
+      return;
+    }
     if (adv && !estado.selecao[20]) {
       estado.selecao[20] = 1; // vantagem é sobre o d20: garante um
       mostrarPrevia();
@@ -813,6 +957,12 @@
   }
 
   function atualizarBarra() {
+    els.explodir.classList.toggle('dados-adv-ativo', estado.exploding);
+    els.explodir.setAttribute('aria-pressed', String(!!estado.exploding));
+    els.campo.disabled = estado.rolando;
+    [els.skin, els.explodir, els.modo, els.modificador, els.limpar].forEach(function (b) {
+      b.disabled = estado.rolando;
+    });
     LADOS_VALIDOS.forEach(function (sides) {
       var n = estado.selecao[sides] || 0;
       var selo = els.botoesDado[sides].querySelector('.dados-dado-contagem');
@@ -882,7 +1032,8 @@
     if (!rolls.length) { els.historico.hidden = true; return; }
     els.historico.hidden = false;
     rolls.slice(-5).reverse().forEach(function (roll) {
-      var item = formatarHistorico(roll);
+      var item;
+      try { item = formatarHistorico(roll); } catch (e) { return; }
       var linha = el('button', 'dados-historico-item');
       linha.type = 'button';
       var rotulo = [item.from, item.label].filter(Boolean).join(' · ');
@@ -895,15 +1046,17 @@
         (roll.id && animandoIds[roll.id]) ? '🎲' : item.totalTexto;
       if (item.mode !== 'publica') linha.classList.add('dados-historico-' + item.mode);
       linha.setAttribute('aria-label',
-        (rotulo ? rotulo + ', ' : '') + item.formula + ', total ' + item.totalTexto + '. Toque para carregar a seleção.');
+        (rotulo ? rotulo + ', ' : '') + item.formula + ', total ' + (animandoIds[roll.id] ? 'pendente' : item.totalTexto) + '. Toque para carregar a seleção.');
       linha.addEventListener('click', function () {
         var planos = normalizarDadosRegistro(roll);
         if (estado.rolando || !planos.length) return;
+        var dados;
+        try { dados = selecaoDoRegistro(roll); }
+        catch (e) { toast('Seleção fora dos limites da bandeja.'); return; }
         estado.selecao = {};
-        planos.forEach(function (d) {
-          if (d.dropped) return; // o extra da vantagem volta pela flag
-          estado.selecao[d.sides] = (estado.selecao[d.sides] || 0) + 1;
-        });
+        dados.forEach(function (g) { estado.selecao[g.sides] = g.count; });
+        estado.exploding = !!roll.exploding;
+        estado.mode = item.mode;
         var adv = vantagemDaRolagem(roll);
         estado.modifier = Number(roll.modifier) || 0;
         estado.advantage = adv;
@@ -927,10 +1080,10 @@
     els.canvas.height = Math.round(altura * dpr);
     ctx = els.canvas.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    estado.corpos.forEach(function (c) {
-      c.x = Math.max(c.r, Math.min(largura - c.r, c.x));
-      c.y = Math.max(c.r, Math.min(altura - c.r, c.y));
-    });
+    if (!voo && !arrasto) {
+      if (pouso) pouso(2000, estado.corpos, largura, altura);
+      else distribuir(estado.corpos, largura, altura);
+    }
     desenhar(performance.now());
   }
 
@@ -948,6 +1101,7 @@
     opcoes = opcoes || {};
     return {
       sides: sides,
+      parte: opcoes.parte || null,
       rotulo: rotulo,               // face de cima quando pousado (oficial ou prévia)
       valor: opcoes.valor != null ? opcoes.valor : null,
       dropped: !!opcoes.dropped,
@@ -967,29 +1121,34 @@
     };
   }
 
-  /* Prévia pousada: dados da seleção descansando no feltro, sem grade
-   * (posições com jitter determinístico), face "dN" — não é resultado. */
+  function distribuir(corpos, w, h) {
+    var n = corpos.length, cols = 1, cell = 0;
+    for (var k = 1; k <= n; k++) {
+      var size = Math.min(w / k, h / Math.ceil(n / k));
+      if (size > cell) { cell = size; cols = k; }
+    }
+    cell = Math.min(170, cell);
+    corpos.forEach(function (c, i) {
+      var linha = Math.floor(i / cols), qtd = Math.min(cols, n - linha * cols);
+      c.x = w / 2 + (i % cols + .5 - qtd / 2) * cell;
+      c.y = h / 2 + (linha + .5 - Math.ceil(n / cols) / 2) * cell;
+      c.r = cell * .43;
+    });
+  }
   function mostrarPrevia() {
+    if (estado.rolando) return;
     if (!largura) { estado.corpos = []; return; }
     var lados = expandirSelecao(selecaoAtual());
     var corpos = [];
     lados.forEach(function (sides) {
-      if (sides === 100) { corpos.push({ sides: 10, rotulo: '00' }, { sides: 10, rotulo: '0' }); }
+      if (sides === 100) { corpos.push({ sides: 10, parte:'dezenas', rotulo:'00' }, { sides:10, parte:'unidades', rotulo:'0' }); }
       else corpos.push({ sides: sides, rotulo: 'd' + sides });
     });
-    var r = raioPara(corpos.length);
-    var cols = Math.max(1, Math.ceil(Math.sqrt(corpos.length * (largura / Math.max(altura, 1)))));
-    estado.corpos = corpos.map(function (c, i) {
-      var col = i % cols, lin = Math.floor(i / cols);
-      var linhas = Math.ceil(corpos.length / cols);
-      var x = largura * (col + 0.5) / cols + visualEntre(-r * 0.22, r * 0.22);
-      var y = altura * (lin + 0.5) / Math.max(linhas, 1) + visualEntre(-r * 0.22, r * 0.22);
-      var corpo = novoCorpo(c.sides, c.rotulo, { previa: true, r: r, skinId: minhaSkin() });
-      corpo.x = Math.max(r + 4, Math.min(largura - r - 4, x));
-      corpo.y = Math.max(r + 4, Math.min(altura - r - 4, y));
-      corpo.angulo = visualEntre(-0.14, 0.14);
-      return corpo;
+    estado.corpos = corpos.map(function (c) {
+      return novoCorpo(c.sides, c.rotulo, { previa: true, parte: c.parte, skinId: estado.skin });
     });
+    pouso = null;
+    distribuir(estado.corpos, largura, altura);
     desenhar(performance.now());
   }
 
@@ -1226,8 +1385,9 @@
         usouGl = FrontiersDados3D.render(els.canvasGl, estado.corpos, largura, altura, skinPorId);
       } catch (e) { usouGl = false; }
     }
+    if (els.canvasGl) els.canvasGl.style.display = usouGl ? '' : 'none';
     if (!usouGl) estado.corpos.forEach(function (c) { desenharCorpo(c, agora); });
-    else if (els.canvasGl) els.canvasGl.style.display = '';
+
   }
 
   /* Física top-down: arremesso atravessando a bandeja, quique nas
@@ -1316,7 +1476,8 @@
     if (!estado.aberto) { estado.raf = 0; return; }
     var dt = Math.min(0.033, Math.max(0.001, (agora - estado.ultimoQuadro) / 1000 || 0.016));
     estado.ultimoQuadro = agora;
-    var movendo = passoFisica(dt, agora);
+    var movendo = voo ? voo.projetar(agora - voo.inicio, estado.corpos, largura, altura) : passoFisica(dt, agora);
+    if (!movendo) voo = null;
     desenhar(agora);
     if (movendo) {
       estado.raf = requestAnimationFrame(laco);
@@ -1332,34 +1493,18 @@
     }
   }
 
-  /* Arremesso: nasce na borda esquerda/inferior e atravessa a bandeja.
-   * Só direção/velocidade/giro são visuais; cada corpo já nasce com o
-   * valor oficial travado em `rotulo`/`valor`. */
-  function arremessar(corpos) {
-    var reduzido = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var voo = null, pouso = null;
+  function movimentoReduzido() {
+    return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+  function arremessar(corpos, id) {
     estado.corpos = corpos;
-    corpos.forEach(function (c, i) {
-      if (reduzido || !estado.aberto) { // fechou esperando o servidor: pousa direto
-        c.fase = 'pousado'; c.angulo = 0; c.rotX = 0; c.rotY = 0;
-        c.x = Math.max(c.r + 4, Math.min(largura - c.r - 4, largura * (0.25 + 0.5 * ((i * 0.37) % 1))));
-        c.y = Math.max(c.r + 4, Math.min(altura - c.r - 4, altura * (0.3 + 0.4 * ((i * 0.53) % 1))));
-        return;
-      }
-      c.fase = 'voando';
-      c.nasceu = performance.now() + i * 45;
-      c.x = c.r + visualEntre(0, 30);
-      c.y = altura - c.r - visualEntre(0, altura * 0.35);
-      var forca = Math.max(largura, altura);
-      c.vx = visualEntre(0.85, 1.35) * forca;
-      c.vy = visualEntre(-1.05, -0.45) * forca;
-      c.angulo = visualEntre(0, Math.PI * 2);
-      c.va = visualEntre(-11, 11);
-      c.rotX = visualEntre(0, Math.PI * 2); c.rotY = visualEntre(0, Math.PI * 2);
-      c.vrx = visualEntre(-14, 14); c.vry = visualEntre(-14, 14);
-      c.alturaVisual = 1;
-    });
+    pouso = lancamento(String(id), corpos.length);
+    var animar = estado.aberto && !movimentoReduzido() && corpos.length <= 62;
+    voo = animar ? { inicio: performance.now(), projetar: pouso } : null;
+    pouso(animar ? 0 : 2000, corpos, largura, altura);
     desenhar(performance.now());
-    iniciarLaco();
+    if (animar) iniciarLaco();
   }
 
   /* Corpos a partir do registro oficial. d100 vira par dezenas/unidades.
@@ -1372,7 +1517,7 @@
         var o = orientacaoFinal(d.sides, d.value);
         if (d.sides === 100) {
           o.corpos.forEach(function (parte) {
-            corpos.push({ sides: 10, rotulo: parte.rotulo, valor: d.value,
+            corpos.push({ sides: 10, rotulo: parte.rotulo, parte: parte.tipo, valor: d.value,
               dropped: !!d.dropped, critico: o.critico, falha: o.falha });
           });
         } else {
@@ -1417,9 +1562,13 @@
     }
     if (!noMapa) dimensionarCanvas(); // física nasce com tamanho real
     estado.rolando = true;
+    els.skins.hidden = true;
+    arrasto = null;
     estado.ultimaSelecao = selecao;
     els.popup.hidden = true;
     els.aviso.hidden = true;
+    els.detalhe.textContent = '';
+    els.total.classList.remove('dados-total-critico');
     els.total.textContent = '…';
     atualizarBarra();
 
@@ -1453,36 +1602,45 @@
            * registro como veio, sem inventar correção no cliente. */
           toast('Registro inconsistente recebido do servidor.');
         }
+        function concluir() {
+          estado.rolando = false;
+          if (pedido.mode === 'cega') {
+            els.total.textContent = '—';
+            els.aviso.textContent = 'Rolagem cega enviada — só o mestre vê o resultado.';
+            els.aviso.hidden = false;
+          } else {
+            els.detalhe.textContent = normalizarDadosRegistro(roll).map(function (d) {
+              return 'd' + d.sides + ' [' + d.value + (d.dropped ? ' descartado' : '') + ']';
+            }).join('  ·  ') + (roll.modifier ? '  ' + (roll.modifier > 0 ? '+' : '−') + Math.abs(roll.modifier) : '');
+            /* Total exibido = total do servidor (= soma das faces). */
+            els.total.textContent = roll.total != null ? String(roll.total)
+              : String(calcularTotal(normalizarDadosRegistro(roll), roll.modifier));
+            els.total.classList.toggle('dados-total-critico',
+              normalizarDadosRegistro(roll).some(function (d) {
+                return !d.dropped && d.value === d.sides && d.sides === 20;
+              }));
+          }
+          atualizarBarra();
+          renderHistorico();
+          return resposta;
+        }
         if (noMapa) {
           return mostrarNoMapa(registroVisivel, selecao).then(function () {
-            revelar(roll);
-            estado.rolando = false;
-            atualizarBarra();
-            return resposta;
+            estado.corpos = corposDoRegistro(registroVisivel, selecao);
+            pouso = lancamento(String(roll.id), estado.corpos.length);
+            if (largura && altura) {
+              pouso(2000, estado.corpos, largura, altura);
+              if (estado.aberto) desenhar(performance.now());
+            }
+            return concluir();
           });
         }
         return new Promise(function (resolve) {
           aoPousarTudo = function () {
             revelar(roll);
-            estado.rolando = false;
-            if (pedido.mode === 'cega') {
-              els.total.textContent = '—';
-              els.aviso.textContent = 'Rolagem cega enviada — só o mestre vê o resultado.';
-              els.aviso.hidden = false;
-            } else {
-              /* Total exibido = total do servidor (= soma das faces). */
-              els.total.textContent = roll.total != null ? String(roll.total)
-                : String(calcularTotal(normalizarDadosRegistro(roll), roll.modifier));
-              els.total.classList.toggle('dados-total-critico',
-                normalizarDadosRegistro(roll).some(function (d) {
-                  return !d.dropped && d.value === d.sides && d.sides === 20;
-                }));
-            }
-            atualizarBarra();
-            renderHistorico();
-            resolve(resposta);
+            resolve(concluir());
           };
-          arremessar(corposDoRegistro(registroVisivel, selecao));
+          arremessar(corposDoRegistro(registroVisivel, selecao), roll.id);
           /* Reduced-motion / sem movimento: pousa na hora. */
           if (!estado.corpos.some(function (c) { return c.fase !== 'pousado'; })) {
             var cb = aoPousarTudo; aoPousarTudo = null; if (cb) cb();
@@ -1501,6 +1659,8 @@
 
   function abrir() {
     construir();
+    minhaSkin();
+    marcarSkinAtual();
     els.fundo.hidden = false;
     estado.aberto = true;
     document.body.classList.add('dados-aberto');
@@ -1521,6 +1681,8 @@
     els.popup.hidden = true;
     document.body.classList.remove('dados-aberto');
     if (estado.raf) { cancelAnimationFrame(estado.raf); estado.raf = 0; }
+    if (voo) voo.projetar(2000, estado.corpos, largura, altura);
+    voo = arrasto = null;
     /* Fechar no meio do voo não cancela a rolagem oficial já pedida:
      * ao reabrir, os dados aparecem pousados no valor do servidor. */
     estado.corpos.forEach(function (c) {
@@ -1532,188 +1694,132 @@
   /* ===== Modo mapa: dado grande rolando SOBRE a cena, p/ todos =====
    * Mesmo corpo 3D e mesma regra: face de cima = resultado oficial.
    * Evento já vem filtrado do servidor (reservada/cega não vazam). */
-  var mapaVistos = {};
-  var mapaEls = null;
+  var vistos = new Map(), mapaEls, atual;
   function garantirOverlayMapa() {
     if (mapaEls) return mapaEls;
     var wrap = el('div', 'dados-mapa-overlay');
-    wrap.hidden = true;
     var canvas = el('canvas', 'dados-mapa-canvas');
-    canvas.setAttribute('aria-hidden', 'true');
-    var canvasGl = el('canvas', 'dados-mapa-canvas');
-    canvasGl.setAttribute('aria-hidden', 'true');
-    var registro = el('div', 'dados-mapa-registro');
+    var gl = el('canvas', 'dados-mapa-canvas');
+    var registro = el('button', 'dados-mapa-registro');
+    registro.type = 'button';
     registro.setAttribute('aria-live', 'polite');
-    wrap.append(canvas, canvasGl, registro);
+    var nome = el('span'), total = el('strong'), acao = el('span');
+    registro.append(nome, total, acao);
+    wrap.append(canvas, gl, registro);
     document.body.appendChild(wrap);
-    mapaEls = { wrap: wrap, canvas: canvas, canvasGl: canvasGl, registro: registro, raf: 0, corpos: [], fim: null };
-    registro.addEventListener('click', function () { esconderMapa(); });
+    registro.addEventListener('click', function () {
+      if (!atual) return;
+      if (!atual.remoto) { esconderMapa(); return; }
+      atual.mini = !atual.mini;
+      atual.desenhar(performance.now());
+    });
+    window.addEventListener('resize', function () {
+      if (atual && atual.fim) atual.desenhar(performance.now());
+    });
+    mapaEls = { wrap:wrap, canvas:canvas, gl:gl, registro:registro, nome:nome, total:total, acao:acao };
     return mapaEls;
   }
   function esconderMapa() {
-    if (!mapaEls) return;
+    if (!atual) return;
+    var velho = atual;
+    atual = null;
+    cancelAnimationFrame(velho.raf);
+    clearTimeout(velho.timer);
     mapaEls.wrap.hidden = true;
-    mapaEls.corpos = [];
-    if (mapaEls.raf) cancelAnimationFrame(mapaEls.raf);
-    mapaEls.raf = 0;
-    if (mapaEls.fim) { var f = mapaEls.fim; mapaEls.fim = null; f(); }
+    velho.terminar();
   }
-  function mostrarNoMapa(roll, selecaoPedida) {
-    construir();
-    if (roll && roll.id) {
-      if (mapaVistos[roll.id]) return Promise.resolve();
-      mapaVistos[roll.id] = 1;
-    }
-    marcarAnimando(roll);
-    var ov = garantirOverlayMapa();
-    var stage = document.getElementById('stage');
-    var ret = stage ? stage.getBoundingClientRect()
-      : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
-    ov.wrap.style.left = ret.left + 'px';
-    ov.wrap.style.top = ret.top + 'px';
-    ov.wrap.style.width = ret.width + 'px';
-    ov.wrap.style.height = ret.height + 'px';
-    ov.wrap.hidden = false;
-    var W = Math.max(200, ret.width), H = Math.max(200, ret.height);
-    var dprMapa = Math.min(window.devicePixelRatio || 1, 2);
-    ov.canvas.width = Math.round(W * dprMapa);
-    ov.canvas.height = Math.round(H * dprMapa);
-    var mctx = ov.canvas.getContext('2d');
-
+  function mostrarNoMapa(roll, selecaoPedida, remoto) {
+    if (!roll || !roll.id) return Promise.resolve();
+    if (vistos.has(roll.id)) return vistos.get(roll.id);
     var corpos = corposDoRegistro(roll, selecaoPedida || []);
-    if (!corpos.length) { ov.wrap.hidden = true; return Promise.resolve(); }
-    var rGrande = Math.max(34, Math.min(92, Math.min(W, H) * (corpos.length > 4 ? 0.09 : 0.13)));
-    var reduzido = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    corpos.forEach(function (c, i) {
-      c.r = rGrande;
-      if (reduzido) {
-        c.fase = 'pousado'; c.angulo = 0; c.rotX = 0; c.rotY = 0; c.alturaVisual = 0;
-        c.x = W * (0.3 + 0.4 * ((i * 0.37) % 1));
-        c.y = H * (0.35 + 0.3 * ((i * 0.53) % 1));
+    if (!corpos.length) return Promise.resolve();
+    var item = formatarHistorico(roll);
+    esconderMapa();
+    var ov = garantirOverlayMapa();
+    var projetar = lancamento(String(roll.id), corpos.length);
+    var inicio = performance.now(), reduzir = movimentoReduzido(), resolver;
+    var pronto = new Promise(function (resolve) { resolver = resolve; });
+    vistos.set(roll.id, pronto);
+    if (vistos.size > 128) vistos.delete(vistos.keys().next().value);
+    var cena = atual = { remoto:remoto, mini:remoto && roll.displayMode !== 'mapa',
+      desenhar:quadro, terminar:terminar, fim:false };
+    marcarAnimando(roll);
+    ov.wrap.hidden = false;
+    ov.nome.textContent = [item.from, item.formula].filter(Boolean).join(' · ');
+    ov.total.textContent = '…';
+    function terminar() {
+      if (cena.fim) return;
+      cena.fim = true;
+      ov.total.textContent = item.totalTexto;
+      revelar(roll);
+      resolver();
+    }
+    function quadro(agora) {
+      if (atual !== cena) return;
+      cancelAnimationFrame(cena.raf);
+      var mini = cena.mini;
+      ov.wrap.classList.toggle('dados-mini', !!mini);
+      ov.acao.textContent = remoto ? (mini ? 'Ampliar ↗' : 'Reduzir ↙') : 'Fechar ×';
+      var stage = document.getElementById('stage');
+      var area = stage && stage.getBoundingClientRect();
+      var w = area && area.width || innerWidth, h = area && area.height || innerHeight;
+      var W = mini ? Math.min(310, w - 20) : w;
+      var H = mini ? Math.min(218, h * .55) : h;
+      Object.assign(ov.wrap.style, {
+        left: ((area ? area.left : 0) + (mini ? w-W-10 : 0)) + 'px',
+        top: ((area ? area.top : 0) + (mini ? Math.max(0,h-H-94) : 0)) + 'px',
+        width: W+'px', height: H+'px'
+      });
+      H = Math.max(1,H - (mini ? 48 : 68));
+      var movendo = projetar(reduzir ? 2000 : agora-inicio, corpos, W, H);
+      var ratio = Math.min(window.devicePixelRatio || 1, 2);
+      var cv = ov.canvas;
+      cv.style.height = ov.gl.style.height = H+'px';
+      if (cv.width !== Math.round(W*ratio)) cv.width = Math.round(W*ratio);
+      if (cv.height !== Math.round(H*ratio)) cv.height = Math.round(H*ratio);
+      var local = cv.getContext('2d');
+      local.setTransform(ratio,0,0,ratio,0,0);
+      local.clearRect(0,0,W,H);
+      var glOk = false;
+      try { glOk = global.FrontiersDados3D && global.FrontiersDados3D.render(ov.gl, corpos, W, H, skinPorId); }
+      catch (e) { glOk = false; }
+      ov.gl.style.display = glOk ? '' : 'none';
+      if (glOk) {
+        local.fillStyle = 'rgba(0,0,0,.38)';
+        corpos.forEach(function (c) {
+          local.beginPath();
+          local.ellipse(c.x,c.y+c.r*.65,c.r*.86,c.r*.3,0,0,2*Math.PI);
+          local.fill();
+        });
       } else {
-        c.fase = 'voando';
-        c.nasceu = performance.now() + i * 60;
-        c.x = W * 0.15 + visualEntre(0, W * 0.2);
-        c.y = -rGrande; // cai de cima da cena, como no vídeo
-        c.vx = visualEntre(0.25, 0.7) * W;
-        c.vy = visualEntre(0.35, 0.7) * H;
-        c.angulo = visualEntre(0, Math.PI * 2);
-        c.va = visualEntre(-9, 9);
-        c.rotX = visualEntre(0, Math.PI * 2); c.rotY = visualEntre(0, Math.PI * 2);
-        c.vrx = visualEntre(-15, 15); c.vry = visualEntre(-15, 15);
-        c.alturaVisual = 1;
+        var anterior = ctx;
+        try { ctx = local; corpos.forEach(function (c) { desenharCorpo(c, agora); }); }
+        finally { ctx = anterior; }
       }
-    });
-    ov.corpos = corpos;
+      if (movendo) cena.raf = requestAnimationFrame(quadro);
+      else {
+        terminar();
+        clearTimeout(cena.timer);
+        cena.timer = setTimeout(function () { if (atual === cena) esconderMapa(); }, 4200);
+      }
+    }
+    quadro(inicio);
+    return pronto;
+  }
 
-    var cega = !roll || roll.total == null || !Array.isArray(roll.dice);
-    var autor = (roll && roll.authorName) || '';
-    ov.registro.textContent = '';
-    var forte = el('strong', null, '🎲 ?'); // total só quando pousar
-    var detalhe = el('span', null, cega
-      ? (autor ? autor + ' · ' : '') + 'rolagem cega'
-      : (autor ? autor + ' · ' : '') + formulaDeRolagem(roll) +
-        (roll.label ? ' · ' + roll.label : ''));
-    ov.registro.append(forte, detalhe);
-    ov.registro.classList.remove('dados-mapa-registro-pronto');
-
-    return new Promise(function (resolve) {
-      var resolvido = false;
-      function terminar() {
-        if (resolvido) return;
-        resolvido = true;
-        revelar(roll);
-        forte.textContent = cega ? '🎲 ?' : '🎲 ' + roll.total;
-        ov.registro.classList.add('dados-mapa-registro-pronto');
-        setTimeout(esconderMapa, reduzido ? 2600 : 4200);
-        resolve();
-      }
-      ov.fim = terminar;
-      var ultimo = performance.now();
-      function quadro(agora) {
-        var dt = Math.min(0.033, Math.max(0.001, (agora - ultimo) / 1000 || 0.016));
-        ultimo = agora;
-        var movendo = false;
-        corpos.forEach(function (c) {
-          if (c.fase === 'pousado') return;
-          movendo = true;
-          var idade = agora - c.nasceu;
-          if (idade < 0) return;
-          var atrito = c.fase === 'acomodando' ? 6.5 : 1.35;
-          c.vx *= Math.exp(-atrito * dt); c.vy *= Math.exp(-atrito * dt);
-          c.va *= Math.exp(-1.5 * dt);
-          c.vrx *= Math.exp(-1.6 * dt); c.vry *= Math.exp(-1.6 * dt);
-          c.x += c.vx * dt; c.y += c.vy * dt;
-          c.angulo += c.va * dt; c.rotX += c.vrx * dt; c.rotY += c.vry * dt;
-          c.alturaVisual = Math.max(0, Math.min(1, Math.hypot(c.vx, c.vy) / 900));
-          var m = c.r * 0.94;
-          if (c.x < m) { c.x = m; c.vx = Math.abs(c.vx) * 0.74; c.vry = Math.abs(c.vry) * .8 + 3; }
-          if (c.x > W - m) { c.x = W - m; c.vx = -Math.abs(c.vx) * 0.74; c.vry = -Math.abs(c.vry) * .8 - 3; }
-          if (c.y > H - m) { c.y = H - m; c.vy = -Math.abs(c.vy) * 0.74; c.vrx = -Math.abs(c.vrx) * .8 - 3; }
-          if (c.y < m && idade > 300) { c.y = m; c.vy = Math.abs(c.vy) * 0.74; }
-          var vel = Math.hypot(c.vx, c.vy);
-          if (c.fase === 'voando' && ((idade > 700 && vel < 95) || idade > 2200)) {
-            c.fase = 'acomodando'; c.acomodandoDesde = agora;
-            c.anguloAlvo = Math.round(c.angulo / (Math.PI * 2)) * Math.PI * 2;
-            c.rotXAlvo = Math.round(c.rotX / (Math.PI * 2)) * Math.PI * 2;
-            c.rotYAlvo = Math.round(c.rotY / (Math.PI * 2)) * Math.PI * 2;
-          }
-          if (c.fase === 'acomodando') {
-            var k = Math.min(1, dt * 9);
-            c.angulo += (c.anguloAlvo - c.angulo) * k;
-            c.rotX += (c.rotXAlvo - c.rotX) * k;
-            c.rotY += (c.rotYAlvo - c.rotY) * k;
-            if ((Math.abs(c.anguloAlvo - c.angulo) < 0.01 && vel < 28) || agora - c.acomodandoDesde > 650) {
-              c.fase = 'pousado'; c.angulo = 0; c.rotX = 0; c.rotY = 0;
-              c.vx = c.vy = c.va = c.vrx = c.vry = 0; c.alturaVisual = 0;
-            }
-          }
-        });
-        /* colisão dado-dado sobre o mapa */
-        for (var i = 0; i < corpos.length; i++) for (var j = i + 1; j < corpos.length; j++) {
-          var a = corpos[i], b = corpos[j];
-          if (a.fase === 'pousado' && b.fase === 'pousado') continue;
-          var dx = b.x - a.x, dy = b.y - a.y, dist = Math.hypot(dx, dy);
-          var minD = (a.r + b.r) * 0.92;
-          if (!dist || dist >= minD) continue;
-          var nx = dx / dist, ny = dy / dist, sob = (minD - dist) / 2;
-          if (a.fase !== 'pousado') { a.x -= nx * sob; a.y -= ny * sob; }
-          if (b.fase !== 'pousado') { b.x += nx * sob; b.y += ny * sob; }
-          var rel = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
-          if (rel < 0) {
-            var imp = -rel * 0.82;
-            if (a.fase !== 'pousado') { a.vx -= imp * nx; a.vy -= imp * ny; a.vry += imp * 0.01; }
-            if (b.fase !== 'pousado') { b.vx += imp * nx; b.vy += imp * ny; b.vry -= imp * 0.01; }
-          }
-        }
-        /* desenha com o mesmo corpo 3D da bandeja (troca o contexto) */
-        var ctxAntigo = ctx, largAntiga = largura, altAntiga = altura;
-        ctx = mctx; largura = W; altura = H;
-        mctx.setTransform(dprMapa, 0, 0, dprMapa, 0, 0);
-        mctx.clearRect(0, 0, W, H);
-        corpos.forEach(function (c) {
-          if (agora < c.nasceu) return;
-          var rSombra = c.r * (1 + c.alturaVisual * 0.16);
-          mctx.beginPath();
-          mctx.ellipse(c.x + 6 + c.alturaVisual * 14, c.y + rSombra * 0.85,
-            rSombra * 0.95, rSombra * 0.3, 0, 0, Math.PI * 2);
-          mctx.fillStyle = 'rgba(0,0,0,' + (0.5 - c.alturaVisual * 0.2) + ')';
-          mctx.fill();
-        });
-        var visiveis = corpos.filter(function (c) { return agora >= c.nasceu; });
-        var usouGlMapa = false;
-        if (global.FrontiersDados3D && ov.canvasGl) {
-          try { usouGlMapa = FrontiersDados3D.render(ov.canvasGl, visiveis, W, H, skinPorId); }
-          catch (e) { usouGlMapa = false; }
-        }
-        if (!usouGlMapa) visiveis.forEach(function (c) { desenharCorpo(c, agora); });
-        ctx = ctxAntigo; largura = largAntiga; altura = altAntiga;
-        if (movendo && corpos.some(function (c) { return c.fase !== 'pousado'; })) {
-          ov.raf = requestAnimationFrame(quadro);
-        } else { ov.raf = 0; terminar(); }
-      }
-      ov.raf = requestAnimationFrame(quadro);
-    });
+  // A resposta HTTP anima a bandeja do autor. O evento SSE é a prévia dos demais.
+  function receber(roll) {
+    if (!roll || !roll.id || vistos.has(roll.id)) return;
+    var proprio = app() && app().memberId && roll.authorId === app().memberId();
+    if (proprio && estado.rolando) {
+      marcarAnimando(roll);
+      // Se a resposta HTTP se perder após o evento, o histórico ainda precisa liberar o total.
+      setTimeout(function () { if (animandoIds[roll.id]) revelar(roll); }, 10000);
+      return;
+    }
+    if (!Array.isArray(roll.dice) || roll.total == null ||
+        roll.dice.some(function (g) { return !ehLadoValido(g.sides); })) return;
+    if (!proprio || roll.displayMode === 'mapa') mostrarNoMapa(roll, [], !proprio);
   }
 
   /* API pública.
@@ -1722,6 +1828,7 @@
    * pede a rolagem oficial e anima pousando no valor do servidor.
    * Resolve com a resposta do servidor; rejeita se não rolou. */
   function rolar(dice, opts) {
+    if (estado.rolando) return Promise.reject(new Error('Rolagem em andamento.'));
     opts = opts || {};
     var selecao, modifier = opts.modifier;
     if (typeof dice === 'string') {
@@ -1740,13 +1847,31 @@
     estado.advantage = (opts.advantage === 'vantagem' || opts.advantage === 'desvantagem')
       ? opts.advantage : null;
     estado.label = opts.label ? String(opts.label) : '';
-    if (estado.advantage && !estado.selecao[20]) estado.selecao[20] = 1;
+    if (estado.advantage && !estado.selecao[20]) {
+      if (totalSelecionado() >= MAX_DADOS) {
+        estado.advantage = null;
+        return Promise.reject(new Error('Sem espaço para o d20 da vantagem.'));
+      }
+      estado.selecao[20] = 1;
+    }
     return rolarInterno(selecaoAtual(), {
       modifier: estado.modifier, mode: estado.mode,
       label: estado.label, advantage: estado.advantage
     });
   }
 
-  global.Dados = { abrir: abrir, rolar: rolar, mostrarNoMapa: mostrarNoMapa,
+  document.addEventListener('keydown', function (ev) {
+    if (ev.defaultPrevented || ev.repeat || ev.ctrlKey || ev.altKey || ev.metaKey || ev.shiftKey ||
+        ev.isComposing || String(ev.key).toLowerCase() !== 'r' || estado.aberto || estado.rolando) return;
+    var t = ev.target, mesa = document.getElementById('table');
+    if (!mesa || mesa.hidden || !app() || !app().state() ||
+        (t && (t.isContentEditable || /INPUT|TEXTAREA|SELECT/.test(t.tagName))) ||
+        document.querySelector('dialog[open], [aria-modal="true"]:not([hidden]):not(.dados-bandeja)')) return;
+    ev.preventDefault();
+    abrir();
+    els.campo.focus({ preventScroll:true });
+  });
+
+  global.Dados = { receber: receber, abrir: abrir, rolar: rolar, mostrarNoMapa: mostrarNoMapa,
     isAnimating: function (id) { return !!animandoIds[id]; } };
 })(typeof window !== 'undefined' ? window : globalThis);

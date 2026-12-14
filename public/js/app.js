@@ -73,10 +73,14 @@
   function setState(next, source) {
     if (!next || typeof next !== 'object') return;
     if (next.state && typeof next.state === 'object' && next.state.code) next = next.state;
+    if (!session || next.code !== session.code || !next.you || next.you.memberId !== session.memberId) return;
     var loading = document.getElementById('table-loading');
     if (loading) loading.hidden = true;
     if (state && next.revision != null && state.revision != null && next.revision < state.revision) return;
     state = next;
+    if (source === 'resume' || source === 'fetch' || source === 'sse') {
+      try { localStorage.setItem('fvtt:last-table', next.code); } catch (e) {}
+    }
     listeners.slice().forEach(function (fn) { try { fn(state, source); } catch (e) { console.error(e); } });
   }
   function me() {
@@ -180,12 +184,74 @@
   }
 
   /* ---------- SSE ---------- */
-  function setConn(cls) { var d = $('#conn-dot'); if (d) d.className = cls; }
+  function setConn(cls) {
+    var d = $('#conn-dot'), btn = $('#sync-room');
+    if (d) d.className = cls;
+    var label = cls === 'on' ? 'Online' : cls === 'off' ? 'Reconectando' : 'Sincronizando';
+    if (btn) {
+      btn.title = label + ' · Sincronizar agora';
+      btn.setAttribute('aria-label', btn.title);
+      $('#sync-label').textContent = label;
+    }
+  }
+
+  // Campos explicitamente permitidos. O diário já vem filtrado por pessoa.
+  function updateFields(name, data) {
+    if (!state || !data || data.revision < state.revision) return;
+    var patch = {};
+    switch (name) {
+      case 'members': case 'kick':
+        if (!Array.isArray(data.members)) return;
+        patch.members = data.members;
+        break;
+      case 'journal.summary': case 'journal.add': case 'journal.remove':
+        if (!data.journal) return;
+        patch.journal = data.journal;
+        break;
+      case 'walls.set':
+        if (!Array.isArray(data.walls) || !Array.isArray(data.doors)) return;
+        patch.walls = data.walls;
+        patch.doors = data.doors;
+        break;
+      case 'door.toggle':
+        if (!data.door) return;
+        patch.doors = (state.doors || []).map(function (door) {
+          return door.id === data.door.id ? data.door : door;
+        });
+        break;
+      case 'public':
+        patch.public = data.public;
+        patch.description = data.description;
+        patch.slots = data.slots;
+        break;
+      case 'curtain':
+        if (data.state) return setState(data.state, 'curtain');
+        if (!data.curtain) return;
+        patch = { curtain: true, map: null, tokens: [], walls: [], doors: [], areas: [], props: [], drawings: [] };
+        break;
+      default: return;
+    }
+    if (data.revision != null) patch.revision = data.revision;
+    setState(Object.assign({}, state, patch), name);
+  }
   function connectEvents() {
     if (!session) return;
     disconnectEvents();
     var url = '/api/rooms/' + encodeURIComponent(session.code) + '/events?member=' + encodeURIComponent(session.memberId);
+    setConn('pending');
     es = new EventSource(url);
+    var stream = es;
+    ['members', 'kick', 'journal.summary', 'journal.add', 'journal.remove', 'walls.set',
+      'door.toggle', 'public', 'curtain'].forEach(function (name) {
+      stream.addEventListener(name, function (ev) {
+        if (stream === es) updateFields(name, JSON.parse(ev.data));
+      });
+    });
+    stream.addEventListener('kicked', function () {
+      if (stream !== es) return;
+      disconnectEvents();
+      location.replace('/');
+    });
     es.addEventListener('open', function () { esRetry = 0; setConn('on'); });
     es.addEventListener('state', function (ev) {
       try { setState(JSON.parse(ev.data), 'sse'); } catch (e) {}
@@ -193,9 +259,10 @@
     es.addEventListener('chat', function (ev) {
       try {
         var msg = JSON.parse(ev.data);
+        var chatRev = msg.revision;
         if (msg && msg.message) msg = msg.message;
         if (state && msg && msg.id && !(state.chat || []).some(function (m) { return m.id === msg.id; })) {
-          state = Object.assign({}, state, { chat: (state.chat || []).concat([msg]) });
+          state = Object.assign({}, state, { chat: (state.chat || []).concat([msg]), revision: Math.max(state.revision, chatRev || 0) });
           listeners.slice().forEach(function (fn) { try { fn(state, 'chat'); } catch (e) {} });
         } else if (!state) refreshState();
       } catch (e) {}
@@ -303,8 +370,9 @@
         if (!d || !d.roll) return;
         /* Dado sobre o mapa: evento já filtrado por sigilo no servidor;
          * quem não pode ver a rolagem nem recebe este evento. */
-        if (d.roll.displayMode === 'mapa' && window.Dados && Dados.mostrarNoMapa)
-          Dados.mostrarNoMapa(d.roll);
+        if (window.Dados && Dados.receber) {
+          try { Dados.receber(d.roll); } catch (e) { console.warn('Prévia indisponível', e); }
+        }
         if (state) {
           var rolls = (state.rolls || []).filter(function (r) { return r.id !== d.roll.id; });
           var chat = state.chat || [];
@@ -650,6 +718,7 @@
             sheets = Object.assign({}, sheets); sheets[d.ownerId] = d.sheet;
           }
           state = Object.assign({}, state, { tokens: tokens, sheets: sheets,
+            initiative: d.initiative || state.initiative,
             revision: d.revision != null ? d.revision : state.revision });
           listeners.slice().forEach(function (fn) { try { fn(state, 'token'); } catch (e) {} });
         } catch (e) {}
@@ -699,24 +768,43 @@
   }
   async function refreshState() {
     if (!session) return null;
-    var s = await fetchJSON('/api/rooms/' + encodeURIComponent(session.code) +
-      '/state?member=' + encodeURIComponent(session.memberId));
+    var current = session;
+    var s = await fetchJSON('/api/rooms/' + encodeURIComponent(current.code) +
+      '/state?format=compact&member=' + encodeURIComponent(current.memberId), { cache: 'no-store' });
+    if (current !== session) return null;
     setState(s, 'fetch');
     return s;
   }
 
   /* ---------- entrar na mesa ---------- */
-  async function enterTable() {
+  async function enterTable(initial) {
+    var current = session;
+    if (state && (state.code !== current.code || state.you.memberId !== current.memberId)) state = null;
     $('#home').hidden = true; $('#gate').hidden = true; $('#table').hidden = false;
     var loading = document.getElementById('table-loading');
     if (loading && !state) loading.hidden = false;
     document.title = 'Sala ' + session.code + ' · Frontiers VTT';
     if (window.Mesa && window.Mesa.mount) window.Mesa.mount();
-    try { await refreshState(); } catch (e) { /* SSE pode trazer; se não, avisa */ 
+    try { if (initial) setState(initial, 'resume'); else await refreshState(); } catch (e) { /* SSE pode trazer; se não, avisa */ 
       if (!state) toast('Conectando à sala…');
     }
-    connectEvents();
+    if (session === current) connectEvents();
   }
+
+  async function resync() {
+    if (!session || $('#table').hidden) return;
+    var btn = $('#sync-room');
+    if (btn.disabled) return;
+    btn.disabled = true;
+    try {
+      if (!es || es.readyState !== EventSource.OPEN) connectEvents();
+      if (await refreshState()) toast('Mesa sincronizada.');
+    } catch (err) {
+      toast('Sem resposta da mesa. Tente sincronizar novamente.');
+    } finally { btn.disabled = false; }
+  }
+  $('#sync-room').addEventListener('click', resync);
+  $('#retry-room').addEventListener('click', resync);
 
   async function createRoom(playerName, roomName) {
     var data = await fetchJSON('/api/rooms', {
@@ -731,6 +819,9 @@
 
   async function joinRoom(code, playerName, spectator) {
     code = String(code || '').trim().toUpperCase();
+    var link = code.match(/\/SALA\/([A-Z0-9]{6})(?:[/?#]|$)/);
+    if (link) code = link[1];
+    if (!/^[A-Z0-9]{6}$/.test(code)) throw new Error('Use o código de 6 caracteres ou o link da mesa.');
     var prev = loadSession(code);
     var body = { name: playerName, spectator: !!spectator };
     if (prev && prev.hostKey) body.hostKey = prev.hostKey; // mestre volta como mestre
@@ -749,12 +840,13 @@
     if (prev && prev.memberId) {
       session = prev;
       try {
-        await fetchJSON('/api/rooms/' + encodeURIComponent(code) + '/state?member=' + encodeURIComponent(prev.memberId));
+        var initial = await fetchJSON('/api/rooms/' + encodeURIComponent(code) + '/state?format=compact&member=' + encodeURIComponent(prev.memberId), { cache: 'no-store' });
+        if (session !== prev) return;
         history.replaceState(null, '', '/sala/' + code);
         toast('Você voltou como ' + (prev.name || 'jogador') +
           (prev.role === 'mestre' ? ' (mestre)' : '') + '.');
-        return enterTable();
-      } catch (e) { session = null; /* membro expirou: cai no gate */ }
+        return enterTable(initial);
+      } catch (e) { if (session !== prev) return; session = null; /* membro expirou: cai no gate */ }
     }
     showGate(code);
   }
@@ -762,6 +854,18 @@
   /* ---------- HOME ---------- */
   function showHome() {
     $('#home').hidden = false; $('#gate').hidden = true; $('#table').hidden = true;
+    try {
+      var recent = localStorage.getItem('fvtt:last-table');
+      if (recent && /^[A-Z0-9]{6}$/.test(recent) && loadSession(recent)) {
+        $('#resume-code').textContent = recent;
+        $('#resume-table').href = '/sala/' + recent;
+        $('#last-table').hidden = false;
+        $('#forget-table').onclick = function () {
+          $('#last-table').hidden = true;
+          localStorage.removeItem('fvtt:last-table');
+        };
+      }
+    } catch (e) {}
     var name = savedName();
     $$('#home input[name="player"], #public-name').forEach(function (i) { if (!i.value) i.value = name; });
   }
@@ -878,6 +982,7 @@
   function showGate(code) {
     $('#home').hidden = true; $('#table').hidden = true; $('#gate').hidden = false;
     $('#gate-code').textContent = code;
+    $('#gate-error').textContent = '';
     var input = $('#form-gate input[name="player"]');
     if (!input.value) input.value = savedName();
     if (window.innerWidth > 700) input.focus();
@@ -889,7 +994,7 @@
         await joinRoom(code, f.player.value.trim(), f.spectator.checked);
         enterTable();
       } catch (e) {
-        toast(e.status === 404 ? 'Essa sala não existe (ou já fechou).' : (e.message || 'Não deu pra entrar.'));
+        $('#gate-error').textContent = e.status === 404 ? 'Sala não encontrada. Confira o convite com o mestre.' : (e.message || 'Não deu pra entrar.');
         btn.disabled = false;
       }
     };
@@ -901,13 +1006,16 @@
     if (m) { resumeOrGate(m[1].toUpperCase()); return; }
     showHome();
   }
-  window.addEventListener('popstate', function () { disconnectEvents(); state = null; route(); });
+  window.addEventListener('popstate', function () { disconnectEvents(); state = null; session = null; route(); });
 
   /* ---------- PWA: atualização forçada ---------- */
   if ('serviceWorker' in navigator) {
     var reloading = false;
     navigator.serviceWorker.addEventListener('controllerchange', function () {
-      if (reloading) return; reloading = true; location.reload();
+      if (reloading) return;
+      // Não interrompa uma partida nem descarte um formulário com a atualização do SW.
+      if (session || document.querySelector('input:focus, textarea:focus')) return;
+      reloading = true; location.reload();
     });
     window.addEventListener('load', function () {
       navigator.serviceWorker.register('/sw.js').then(function (reg) { reg.update(); }).catch(function () {});

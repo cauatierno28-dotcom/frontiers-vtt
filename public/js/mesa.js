@@ -8,7 +8,7 @@
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var esc = App.esc;
 
-  var mounted = false, fitted = false;
+  var mounted = false, fitted = false, emptyDismissed = '';
   var view = { x: 0, y: 0, scale: 0.6 };
   var world = { w: 1600, h: 1000 };
   var mapImg = null, mapImgSrc = null;
@@ -50,7 +50,7 @@
   var drawDraft = null, textDrag = null, erasing = false, textPoint = null;
   var pingEls = {};                             // authorId -> marcador
   try { snap = localStorage.getItem('fvtt:snap') === '1'; } catch (e) {}
-  var followMaster = false, hubSearch = '';
+  var followMaster = false, hubSearch = '', hubGroup = '';
   var breathing = true; // preferência da pessoa (Mais > Mesa); padrão ligado, bem sutil
   try { breathing = localStorage.getItem('fvtt:breathing') !== '0'; } catch (e) {}
   var weatherOn = true; // clima na tela é de cada pessoa (Mais > Mesa)
@@ -285,22 +285,29 @@
 
   /* ================= mapa (canvas do mundo) ================= */
   function ensureMapImage() {
-    var src = S().map && S().map.image;
+    var src = (S().map && S().map.image) || null;
     if (src === mapImgSrc) return;
     mapImgSrc = src || null; mapImg = null;
+    fitted = false;
     if (!src) { sizeWorld(1600, 1000); drawMap(); return; }
     var img = new Image();
     img.onload = function () {
+      if (src !== mapImgSrc) return;
       mapImg = img;
       sizeWorld(img.naturalWidth || 1600, img.naturalHeight || 1000);
       drawMap();
       if (!fitted) { fitted = true; fitView(); }
     };
-    img.onerror = function () { drawMap(); };
+    img.onerror = function () {
+      if (src !== mapImgSrc) return;
+      App.toast('O mapa não carregou. Confira a imagem.');
+      sizeWorld(1600, 1000); drawMap(); fitView();
+    };
     img.src = src;
   }
   function sizeWorld(w, h) {
-    if (world.w === w && world.h === h) return;
+    var canvas = $('#map-canvas');
+    if (world.w === w && world.h === h && canvas.width === w && canvas.height === h) return;
     world = { w: w, h: h };
     var c = $('#map-canvas');
     c.width = w; c.height = h; c.style.width = w + 'px'; c.style.height = h + 'px';
@@ -314,7 +321,7 @@
   }
   var mapSig = '';
   function drawMap() {
-    var c = $('#map-canvas'); if (!c.width) sizeWorld(world.w, world.h);
+    var c = $('#map-canvas'); sizeWorld(world.w, world.h);
     var sigMapa = [mapImgSrc || '', !!mapImg, world.w, world.h,
       JSON.stringify(grid()), JSON.stringify(S().walls || []),
       JSON.stringify(S().doors || []), JSON.stringify(draft || null),
@@ -366,7 +373,7 @@
       }
     }
     var empty = $('#empty-map');
-    empty.hidden = !!(mapImg || (S().tokens || []).length || (S().props || []).length);
+    empty.hidden = emptyDismissed === App.roomCode() || !!(mapImg || (S().tokens || []).length || (S().props || []).length);
     if (!empty.hidden) $('#empty-map-text').textContent = isMaster()
       ? 'Por onde quer começar?'
       : 'O mestre ainda está montando o mapa…';
@@ -1614,8 +1621,8 @@
       topSig = sigTopo;
       $('#presence').innerHTML = members().map(function (m) {
       var master = ['mestre', 'master', 'host', 'gm'].indexOf(m.role) >= 0;
-        return '<span class="presence-dot' + (master ? ' master' : '') + '" title="' +
-          esc(m.name) + ' · ' + esc(roleLabel(m.role)) + '"><i>' +
+        return '<span class="presence-dot' + (master ? ' master' : '') + (m.online ? ' online' : ' offline') + '" title="' +
+          esc(m.name) + ' · ' + esc(roleLabel(m.role)) + (m.online ? ' · online' : ' · offline') + '"><i>' +
           esc((m.name || '?').charAt(0).toUpperCase()) + '</i><span>' + esc(m.name) + '</span></span>';
       }).join('');
     }
@@ -1812,11 +1819,10 @@
     $('#nav-more').classList.toggle('active', which === 'more');
     $('#nav-initiative').classList.toggle('active', which === 'initiative');
     $('#nav-map').classList.toggle('active', !which);
-    if (which === 'initiative') renderInitiative(true);
+    if (which === 'initiative') { renderInitiative(true); $('#initiative-scroll').scrollTop = 0; }
     if (which === 'chat') {
       chatSeen = (S().chat || []).length; updateBadge();
       renderChat();
-    renderCombatBar();
       if (window.innerWidth > 700) $('#chat-input').focus();
     }
     if (which === 'more') buildHub(true);
@@ -2141,8 +2147,7 @@
       var el = document.getElementById(id); if (el) antes[id] = el.value;
     });
     iniSig = sig;
-    var html = clocksSectionHtml() + groupSectionHtml() + macrosSectionHtml() +
-      '<section class="hub-section"><h3>⚔ Iniciativa</h3>';
+    var html = '<section class="hub-section"><h3>Ordem de combate</h3>';
     if (master) {
       html += '<div class="hub-row"><button type="button" class="btn primary" id="ini-call-all" ' +
         'title="Chama todo mundo para rolar iniciativa">⚔ Rolar iniciativa para todos</button></div>';
@@ -2215,7 +2220,7 @@
     } else {
       html += '<p class="muted">Espectador só assiste à ordem de turno.</p>';
     }
-    html += '</section>';
+    html += '</section>' + clocksSectionHtml() + groupSectionHtml() + macrosSectionHtml();
     box.innerHTML = html;
     Object.keys(antes).forEach(function (id) {
       var el = document.getElementById(id); if (el && antes[id] !== '') el.value = antes[id];
@@ -4801,15 +4806,16 @@
   }
   function renderCombatBar() {
     var bar = $('#combat-bar'); if (!bar) return;
-    var ini = S().initiative || {}, entries = (ini.entries || []).slice()
-      .sort(function (a, b) { return (b.value || 0) - (a.value || 0); });
+    var ini = S().initiative || {}, entries = ini.entries || [];
     if (!entries.length || !ini.turnId) { bar.hidden = true; return; }
     var i = entries.findIndex(function (e) { return e.id === ini.turnId || e.tokenId === ini.turnId; });
     if (i < 0) { bar.hidden = true; return; }
     var cur = entries[i], next = entries[(i + 1) % entries.length];
     bar.hidden = false;
-    bar.textContent = '⚔ Rodada ' + (ini.round || 1) + ' · Vez de ' + (cur.name || '—') +
-      (next && next !== cur ? ' · próximo: ' + (next.name || '—') : '');
+    bar.innerHTML = '<strong>Rodada ' + esc(ini.round || 1) + '</strong><span>' + esc(cur.name || '—') +
+      '</span>' + (next && next !== cur ? '<small>Depois · ' + esc(next.name || '—') + '</small>' : '');
+    bar.setAttribute('aria-label', 'Abrir iniciativa. Rodada ' + ini.round + ', vez de ' + cur.name +
+      (next && next !== cur ? ', depois ' + next.name : ''));
   }
   function liveSectionHtml() {
     if (!pluginOn('livemode')) return '';
@@ -4819,7 +4825,7 @@
   }
   function buildHub(force) {
     var st = S(), master = isMaster();
-    var sig = JSON.stringify([master, isSpectator(), members().map(function (m) { return m.id + m.role; }),
+    var sig = JSON.stringify([master, isSpectator(), members().map(function (m) { return m.id + m.role + m.online; }),
       (st.handouts || []).map(function (h) { return h.id + clueKind(h) + JSON.stringify(h.revealedTo || []); }),
       (st.secrets || []).map(function (s) { return s.id + (s.revealed ? '1' : '0'); }),
       st.curtain, normWeather(st.weather), weatherOn, JSON.stringify(st.calendar || null), JSON.stringify(st.journal || null), st.public, grid(), activeLayer, tool, visionOn(),
@@ -5158,7 +5164,15 @@
       '<button type="button" class="btn ghost" id="hub-copy-code">Copiar código</button></div>' +
       '<div class="hub-row"><a class="btn ghost" href="/" style="text-decoration:none">Sair para o início</a></div></section>';
 
+    var anterior = $('#hub-journal-summary');
+    var rascunho = anterior && anterior.value !== anterior.defaultValue ?
+      { texto:anterior.value, base:anterior.defaultValue } : null;
     $('#more-scroll').innerHTML = html;
+    var campo = $('#hub-journal-summary');
+    if (campo && rascunho && campo.defaultValue !== rascunho.texto.trim()) {
+      campo.defaultValue = rascunho.base;
+      campo.value = rascunho.texto;
+    }
     decorateHub();
     wireHub();
   }
@@ -5253,10 +5267,33 @@
         box.insertBefore(head, sec);
       }
     });
+    var tabs = document.createElement('div');
+    tabs.className = 'hub-tabs';
+    busca.after(tabs);
+    var grupos = [''].concat($$('.hub-group', box).map(function (head) { return head.textContent; }));
+    if (grupos.indexOf(hubGroup) < 0) hubGroup = '';
+    grupos.forEach(function (nome) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = nome || 'Todas';
+      b.dataset.grupo = nome;
+      b.addEventListener('click', function () {
+        hubGroup = nome;
+        busca.value = hubSearch = '';
+        filtrar();
+      });
+      tabs.appendChild(b);
+    });
+    function simples(s) { return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
     function filtrar() {
-      var q = hubSearch.trim().toLowerCase();
+      var q = simples(hubSearch.trim());
+      $$('.hub-tabs button', box).forEach(function (b) {
+        b.setAttribute('aria-pressed', String(b.dataset.grupo === hubGroup));
+      });
       $$('.hub-section', box).forEach(function (sec) {
-        sec.hidden = !!q && sec.textContent.toLowerCase().indexOf(q) < 0;
+        var grupo = HUB_GROUPS[grupoDe(sec)];
+        sec.hidden = (!!hubGroup && hubGroup !== (grupo ? grupo[0] : 'Outros')) ||
+          (!!q && simples(sec.textContent).indexOf(q) < 0);
       });
       $$('.hub-group', box).forEach(function (head) {
         var n = head.nextElementSibling, algum = false;
@@ -5267,7 +5304,7 @@
         head.hidden = !algum;
       });
     }
-    busca.addEventListener('input', function () { hubSearch = busca.value; filtrar(); });
+    busca.addEventListener('input', function () { hubSearch = busca.value; hubGroup = ''; filtrar(); });
     filtrar();
   }
   function wireHub() {
@@ -5468,10 +5505,25 @@
         .catch(function () {});
     });
     on('hub-journal-save', 'click', function () {
-      var texto = (($('#hub-journal-summary') || {}).value || '').trim();
-      App.act('journal.summary', { text: texto }, 'Não consegui salvar o resumo.')
-        .then(function () { App.toast(texto ? 'Resumo da mesa salvo!' : 'Resumo apagado.'); })
-        .catch(function () {});
+      var campo = $('#hub-journal-summary'), texto = campo.value.trim();
+      App.api('journal.summary', { text: texto, baseText: campo.defaultValue })
+        .then(function () {
+          campo.defaultValue = texto;
+          if (campo.value.trim() === texto) campo.value = texto;
+          App.toast(texto ? 'Resumo da mesa salvo!' : 'Resumo apagado.');
+        }).catch(function (erro) {
+          if (erro.status !== 409) { App.toast(erro.message || 'Não consegui salvar o resumo.'); return; }
+          buildHub(true);
+          var novo = $('#hub-journal-summary');
+          if (!novo) return;
+          var vigente = (S().journal || {}).summary;
+          if (confirm('O resumo mudou em outra tela. Versão atual na mesa:\n\n' +
+            (vigente ? vigente.text : '(vazio)') + '\n\nManter seu rascunho para revisar e salvar de novo? Cancelar conserva as duas versões.')) {
+            novo.defaultValue = vigente ? vigente.text : '';
+            novo.value = texto;
+          }
+          novo.focus();
+        });
     });
     on('hub-journal-add', 'click', function () {
       var texto = (($('#hub-journal-note') || {}).value || '').trim();
@@ -6064,6 +6116,7 @@
       zoomAt(ev.clientX - r.left, ev.clientY - r.top, fator);
     }, { passive: false });
     document.addEventListener('keydown', function (ev) {
+      if (document.body.classList.contains('dados-aberto')) return;
       var alvo = ev.target;
       var digitando = alvo && (/INPUT|TEXTAREA|SELECT/.test(alvo.tagName) || alvo.isContentEditable);
       if (!digitando && (ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey &&
@@ -6128,6 +6181,8 @@
     renderDrawings();
     renderDoors();
     renderChat();
+    renderCombatBar();
+    $('#quick-fx').hidden = !pluginOn('vfx') || isSpectator();
     renderIniCall();
     renderGroupCall();
     renderTurnTimer();
@@ -6141,7 +6196,7 @@
     setWeather(normWeather(S().weather));
     drawFog();
     drawLight();
-    if (!fitted && (S().map || S().tokens)) { fitted = true; fitView(); }
+    if (!fitted && (!mapImgSrc || mapImg) && (S().map || S().tokens)) { fitted = true; fitView(); }
     if (!$('#drawer-more').hidden) buildHub(false);
     if (!$('#drawer-initiative').hidden) renderInitiative(false);
     else { var ini = iniData();
@@ -6193,9 +6248,16 @@
     });
     wireNavButton($('#fog-close'), function () { setFog(false); });
     wireNavButton($('#nav-chat'), function () { toggleDrawer('chat'); });
-    wireNavButton($('#nav-more'), function () { toggleDrawer('more'); });
+    wireNavButton($('#nav-more'), function () { hubGroup = hubSearch = ''; toggleDrawer('more'); });
     $$('[data-close-drawer]').forEach(function (b) {
       b.addEventListener('click', function () { openDrawer(null); });
+    });
+    $('#fit-world').addEventListener('click', fitView);
+    $('#quick-fx').addEventListener('click', function () {
+      hubSearch = '';
+      hubGroup = 'Efeitos';
+      openDrawer('more');
+      $('#more-scroll').scrollTop = 0;
     });
     $('#zoom-in').addEventListener('click', function () {
       var r = $('#stage').getBoundingClientRect(); zoomAt(r.width / 2, r.height / 2, 1.3);
@@ -6353,20 +6415,20 @@
     });
     $('#combat-bar').addEventListener('click', function () { toggleDrawer('initiative'); });
     $('#empty-grid').addEventListener('click', function () {
+      emptyDismissed = App.roomCode();
       $('#empty-map').hidden = true;
       App.toast('Grade vazia pronta. Põe tokens pelo Mais quando quiser.');
     });
     $('#empty-token').addEventListener('click', function () {
-      toggleDrawer('more');
-      setTimeout(function () { hubSearch = 'token'; buildHub(true);
-        var b = $('.hub-search'); if (b) b.focus(); }, 60);
+      hubGroup = ''; hubSearch = 'novo token';
+      openDrawer('more');
+      $('#more-scroll').scrollTop = 0;
     });
     $('#empty-import').addEventListener('click', function () {
-      toggleDrawer('more');
-      setTimeout(function () {
-        var f = document.getElementById('hub-map-file');
-        if (f) f.click(); else App.toast('Abre o Mais e importa o mapa por lá.');
-      }, 60);
+      hubGroup = 'Cena'; hubSearch = '';
+      openDrawer('more');
+      var f = document.getElementById('hub-map-file');
+      if (f) f.click();
     });
     window.addEventListener('fvtt:camera', function (ev) {
       if (!followMaster || isMaster()) return;

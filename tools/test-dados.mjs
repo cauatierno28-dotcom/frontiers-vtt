@@ -211,8 +211,34 @@ teste('3D + arrastar: volume, giro rotX/rotY, quique, colisão, relança', () =>
 
 teste('dois modos: bandeja e dado grande sobre o mapa p/ todos', () => {
   for (const trecho of ['mostrarNoMapa', 'dados-mapa-registro', 'Sobre o mapa',
-    'dice.mode.set', 'cai de cima da cena', 'colisão dado-dado sobre o mapa'])
+    'dice.mode.set', 'dados-mini', 'lancamento(String(roll.id)'])
     assert.ok(fonte.includes(trecho), trecho);
+});
+
+teste('mesma trajetória em telas e ritmos diferentes, sem sobreposição no pouso', () => {
+  for (const n of [1, 2, 6, 20, 30, 60]) {
+    const a = Array.from({length:n}, () => ({})), b = a.map(() => ({}));
+    const p = L.lancamento('rolagem-abc', n), q = L.lancamento('rolagem-abc', n);
+    for (let t=0; t<900; t+=15) p(t,a,760,500);
+    for (const t of [900,2000]) {
+      assert.equal(p(t,a,760,500), q(t,b,380,250));
+      a.forEach((c,i) => {
+        assert.equal(c.x, 2*b[i].x);
+        assert.equal(c.y, 2*b[i].y);
+        assert.equal(c.rotX, b[i].rotX);
+        assert.ok(c.x>=c.r && c.y>=c.r && c.x+c.r<=760 && c.y+c.r<=500);
+      });
+    }
+    a.forEach((c,i) => {
+      assert.equal(c.fase, 'pousado');
+      for (const d of a.slice(i+1)) assert.ok(Math.hypot(c.x-d.x,c.y-d.y) >= c.r+d.r, 'colisão com '+n);
+    });
+  }
+});
+teste('fórmula rápida e explosivos respeitam seleção original', () => {
+  assert.throws(() => L.parseFormula('2d6d20'));
+  assert.equal(L.parseFormula('d8 − 3').modifier, -3);
+  assert.equal(L.formulaDeRolagem({ exploding:5, dice:[{sides:4,baseCount:30,results:Array(42).fill(4)}] }), '30d4 !');
 });
 
 console.log(`\n${passou} testes passaram.`);
