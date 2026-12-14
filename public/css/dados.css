@@ -457,3 +457,34 @@ body.dados-aberto { overflow: hidden; }
   border-radius: 12px; background: rgba(139,92,246,.12); color: #efeaff;
   font: inherit; font-weight: 800; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .dados-skin-bolha { transform: none; } }
+.dados-expressao{display:flex;flex:none;gap:8px;padding:0 12px 10px}
+.dados-expressao input,.dados-expressao button{border:1px solid #51436d;border-radius:10px;color:#ebe5ff;background:#191429;font:inherit;line-height:1.25;padding:9px 12px}
+.dados-expressao input{flex:1;min-width:0;font-variant-numeric:tabular-nums}
+.dados-expressao input::placeholder{color:#a69bbf}
+.dados-expressao button{background:#332457;cursor:pointer;font-weight:650}
+.dados-expressao button:hover{background:#483774}
+.dados-detalhe:not(:empty){flex:none;padding:2px 14px 10px;color:#d8ccff;font:600 14px/1.5 system-ui;text-align:center;overflow:auto;white-space:pre;font-variant-numeric:tabular-nums}
+.dados-coluna{overflow-y:auto;scrollbar-width:thin}
+.dados-dado-btn{flex:none}
+.dados-barra{flex:none;flex-wrap:wrap;justify-content:center}
+.dados-mapa-registro span{white-space:nowrap}
+.dados-mapa-registro span:last-child{flex:none;font-size:12px}
+.dados-mini{background:radial-gradient(ellipse at top,#302450ed,#140e23f7);border:1px solid #9f81ed80;border-radius:20px;box-shadow:0 8px 30px #08041388}
+.dados-mini .dados-mapa-registro{inset:auto 0 0;width:100%;border:none;border-radius:0;justify-content:space-between;padding:9px 12px}
+.dados-mini .dados-mapa-registro strong{font-size:22px}
+.dados-mini .dados-mapa-registro:hover{background:#392867}
+@media(max-width:600px){
+  .dados-barra{gap:4px;padding:6px 6px max(6px,env(safe-area-inset-bottom))}
+  .dados-barra .dados-icone-btn{width:36px;min-width:36px;height:40px}
+  .dados-rolar-btn{flex:1 0 100%;min-height:44px}
+  .dados-rolar-formula{display:block;max-width:50vw;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+  .dados-popup{bottom:108px;max-height:calc(96dvh - 130px);overflow:auto}
+  .dados-mod-btn,.dados-modo-btn{padding:0 7px;min-width:0}
+  .dados-expressao input{font-size:16px}
+}
+@media(max-height:510px){
+  .dados-bandeja{height:100dvh;overflow-y:auto}
+  .dados-corpo{min-height:160px}
+  .dados-topo{padding-block:2px;min-height:44px}
+  .dados-historico,.dados-favoritos{display:none}
+}

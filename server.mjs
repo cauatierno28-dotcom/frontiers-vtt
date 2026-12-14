@@ -1745,10 +1745,22 @@ function importarCampanha(room, member, bruto) {
 }
 
 /** Estado completo da sala, filtrado para esta pessoa. */
+// Somente os campos públicos dos participantes. Não remonte o mapa para atualizar presença.
+function membrosPublicos(room) {
+  const online = new Set([...(sseClients.get(room.code) || [])].map((c) => c.memberId));
+  return room.members.filter((m) => !m.kicked).map((m) => ({
+    id: m.id, name: m.name, role: m.role, diceSkin: skinDado(m.diceSkin), diceMode: modoDado(m.diceMode), online: online.has(m.id),
+  }));
+}
+
+function avisarPresenca(room) {
+  const members = membrosPublicos(room);
+  broadcast(room, "members", () => ({ members }));
+}
+
 function estadoPara(member, room) {
   const mestre = ehMestre(member);
   const cortina = room.curtain && !mestre;
-  const online = new Set([...(sseClients.get(room.code) || [])].map((c) => c.memberId));
   return {
     code: room.code,
     name: room.name,
@@ -1758,9 +1770,7 @@ function estadoPara(member, room) {
     description: room.description || "",
     slots: room.slots ?? null,
     you: { memberId: member.id, name: member.name, role: member.role, diceSkin: skinDado(member.diceSkin), diceMode: modoDado(member.diceMode) },
-    members: room.members.filter((m) => !m.kicked).map((m) => ({
-      id: m.id, name: m.name, role: m.role, diceSkin: skinDado(m.diceSkin), diceMode: modoDado(m.diceMode), online: online.has(m.id),
-    })),
+    members: membrosPublicos(room),
     // Com cortina, jogador não recebe mapa/tokens/paredes/portas.
     map: cortina ? null : clone(room.map),
     tokens: room.tokens.filter((t) => tokenVisivel(member, room, t)).map((t) => tokenPara(member, t)),
@@ -1884,6 +1894,7 @@ function sortearRolagem(member, payload) {
         grupo.results.push(novo);
         if (novo === grupo.sides) fila += 1;
       }
+      grupo.baseCount = grupo.count;
       grupo.count = grupo.results.length;
     }
   }
@@ -2275,7 +2286,7 @@ function aplicarAcao(room, member, type, payload) {
           resposta: { tokenId: id },
           evento: type,
           montar: (m) => (tokenVisivel(m, room, existente)
-            ? { tokenId: id }
+            ? { tokenId: id, initiative: iniciativaPara(m, room) }
             : cortinaPara(m) && existente.layer !== "secreta" ? pingCortina() : null),
         };
       }
@@ -2882,6 +2893,9 @@ function aplicarAcao(room, member, type, payload) {
       room.abilities = normalizarHabilidades(room.abilities);
       room.abilityUses = normalizarUsosHabilidade(room.abilityUses);
       room.equipment = normalizarEquipamentos(room.equipment);
+      if ("baseText" in payload && payload.baseText !== (room.journal.summary?.text || "")) {
+        throw new HttpError(409, "O resumo mudou em outra tela. Compare as versões antes de salvar.", "resumo_alterado");
+      }
       room.journal.summary = texto
         ? { text: texto, authorName: member.name, updatedAt: Date.now() } : null;
       return {
@@ -3010,7 +3024,7 @@ function aplicarAcao(room, member, type, payload) {
         evento: type,
         montar: () => ({
           kicked: alvo.id,
-          members: estadoPara(member, room).members,
+          members: membrosPublicos(room),
         }),
       };
     }
@@ -5029,7 +5043,7 @@ async function rotaApi(req, res, url, partes) {
         room.revision -= 1;
         throw err;
       }
-      broadcast(room, "members", (m) => ({ members: estadoPara(m, room).members }));
+      avisarPresenca(room);
       return responderJson(res, 200, {
         ok: true, code: room.code, memberId: member.id, role, revision: room.revision,
       });
@@ -5038,6 +5052,7 @@ async function rotaApi(req, res, url, partes) {
     if (acao === "state" && req.method === "GET") {
       const member = membroOu403(room, url.searchParams.get("member") || url.searchParams.get("memberId"));
       const state = estadoPara(member, room);
+      if (url.searchParams.get("format") === "compact") return responderJson(res, 200, { ok: true, state });
       // Estado no topo e também em .state, para o cliente ler do jeito que preferir.
       return responderJson(res, 200, { ok: true, ...state, state });
     }
@@ -5053,17 +5068,22 @@ async function rotaApi(req, res, url, partes) {
       });
       const client = { res, memberId: member.id };
       if (!sseClients.has(room.code)) sseClients.set(room.code, new Set());
-      sseClients.get(room.code).add(client);
+      const ativos = sseClients.get(room.code);
+      const primeiraConexao = ![...ativos].some((c) => c.memberId === member.id);
+      ativos.add(client);
       // Primeiro evento: estado completo já filtrado para esta pessoa.
       // Estado completo direto no topo (embrulho {state:{...}} fazia o
       // cliente sobrescrever o estado bom e token/chat/diário sumirem).
       enviarSse(client, "state", estadoPara(member, room));
+      if (primeiraConexao) avisarPresenca(room);
       const heartbeat = setInterval(() => {
         try { res.write(": ping\n\n"); } catch { /* fecha no close */ }
       }, 25000);
       req.on("close", () => {
         clearInterval(heartbeat);
-        sseClients.get(room.code)?.delete(client);
+        if (ativos.delete(client) && ![...ativos].some((c) => c.memberId === member.id)) {
+          avisarPresenca(room);
+        }
       });
       return;
     }

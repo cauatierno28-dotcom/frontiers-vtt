@@ -93,14 +93,17 @@
            [3, 0, 4], [3, 5, 0], [3, 1, 5], [3, 4, 1]];
     } else if (sides === 10 || sides === 100) {
       // trapezoedro pentagonal: 2 ápices + 2 anéis de 5 deslocados
-      v = [[0, 1.25, 0], [0, -1.25, 0]];
+      // As quatro pontas de cada pipa precisam ser coplanares, inclusive após normalizar.
+      var c36 = Math.cos(Math.PI / 5);
+      var h = (1 - c36) / (1 + c36), raioAnel = Math.sqrt(1 - h * h);
+      v = [[0, 1, 0], [0, -1, 0]];
       for (i = 0; i < 5; i++) {
         var a1 = i / 5 * Math.PI * 2;
-        v.push([Math.cos(a1), 0.32, Math.sin(a1)]);
+        v.push([raioAnel * Math.cos(a1), h, raioAnel * Math.sin(a1)]);
       }
       for (i = 0; i < 5; i++) {
         var a2 = (i + 0.5) / 5 * Math.PI * 2;
-        v.push([Math.cos(a2), -0.32, Math.sin(a2)]);
+        v.push([raioAnel * Math.cos(a2), -h, raioAnel * Math.sin(a2)]);
       }
       v = v.map(norm);
       f = [];
@@ -167,25 +170,13 @@
   function orientacaoAlvo(sides, valor) {
     var geo = geometria(sides);
     var face = geo.faces.find(function (f) { return f.valor === valor; }) || geo.faces[0];
-    var z = face.normal;
-    var candidatos = face.verts.slice();
-    face.verts.forEach(function (v, i) {
-      var prox = face.verts[(i + 1) % face.verts.length];
-      candidatos.push([(v[0] + prox[0]) / 2, (v[1] + prox[1]) / 2, (v[2] + prox[2]) / 2]);
-    });
-    var topo = candidatos.reduce(function (melhor, v) {
-      var dv = dot(v, [0, 1, 0]), dm = dot(melhor, [0, 1, 0]);
-      if (dv > dm + 0.001) return v;
-      if (Math.abs(dv - dm) <= 0.001 &&
-          Math.hypot(v[0], v[1], v[2]) < Math.hypot(melhor[0], melhor[1], melhor[2])) return v;
-      return melhor;
-    }, candidatos[0]);
-    var y = norm(sub(topo, face.centro).map(function (c, i) { return c - z[i] * dot(sub(topo, face.centro), z); }));
-    if (!isFinite(y[0]) || Math.hypot(y[0], y[1], y[2]) < 0.1) {
-      y = norm(cross(z, [1, 0, 0]));
-    }
-    var x = cross(y, z);
-    return [x, y, z]; // linhas: R * normal = (0,0,1), R * topo = (0,1,0)
+    if (face.axes) return face.axes;
+    // A mesma base orienta a câmera e a textura. +Y local aponta para o topo da tela.
+    var z = face.normal, topo = face.verts[0];
+    if (sides === 6) topo = centroide(face.verts.slice(0, 2));
+    var y = norm(sub(topo, face.centro)), x = norm(cross(y, z));
+    face.axes = [x, cross(z, x), z];
+    return face.axes;
   }
   function matrizEuler(rx, ry, rz) {
     var cx = Math.cos(rx), sx = Math.sin(rx), cy = Math.cos(ry), sy = Math.sin(ry);
@@ -209,7 +200,7 @@
   }
 
   /* ---------- textura da face (skin + número), gerada por código ---------- */
-  function texturaFace(skin, rotulo) {
+  function texturaFace(skin, rotulo, sides) {
     var c = document.createElement('canvas');
     c.width = c.height = 256;
     var ctx = c.getContext('2d');
@@ -258,16 +249,19 @@
     }
     /* número gravado com sombra */
     var texto = String(rotulo);
-    var tamanho = texto.length >= 3 ? 96 : texto.length === 2 ? 128 : 156;
+    var triangular = sides === 4 || sides === 8 || sides === 20;
+    var tamanho = triangular ? 86 : (sides === 10 ? 80 : 109);
+    var maxWidth = triangular ? 93 : (sides === 10 ? 91 : 132);
+    var baseline = triangular ? 134 : 128;
     ctx.font = '900 ' + tamanho + 'px system-ui, -apple-system, "Segoe UI", sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = 'rgba(0,0,0,0.55)';
-    ctx.fillText(texto, 128, 134);
+    ctx.fillText(texto, 128, baseline + 3, maxWidth);
     ctx.fillStyle = skin.numero;
-    ctx.fillText(texto, 128, 128);
+    ctx.fillText(texto, 128, baseline, maxWidth);
     /* sublinhado do 6/9 pra não confundir */
     if (texto === '6' || texto === '9' || texto === '60' || texto === '90') {
-      ctx.fillRect(88, 196, 80, 8);
+      ctx.fillRect(108, baseline + tamanho * .42, 40, 5);
     }
     return c;
   }
@@ -276,6 +270,8 @@
   var glCache = new WeakMap();
   function contextoGL(canvas) {
     if (glCache.has(canvas)) return glCache.get(canvas);
+    canvas.addEventListener('webglcontextlost', function (e) { e.preventDefault(); });
+    canvas.addEventListener('webglcontextrestored', function () { glCache.delete(canvas); });
     var gl = null;
     try {
       gl = canvas.getContext('webgl', { alpha: true, antialias: true }) ||
@@ -286,7 +282,7 @@
       'uniform mat4 proj; uniform mat3 rot; uniform vec3 centro; uniform float escala;' +
       'varying vec3 vNormal; varying vec2 vUv; varying vec3 vPos;' +
       'void main(){ vec3 p = rot * pos; vNormal = rot * normal; vUv = uv;' +
-      ' vPos = p; gl_Position = proj * vec4(centro + p * escala, 1.0); }';
+      ' vPos = p; gl_Position = proj * vec4(centro + vec3(p.x,-p.y,p.z) * escala, 1.0); }';
     var fs = 'precision mediump float;' +
       'uniform sampler2D textura; uniform float alfa;' +
       'varying vec3 vNormal; varying vec2 vUv; varying vec3 vPos;' +
@@ -297,8 +293,10 @@
       ' vec3 meio = normalize(luz + vista);' +
       ' float espec = pow(max(dot(n, meio), 0.0), 42.0) * 0.55;' +
       ' vec4 cor = texture2D(textura, vUv);' +
-      ' float sombreamento = 0.34 + difusa * 0.78;' +
-      ' gl_FragColor = vec4(cor.rgb * sombreamento + espec, cor.a * alfa); }';
+      ' float lateral = smoothstep(0.12, 0.97, n.z);' +
+      ' float brilho = pow(1.0 - max(n.z, 0.0), 3.0);' +
+      ' float sombreamento = (0.43 + difusa * 0.72) * (0.67 + 0.33 * lateral);' +
+      ' gl_FragColor = vec4(cor.rgb * sombreamento + espec * 0.62 + brilho * vec3(.09,.07,.16), cor.a * alfa); }';
     function compilar(tipo, fonte) {
       var sh = gl.createShader(tipo);
       gl.shaderSource(sh, fonte); gl.compileShader(sh);
@@ -331,19 +329,24 @@
     var chave = sides + ':' + face.valor;
     if (estado.buffers[chave]) return estado.buffers[chave];
     var gl = estado.gl;
-    var u = norm(sub(face.verts[0], face.centro));
-    var w = cross(face.normal, u);
-    var dados = [];
-    function vertice(v) {
+    var axes = orientacaoAlvo(sides, face.valor), u = axes[0], w = axes[1];
+    var dados = [], verts = face.verts;
+    var raio = Math.max.apply(null, verts.map(function (v) { return Math.hypot.apply(null, sub(v, face.centro)); }));
+    function vertice(v, borda) {
       var rel = sub(v, face.centro);
-      var raio = Math.max.apply(null, face.verts.map(function (x) {
-        return Math.hypot(dot(sub(x, face.centro), u), dot(sub(x, face.centro), w));
-      })) || 1;
-      dados.push(v[0], v[1], v[2], face.normal[0], face.normal[1], face.normal[2],
-        0.5 + dot(rel, u) / raio * 0.46, 0.5 + dot(rel, w) / raio * 0.46);
+      var normal = borda ? norm(v) : face.normal;
+      dados.push(v[0], v[1], v[2], normal[0], normal[1], normal[2],
+        0.5 + dot(rel, u) / raio * 0.46, 0.5 - dot(rel, w) / raio * 0.46);
     }
-    for (var i = 1; i + 1 < face.verts.length; i++) {
-      vertice(face.verts[0]); vertice(face.verts[i]); vertice(face.verts[i + 1]);
+    // Faixa estreita com normais interpoladas cria um reflexo contínuo nas arestas.
+    var inner = verts.map(function (v) {
+      return v.map(function (p, j) { return .935 * p + .065 * face.centro[j]; });
+    });
+    for (var i = 0; i < verts.length; i++) {
+      var k = (i + 1) % verts.length;
+      vertice(face.centro); vertice(inner[i]); vertice(inner[k]);
+      vertice(inner[i]); vertice(verts[i], true); vertice(verts[k], true);
+      vertice(inner[i]); vertice(verts[k], true); vertice(inner[k]);
     }
     var buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -352,16 +355,17 @@
     estado.buffers[chave] = saida;
     return saida;
   }
-  function texturaGL(estado, skin, rotulo) {
-    var chave = skin.id + ':' + rotulo;
+  function texturaGL(estado, skin, rotulo, sides) {
+    var chave = skin.id + ':' + sides + ':' + rotulo;
     if (estado.texturas[chave]) return estado.texturas[chave];
     var gl = estado.gl;
     var tex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, texturaFace(skin, rotulo));
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, texturaFace(skin, rotulo, sides));
+    gl.generateMipmap(gl.TEXTURE_2D);
     estado.texturas[chave] = tex;
     return tex;
   }
@@ -369,10 +373,29 @@
   /* Renderiza corpos {x,y,r,sides,valor,rotulo,skinId,rotX,rotY,angulo,
    * alturaVisual,dropped,previa,coberto} num canvas WebGL W×H (CSS px).
    * Devolve false se WebGL indisponível (chamador usa o desenho 2D). */
+  function faceAlvo(corpo) {
+    if (corpo.sides !== 10) return corpo.valor || corpo.sides;
+    if (corpo.parte === 'dezenas') return Math.floor(corpo.valor / 10) % 10;
+    return (corpo.valor || 0) % 10;
+  }
+  function textoFace(corpo, face) {
+    if (corpo.coberto) return '?';
+    if (corpo.previa && face.valor === faceAlvo(corpo)) return corpo.rotulo;
+    if (corpo.parte === 'dezenas') return String(face.valor) + '0';
+    if (corpo.sides === 10 && !corpo.parte && !face.valor) return '10';
+    return String(face.valor);
+  }
+  function rotacao(corpo) {
+    var alvo = orientacaoAlvo(corpo.sides, faceAlvo(corpo));
+    var giro = matrizEuler(corpo.rotX || 0, corpo.rotY || 0, corpo.angulo || 0);
+    var tilt = corpo.previa ? .23 : .105;
+    return multiplicarMatriz(matrizEuler(tilt, -tilt * .72, 0), multiplicarMatriz(giro, alvo));
+  }
   function render(canvas, corpos, W, H, skinsPorId) {
     var estado = contextoGL(canvas);
     if (!estado) return false;
     var gl = estado.gl;
+    if (gl.isContextLost() || !W || !H) return false;
     var dpr = Math.min(global.devicePixelRatio || 1, 2);
     if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
       canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
@@ -388,24 +411,14 @@
     var proj = new Float32Array([
       2 / W, 0, 0, 0,
       0, -2 / H, 0, 0,
-      0, 0, -0.01, 0,
+      0, 0, -0.002, 0,
       -1, 1, 0, 1
     ]);
     gl.uniformMatrix4fv(estado.loc.proj, false, proj);
     var ordenados = corpos.slice().sort(function (a, b) { return a.y - b.y; });
     ordenados.forEach(function (corpo) {
       var skin = skinsPorId(corpo.skinId);
-      var valorFace = corpo.faceValor != null ? corpo.faceValor
-        : corpo.valor != null ? corpo.valor : corpo.sides;
-      if (corpo.sides === 10 && corpo.rotulo != null && /^\d+$/.test(corpo.rotulo)) {
-        valorFace = Math.floor(parseInt(corpo.rotulo, 10) / (corpo.rotulo.length > 1 ? 10 : 1)) % 10;
-        if (corpo.rotulo.length === 1) valorFace = parseInt(corpo.rotulo, 10) % 10;
-      }
-      var alvo = orientacaoAlvo(corpo.sides, valorFace);
-      var giro = matrizEuler(corpo.rotX || 0, corpo.rotY || 0, corpo.angulo || 0);
-      /* câmera inclinada: face oficial dominante + laterais visíveis */
-      var vista = matrizEuler(-0.46, 0.38, 0);
-      var rot = multiplicarMatriz(vista, multiplicarMatriz(giro, alvo));
+      var rot = rotacao(corpo);
       /* linhas -> colunas p/ uniformMatrix3fv */
       var rotGL = new Float32Array([
         rot[0][0], rot[1][0], rot[2][0],
@@ -419,13 +432,9 @@
       gl.uniform1f(estado.loc.alfa, corpo.dropped ? 0.38 : 1);
       var geo = geometria(corpo.sides);
       geo.faces.forEach(function (face) {
-        var rotulo = corpo.coberto ? '?'
-          : corpo.previa ? (face.valor === valorFace ? corpo.rotulo : String(face.valor))
-          : corpo.sides === 10 && corpo.rotulo && corpo.rotulo.length > 1 && face.valor === valorFace
-            ? corpo.rotulo
-            : String(face.valor);
+        var rotulo = textoFace(corpo, face);
         gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, texturaGL(estado, skin, rotulo));
+        gl.bindTexture(gl.TEXTURE_2D, texturaGL(estado, skin, rotulo, corpo.sides));
         gl.uniform1i(estado.loc.textura, 0);
         var dados = bufferFace(estado, corpo.sides, face);
         gl.bindBuffer(gl.ARRAY_BUFFER, dados.buf);
@@ -442,7 +451,7 @@
   }
 
   var api = {
-    geometria: geometria,
+    geometria: geometria, rotacao: rotacao, textoFace: textoFace, faceAlvo: faceAlvo,
     orientacaoAlvo: orientacaoAlvo,
     matrizEuler: matrizEuler,
     multiplicarMatriz: multiplicarMatriz,

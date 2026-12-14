@@ -576,6 +576,13 @@ async function main() {
     st = await estado(base, code, ana.memberId);
     check("resumo do mestre chega para a mesa toda",
       st.journal?.summary?.text.includes("chave de osso"));
+    const obsoleto = await acao(base, code, mestre, "journal.summary",
+      { text: "rascunho antigo", baseText: "" });
+    check("resumo de uma aba desatualizada não sobrescreve outra", obsoleto.status === 409);
+    const compacto = await req(base, "GET", `/api/rooms/${code}/state?format=compact&member=${ana.memberId}`);
+    check("retomada compacta inclui resumo intacto sem duplicar o mapa",
+      compacto.status === 200 && !("map" in compacto.json) &&
+      compacto.json.state?.journal?.summary?.text === st.journal.summary.text);
     const nota = await acao(base, code, ana.memberId, "journal.add",
       { text: "Desconfio do taverneiro." });
     check("jogadora guarda nota pessoal", nota.status === 200 && !!nota.json.entryId);

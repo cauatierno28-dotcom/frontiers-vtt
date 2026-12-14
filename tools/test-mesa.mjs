@@ -40,11 +40,12 @@ teste('ping: um símbolo só, marcador pulsante que some sozinho', () => {
   assert.ok(js.includes('longTimer') && js.includes('550'), 'segurar no mapa também aponta');
 });
 
-teste('tocha: um símbolo só, painel curto com tamanhos em casas', () => {
+teste('tocha: um símbolo só, alcance em metros, tipo, direção e abertura configuráveis', () => {
   assert.ok(html.includes('id="tt-light"') && html.includes('id="light-panel"'));
   assert.ok(html.includes('id="light-canvas"'));
-  assert.ok(js.includes('data-light-radius') && js.includes('token.light'));
-  assert.ok(js.includes('Pequena') && js.includes('Média') && js.includes('Grande'));
+  assert.ok(js.includes('id="light-range"') && js.includes('token.light'));
+  assert.ok(js.includes('data-light-group="kind"') && js.includes('data-light-group="angle"') &&
+    js.includes('light-direction') && js.includes('data-light-group="edge"') && js.includes('rangeM: +ev.target.value'));
 });
 
 teste('tocha: círculo quente corta em parede, tremula e respeita reduced-motion', () => {

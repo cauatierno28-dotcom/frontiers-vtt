@@ -63,4 +63,29 @@ teste('WebGL próprio sem biblioteca, com luz e textura de skin', () => {
   assert.ok(!/three|babylon/i.test(fonte), 'sem biblioteca pesada');
 });
 
+function ler(c) {
+  const faces = D3.geometria(c.sides).faces;
+  const m = D3.rotacao(c);
+  const z = f => D3.aplicarMatriz(m, f.normal)[2];
+  const frente = faces.reduce((a,b) => z(a)>z(b) ? a : b);
+  return D3.textoFace(c, frente);
+}
+teste('câmera final e rótulo coincidem com cada resultado oficial', () => {
+  for (const sides of [4,6,8,10,12,20]) {
+    for (let valor=1; valor<=sides; valor++) {
+      assert.equal(ler({sides,valor}), String(valor));
+      assert.equal(ler({sides,valor,coberto:true}), '?');
+    }
+    for (const f of D3.geometria(sides).faces)
+      for (const v of f.verts) assert.ok(Math.abs(dot(f.normal,v)-dot(f.normal,f.centro)) < 1e-6);
+  }
+});
+teste('d100 completo, incluindo 00 + 0', () => {
+  for (let valor=1; valor<=100; valor++) {
+    const c = {sides:10,valor};
+    assert.equal(ler({...c,parte:'dezenas'}), String(Math.floor(valor/10)%10)+'0');
+    assert.equal(ler({...c,parte:'unidades'}), String(valor%10));
+  }
+});
+
 console.log(`\n${passou} testes de dados 3D passaram.`);
