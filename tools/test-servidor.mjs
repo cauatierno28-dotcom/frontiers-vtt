@@ -1777,6 +1777,31 @@ async function main() {
       subiu.json.sheet.blocos.some((b) => /mana/i.test(b.nome || "") && b.valor >= 3),
       JSON.stringify(subiu.json.sheet?.blocos));
 
+
+    // --- equipamento que muda a ficha (plugin) ------------------------------
+    const equipSem = await acao(base, code, ana.memberId, "equipment.add",
+      { name: "Espada", target: "ataque", bonus: 2 });
+    check("equipamento sem plugin é recusado", equipSem.status === 403);
+    await acao(base, code, mestre, "plugin.set", { plugin: "equipment", on: true });
+    const equip = await acao(base, code, ana.memberId, "equipment.add",
+      { name: "Espada longa +2", slot: "mão", target: "ataque", bonus: 2, weight: 1.5 });
+    check("adiciona equipamento", equip.status === 200 && equip.json.item.equipped === false);
+    const equipId = equip.json.item.id;
+    await acao(base, code, ana.memberId, "equipment.toggle", { id: equipId, equipped: true });
+    const macroEquip = await acao(base, code, ana.memberId, "macro.add",
+      { name: "Golpe equipado", attack: "1d2+0", damage: "1d2", kind: "dano" });
+    const usoEquip = await acao(base, code, ana.memberId, "macro.use",
+      { macroId: macroEquip.json.macro.id, targetTokenId: "tok-combate-b" });
+    check("equipado soma bônus no ataque", usoEquip.json.macroUse.attackTotal >= 3);
+    await acao(base, code, mestre, "macro.reject", { useId: usoEquip.json.macroUse.id });
+    await acao(base, code, ana.memberId, "equipment.toggle", { id: equipId, equipped: false });
+    const usoSemEquip = await acao(base, code, ana.memberId, "macro.use",
+      { macroId: macroEquip.json.macro.id, targetTokenId: "tok-combate-b" });
+    check("desequipar desconta o bônus", usoSemEquip.json.macroUse.attackTotal <= 2);
+    await acao(base, code, mestre, "macro.reject", { useId: usoSemEquip.json.macroUse.id });
+    const equipAlheio = await acao(base, code, beto.memberId, "equipment.toggle", { id: equipId });
+    check("jogador não mexe em equipamento alheio", equipAlheio.status === 403);
+
     // --- persistência: reiniciar o processo ------------------------------------
     for (const sse of sses) sse.fechar();
     await derrubar(servidor.proc);

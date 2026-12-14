@@ -270,4 +270,9 @@ teste('subir de nível atrás do plugin', () => {
   assert.ok(js.includes('Pontos de habilidade'));
 });
 
+teste('equipamento soma bônus e desequipar desconta', () => {
+  assert.ok(js.includes("pluginOn('equipment')") && js.includes('equipment.toggle'));
+  assert.ok(js.includes('Equipado soma sozinho'));
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');

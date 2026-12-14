@@ -3520,7 +3520,7 @@
       (st.secrets || []).map(function (s) { return s.id + (s.revealed ? '1' : '0'); }),
       st.curtain, normWeather(st.weather), weatherOn, JSON.stringify(st.calendar || null), JSON.stringify(st.journal || null), st.public, grid(), activeLayer, tool, visionOn(),
       !!(st.music && (st.music.url || st.music.src || typeof st.music === 'string')), JSON.stringify(st.shop || {}), meuDinheiro(), !!(st.ambience && st.ambience.url), st.ambience && st.ambience.name, propStyle, selectedId, selectedPropId,
-      JSON.stringify(st.plugins || {}), JSON.stringify(st.bestiary || []), JSON.stringify(st.worldMap || null), JSON.stringify(st.history || []), JSON.stringify(st.abilities || []), JSON.stringify(st.abilityUses || []), JSON.stringify(st.sheets || {}),
+      JSON.stringify(st.plugins || {}), JSON.stringify(st.bestiary || []), JSON.stringify(st.worldMap || null), JSON.stringify(st.history || []), JSON.stringify(st.abilities || []), JSON.stringify(st.abilityUses || []), JSON.stringify(st.equipment || []), JSON.stringify(st.sheets || {}),
       App.account ? (App.account() ? App.account().id + ':' + (App.account().library || []).map(function (i) { return i.id + i.name; }).join(',') : 'sem-conta') : 'sem-conta']);
     if (!force && sig === hubSig) return;
     var focused = document.activeElement;
@@ -3542,6 +3542,28 @@
     }
     html += vfxSectionHtml();
     html += abilitiesSectionHtml();
+    if (pluginOn('equipment') && !isSpectator()) {
+      var meusEquip = (S().equipment || []).filter(function (e) { return e.ownerId === me().id; });
+      html += '<section class="hub-section"><h3>🎒 Equipamento</h3>' +
+        '<p class="muted" style="margin:.2rem 0">Equipado soma sozinho no alvo (ataque, defesa ou nome do atributo). Desequipar desconta, sem duplicar.</p>' +
+        (meusEquip.length ? meusEquip.map(function (e) {
+          return '<div class="ini-row"><span class="who"><b>' + esc(e.name) + '</b><span>' +
+            esc(e.slot) + ' · ' + (e.bonus > 0 ? '+' : '') + esc(e.bonus) + ' em ' + esc(e.target) +
+            (e.weight ? ' · ' + esc(e.weight) + ' kg' : '') + '</span></span>' +
+            '<button type="button" class="btn small ' + (e.equipped ? 'primary' : '') +
+            '" data-equip-toggle="' + esc(e.id) + '">' + (e.equipped ? 'Equipado' : 'Equipar') + '</button>' +
+            '<button type="button" class="icon-btn danger" data-equip-remove="' + esc(e.id) +
+            '" aria-label="Apagar ' + esc(e.name) + '" data-label="Apagar">✕</button></div>';
+        }).join('') : '<p class="muted">Nenhum equipamento teu ainda.</p>') +
+        '<label>Nome<input id="equip-name" maxlength="80" placeholder="Ex.: Espada longa +1"></label>' +
+        '<div class="ini-form-row">' +
+        '<label>Slot<input id="equip-slot" maxlength="40" placeholder="mão, armadura…"></label>' +
+        '<label>Bônus em<input id="equip-target" maxlength="60" placeholder="ataque, defesa, Força…"></label></div>' +
+        '<div class="ini-form-row">' +
+        '<label>Bônus<input id="equip-bonus" type="number" value="1"></label>' +
+        '<label>Peso (kg)<input id="equip-weight" type="number" min="0" step="0.1" value="0"></label></div>' +
+        '<div class="hub-row"><button type="button" class="btn primary" id="equip-add">Adicionar</button></div></section>';
+    }
     if (pluginOn('level') && !isSpectator()) {
       var minhaFicha = (S().sheets || {})[me().id] || {};
       var blocosNivel = (minhaFicha.blocos || []).concat(minhaFicha.blocks || []);
@@ -3839,6 +3861,28 @@
     });
     wireVfx();
     wireAbilities();
+    on('equip-add', 'click', function () {
+      App.act('equipment.add', {
+        name: (($('#equip-name') || {}).value || '').trim(),
+        slot: (($('#equip-slot') || {}).value || '').trim() || undefined,
+        target: (($('#equip-target') || {}).value || '').trim() || 'ataque',
+        bonus: +($('#equip-bonus') || {}).value || 0,
+        weight: +($('#equip-weight') || {}).value || 0
+      }, 'Não consegui adicionar o equipamento.')
+        .then(function () { buildHub(true); }).catch(function () {});
+    });
+    $$('[data-equip-toggle]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        App.act('equipment.toggle', { id: b.getAttribute('data-equip-toggle') },
+          'Não consegui equipar.').then(function () { buildHub(true); }).catch(function () {});
+      });
+    });
+    $$('[data-equip-remove]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        App.act('equipment.remove', { id: b.getAttribute('data-equip-remove') },
+          'Não consegui apagar.').then(function () { buildHub(true); }).catch(function () {});
+      });
+    });
     on('level-up', 'click', function () {
       if (!confirm('Subir de nível agora?')) return;
       App.act('level.up', {

@@ -141,6 +141,7 @@ function novaSala(name, pub) {
     history: [], // histórico da sessão (eventos filtrados por pessoa na leitura)
     abilities: [], // plugin habilidades/magias custom do dono
     abilityUses: [], // usos aguardando confirmação quando afeta outro
+    equipment: [], // plugin equipamento {id,ownerId,name,slot,target,bonus,equipped,weight}
     processed: {}, // "memberId:clientId" -> {revision,type,...ids} (idempotência)
   };
 }
@@ -253,6 +254,7 @@ function carregar() {
       room.history = normalizarHistorico(room.history);
       room.abilities = normalizarHabilidades(room.abilities);
       room.abilityUses = normalizarUsosHabilidade(room.abilityUses);
+      room.equipment = normalizarEquipamentos(room.equipment);
       room.curtain = !!room.curtain; room.public = !!room.public;
       rooms.set(room.code, room);
     }
@@ -675,7 +677,7 @@ function modificadorAtributo(room, memberId, label) {
   const atributo = blocos.find((b) => isObj(b) &&
     semAcento(b.nome || b.name || "") === semAcento(label));
   const bonus = intIn(atributo?.bonus, -99, 99);
-  return bonus ?? 0;
+  return (bonus ?? 0) + bonusEquipamento(room, memberId, label);
 }
 function criarEntradaGrupo(room, autor, { token, name, ownerId, memberId, secret, modifier }) {
   const gr = room.groupRoll;
@@ -965,8 +967,9 @@ function macrosPara(member, room) {
     .filter((m) => ehMestre(member) || m.ownerId === member.id).map(clone);
 }
 function defesaDoToken(room, token) {
+  const bonusDef = bonusEquipamento(room, token?.sheetId || token?.ownerId, "defesa");
   const direta = intIn(token?.defense ?? token?.defesa ?? token?.cd ?? token?.ca, -99, 999);
-  if (direta !== null) return direta;
+  if (direta !== null) return direta + bonusDef;
   const ownerId = token?.sheetId || token?.ownerId;
   const sheet = ownerId ? room.sheets[ownerId] : null;
   if (!isObj(sheet)) return null;
@@ -974,7 +977,8 @@ function defesaDoToken(room, token) {
   const bloco = blocos.find((b) => isObj(b) &&
     ["defesa", "defense", "cd", "ca", "armadura", "condition defense"]
       .includes(semAcento(b.nome || b.name || b.label || b.titulo || b.title || "")));
-  return bloco ? intIn(bloco.valor ?? bloco.value ?? bloco.current ?? bloco.bonus, -99, 999) : null;
+  const base = bloco ? intIn(bloco.valor ?? bloco.value ?? bloco.current ?? bloco.bonus, -99, 999) : null;
+  return base === null ? (bonusDef || null) : base + bonusDef;
 }
 function tokenNaArea(token, area) {
   const x = num(token?.x), y = num(token?.y);
@@ -1272,6 +1276,41 @@ function mexerRecurso(sheet, nome, delta) {
   return novo;
 }
 
+
+function normalizarEquipamentos(lista) {
+  if (!Array.isArray(lista)) return [];
+  const out = [], vistos = new Set();
+  for (const e of lista) {
+    if (!isObj(e)) continue;
+    const id = str(e.id, 80), ownerId = str(e.ownerId, 80);
+    const name = str(e.name ?? e.nome, 80);
+    const bonus = intIn(e.bonus ?? 0, -1000, 1000);
+    const weight = e.weight === undefined ? 0 : num(e.weight ?? e.peso);
+    if (!id || !ownerId || !name || bonus === null || weight === null || weight < 0 || weight > 10000) continue;
+    if (vistos.has(id)) continue;
+    vistos.add(id);
+    out.push({ id, ownerId, name, bonus, weight,
+      slot: str(e.slot, 40) || "geral",
+      target: str(e.target ?? e.alvo, 60) || "ataque",
+      equipped: e.equipped === true,
+      createdAt: typeof e.createdAt === "string" ? e.createdAt : now() });
+    if (out.length >= 500) break;
+  }
+  return out;
+}
+function equipamentosPara(member, room) {
+  if (!normalizarPlugins(room.plugins).equipment) return [];
+  return normalizarEquipamentos(room.equipment)
+    .filter((e) => ehMestre(member) || e.ownerId === member.id).map(clone);
+}
+function bonusEquipamento(room, ownerId, alvo) {
+  if (!ownerId || !normalizarPlugins(room.plugins).equipment) return 0;
+  const alvoNorm = semAcento(alvo || "");
+  return normalizarEquipamentos(room.equipment)
+    .filter((e) => e.ownerId === ownerId && e.equipped && semAcento(e.target) === alvoNorm)
+    .reduce((soma, e) => soma + e.bonus, 0);
+}
+
 /** Estado completo da sala, filtrado para esta pessoa. */
 function estadoPara(member, room) {
   const mestre = ehMestre(member);
@@ -1320,6 +1359,7 @@ function estadoPara(member, room) {
     history: historicoPara(member, room),
     abilities: habilidadesPara(member, room),
     abilityUses: usosHabilidadePara(member, room),
+    equipment: equipamentosPara(member, room),
   };
 }
 
@@ -2246,6 +2286,7 @@ function aplicarAcao(room, member, type, payload) {
       room.history = normalizarHistorico(room.history);
       room.abilities = normalizarHabilidades(room.abilities);
       room.abilityUses = normalizarUsosHabilidade(room.abilityUses);
+      room.equipment = normalizarEquipamentos(room.equipment);
       room.journal.summary = texto
         ? { text: texto, authorName: member.name, updatedAt: Date.now() } : null;
       return {
@@ -2268,6 +2309,7 @@ function aplicarAcao(room, member, type, payload) {
       room.history = normalizarHistorico(room.history);
       room.abilities = normalizarHabilidades(room.abilities);
       room.abilityUses = normalizarUsosHabilidade(room.abilityUses);
+      room.equipment = normalizarEquipamentos(room.equipment);
       const minhas = room.journal.entries.filter((e) => e.authorId === member.id).length;
       if (minhas >= MAX_DIARIO_POR_PESSOA)
         throw new HttpError(422, "Seu diário pessoal está cheio. Apaga uma nota antiga.", "diario_cheio");
@@ -2290,6 +2332,7 @@ function aplicarAcao(room, member, type, payload) {
       room.history = normalizarHistorico(room.history);
       room.abilities = normalizarHabilidades(room.abilities);
       room.abilityUses = normalizarUsosHabilidade(room.abilityUses);
+      room.equipment = normalizarEquipamentos(room.equipment);
       const id = str(payload.id ?? payload.entryId, 80);
       const nota = room.journal.entries.find((e) => e.id === id);
       if (!nota) throw bad("journal.remove: nota não encontrada.");
@@ -2845,6 +2888,40 @@ function aplicarAcao(room, member, type, payload) {
           message: filtrarMensagem(m, room, msg), history: historicoPara(m, room) }) };
     }
 
+
+    case "equipment.add":
+    case "equipment.remove":
+    case "equipment.toggle": {
+      exigirPlugin(room, "equipment");
+      if (member.role === "espectador") throw forbidden("Espectador só assiste.");
+      room.equipment = normalizarEquipamentos(room.equipment);
+      const respostaEquip = (extra = {}) => ({
+        resposta: { equipment: equipamentosPara(member, room), ...extra },
+        evento: "equipment",
+        montar: (m) => ({ equipment: equipamentosPara(m, room) }),
+      });
+      if (type === "equipment.add") {
+        if (room.equipment.filter((e) => e.ownerId === member.id).length >= 60)
+          throw bad("Equipamentos demais (máx. 60 por pessoa).");
+        const item = normalizarEquipamentos([{ ...payload, id: uid(),
+          ownerId: member.id, createdAt: now() }])[0];
+        if (!item) throw bad("Equipamento precisa de nome e bônus válido.");
+        room.equipment.push(item);
+        return respostaEquip({ item: clone(item), itemId: item.id });
+      }
+      const id = str(payload.id ?? payload.itemId, 80);
+      const item = room.equipment.find((e) => e.id === id);
+      if (!item) throw notFound("Equipamento não encontrado.");
+      if (item.ownerId !== member.id && !mestre)
+        throw forbidden("Só o dono mexe no próprio equipamento.");
+      if (type === "equipment.remove") {
+        room.equipment = room.equipment.filter((e) => e.id !== id);
+        return respostaEquip({ itemId: id });
+      }
+      item.equipped = typeof payload.equipped === "boolean" ? payload.equipped : !item.equipped;
+      return respostaEquip({ item: clone(item), itemId: id });
+    }
+
     case "ability.add": {
       exigirPlugin(room, "abilities");
       room.abilities = normalizarHabilidades(room.abilities);
@@ -2874,6 +2951,7 @@ function aplicarAcao(room, member, type, payload) {
       exigirPlugin(room, "abilities");
       room.abilities = normalizarHabilidades(room.abilities);
       room.abilityUses = normalizarUsosHabilidade(room.abilityUses);
+      room.equipment = normalizarEquipamentos(room.equipment);
       const habilidade = room.abilities.find((h) => h.id === str(payload.abilityId ?? payload.id, 80));
       if (!habilidade) throw notFound("Habilidade não encontrada.");
       if (habilidade.ownerId !== member.id) throw forbidden("Só o dono usa a própria habilidade.");
@@ -2974,6 +3052,7 @@ function aplicarAcao(room, member, type, payload) {
     case "ability.reject": { // só mestre (ACOES_MESTRE)
       exigirPlugin(room, "abilities");
       room.abilityUses = normalizarUsosHabilidade(room.abilityUses);
+      room.equipment = normalizarEquipamentos(room.equipment);
       const uso = room.abilityUses.find((u) => u.id === str(payload.useId ?? payload.id, 80));
       if (!uso) throw notFound("Uso de habilidade não encontrado.");
       if (uso.status !== "pending") throw bad("Esse uso já foi resolvido.");
@@ -3091,7 +3170,7 @@ function aplicarAcao(room, member, type, payload) {
         const defesa = combate ? defesaDoToken(room, target) : null;
         const ataque = sortearRolagem(member, {
           dice: [{ sides: macro.attack.sides, count: macro.attack.count }],
-          modifier: macro.attack.modifier, mode,
+          modifier: macro.attack.modifier + bonusEquipamento(room, member.id, "ataque"), mode,
           label: `⚔ ${macro.name} — ${macro.kind === "cura" ? "cura" : "ataque"} em ${alvoNome} (${macro.attack.text})${defesa !== null ? ` contra defesa ${defesa}` : ""}` });
         mensagens.push(registrarRolagem(room, member, ataque));
         const acertou = macro.kind === "cura" || defesa === null || ataque.total >= defesa;
