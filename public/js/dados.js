@@ -37,7 +37,7 @@
   var SKINS = [
     { id: 'galaxia', nome: 'Galáxia', base: '#14102e', luz: '#4a3a8a', sombra: '#05030f', numero: '#ffffff', borda: '#b7a6ff', padrao: 'estrelas' },
     { id: 'frontiers', nome: 'Roxo Frontiers', base: '#2a1650', luz: '#6d4bd8', sombra: '#0d0524', numero: '#ffffff', borda: '#a68bff', padrao: 'marmore' },
-    { id: 'ryn', nome: 'Pixel Ryn', base: '#171221', luz: '#3b2a5e', sombra: '#07040f', numero: '#ffffff', borda: '#8b6cff', padrao: 'pixel' },
+    { id: 'ryn', nome: 'Pixel · Ryn', base: '#171221', luz: '#3b2a5e', sombra: '#07040f', numero: '#ffffff', borda: '#8b6cff', padrao: 'pixel' },
     { id: 'branco', nome: 'Branco', base: '#e9e7f2', luz: '#ffffff', sombra: '#a9a4bd', numero: '#241a45', borda: '#8b6cff', padrao: 'liso' },
     { id: 'preto', nome: 'Preto fosco', base: '#1b1b21', luz: '#454552', sombra: '#050507', numero: '#ffffff', borda: '#777788', padrao: 'liso' },
     { id: 'vermelho', nome: 'Vermelho', base: '#7d1220', luz: '#c22a3a', sombra: '#38060e', numero: '#ffffff', borda: '#ff9a8a', padrao: 'marmore' },
@@ -51,6 +51,8 @@
     { id: 'esmeralda', nome: 'Esmeralda', base: '#065f46', luz: '#10b981', sombra: '#022c22', numero: '#ffffff', borda: '#6ee7b7', padrao: 'flocos' },
     { id: 'rosa-neon', nome: 'Rosa neon', base: '#4a0e2e', luz: '#c2187a', sombra: '#24041a', numero: '#ffffff', borda: '#ff8ac2', padrao: 'estrelas' }
   ];
+  var materiais = global.FrontiersDadosMateriais;
+  if (materiais) SKINS = SKINS.concat(materiais.skins);
   function skinPorId(id) {
     for (var i = 0; i < SKINS.length; i++) if (SKINS[i].id === id) return SKINS[i];
     return SKINS[1]; // roxo Frontiers é o padrão da casa
@@ -709,8 +711,11 @@
       '<div class="dados-modo-linha">' +
         '<button type="button" class="dados-modo-opcao" data-modo="bandeja">🎲 Bandeja</button>' +
         '<button type="button" class="dados-modo-opcao" data-modo="mapa">🗺️ Sobre o mapa</button></div>' +
-      '<div class="dados-skins-grade">' + SKINS.map(function (sk) {
-        return '<button type="button" class="dados-skin-opcao" data-skin="' + sk.id + '">' +
+      '<div class="dados-colecao-filtros" role="group" aria-label="Categoria de dados">' +
+      [['todos','Todos'],['classicos','Clássicos'],['especiais','Especiais'],['originais','Originais']].map(function (cat) {
+        return '<button type="button" data-colecao="' + cat[0] + '" aria-pressed="' + (cat[0] === 'todos') + '">' + cat[1] + '</button>';
+      }).join('') + '</div><div class="dados-skins-grade">' + SKINS.map(function (sk) {
+        return '<button type="button" class="dados-skin-opcao" data-grupo="' + (sk.grupo || 'originais') + '" data-skin="' + sk.id + '">' +
           '<span class="dados-skin-bolha" style="background:radial-gradient(circle at 32% 28%,' +
           sk.luz + ',' + sk.base + ' 58%,' + sk.sombra + ');border-color:' + sk.borda +
           ';color:' + sk.numero + '">20</span><span>' + sk.nome + '</span></button>';
@@ -768,6 +773,17 @@
     });
     els.skins.querySelectorAll('[data-modo]').forEach(function (b) {
       b.addEventListener('click', function () { definirModo(b.getAttribute('data-modo')); });
+    });
+    els.skins.querySelectorAll('[data-colecao]').forEach(function (filtro) {
+      filtro.addEventListener('click', function () {
+        var grupo = filtro.getAttribute('data-colecao');
+        els.skins.querySelectorAll('[data-colecao]').forEach(function (b) {
+          b.setAttribute('aria-pressed', String(b === filtro));
+        });
+        els.skins.querySelectorAll('[data-grupo]').forEach(function (b) {
+          b.hidden = grupo !== 'todos' && b.getAttribute('data-grupo') !== grupo;
+        });
+      });
     });
     els.skins.querySelectorAll('[data-skin]').forEach(function (b) {
       b.addEventListener('click', function () { definirSkin(b.getAttribute('data-skin')); });
@@ -835,7 +851,7 @@
     try { localStorage.setItem('fvtt:dice-skin', estado.skin); } catch (e) {}
     marcarSkinAtual();
     els.skins.hidden = true;
-    mostrarPrevia();
+    mostrarPrevia(true);
     var a = app();
     if (a && a.api) a.api('dice.skin.set', { skinId: estado.skin })
       .then(function () { toast('🎨 Skin ' + skinPorId(estado.skin).nome + ' pros teus dados!'); })
@@ -1197,10 +1213,12 @@
       c.r = cell * .43;
     });
   }
-  function mostrarPrevia() {
+  function mostrarPrevia(exemplo) {
     if (estado.rolando) return;
     if (!largura) { estado.corpos = []; return; }
     var lados = expandirSelecao(selecaoAtual());
+    // Escolher um acabamento exibe uma amostra e prepara o shader sem rolar.
+    if (exemplo && !lados.length) lados = [20];
     var corpos = [];
     lados.forEach(function (sides) {
       if (sides === 100) { corpos.push({ sides: 10, parte:'dezenas', rotulo:'00' }, { sides:10, parte:'unidades', rotulo:'0' }); }
@@ -1277,6 +1295,11 @@
         ctx.bezierCurveTo(x + corpo.r * .4, -corpo.r * .3, x - corpo.r * .4, corpo.r * .3, x + corpo.r * .2, corpo.r);
         ctx.stroke();
       }
+    } else if (skin.padrao === 'colecao' && materiais) {
+      ctx.save();
+      ctx.translate(-corpo.r,-corpo.r);ctx.scale(corpo.r/128,corpo.r/128);
+      materiais.paint(ctx,skin,rnd,true);
+      ctx.restore();
     } else if (skin.cristal) {
       // Sem WebGL: mantém a mesma silhueta/numeração com uma gema pintada.
       var r = corpo.r, mx = -r * .08, my = -r * .04;
@@ -1322,7 +1345,7 @@
   function desenharCorpo(corpo, agora) {
     var voando = corpo.fase !== 'pousado';
     var skin = skinPorId(corpo.skinId);
-    if (corpo.coberto && skin.cristal) skin = skinPorId('frontiers');
+    if (corpo.coberto && (materiais ? materiais.tipo(skin) : skin.cristal)) skin = skinPorId('frontiers');
     var escala = 1 + corpo.alturaVisual * 0.16;
     var r = corpo.r * escala;
     var rotX = corpo.rotX || 0, rotY = corpo.rotY || 0;
@@ -1425,12 +1448,12 @@
       ctx.font = '800 ' + tamanho + 'px system-ui, -apple-system, "Segoe UI", sans-serif';
     }
     var yTexto = corpo.sides === 4 ? r * 0.16 : r * 0.03;
-    ctx.fillStyle = 'rgba(0,0,0,0.55)';
-    ctx.fillText(rotulo, 0, yTexto + Math.max(1, r * 0.035));
-    ctx.fillStyle = pousado && corpo.critico ? '#ffd95e'
-      : pousado && corpo.falha ? '#f08a8a'
-      : corpo.previa ? skin.numero : skin.numero;
-    ctx.fillText(rotulo, 0, yTexto);
+    var corNumero = pousado && corpo.critico ? '#ffd95e' : pousado && corpo.falha ? '#f08a8a' : skin.numero;
+    if (!materiais || !materiais.gravar(ctx, rotulo, 0, yTexto, tamanho*.77, maxTexto, corNumero)) {
+      ctx.fillStyle = 'rgba(0,0,0,0.55)';
+      ctx.fillText(rotulo, 0, yTexto + Math.max(1, r * 0.035));
+      ctx.fillStyle = corNumero; ctx.fillText(rotulo, 0, yTexto);
+    }
     ctx.restore();
     ctx.restore();
   }
@@ -1453,10 +1476,11 @@
       ctx.fillStyle = 'rgba(0,0,0,' + (0.52 - c.alturaVisual * 0.22) + ')';
       ctx.fill();
     });
+    var tempo = voo && !movimentoReduzido() ? Math.min(1.65, (agora - voo.inicio) / 1000) : 0;
+    if (materiais) materiais.aura(ctx, estado.corpos, tempo);
     var usouGl = false;
     if (global.FrontiersDados3D && els.canvasGl) {
       try {
-        var tempo = voo && !movimentoReduzido() ? Math.min(1.65, (agora - voo.inicio) / 1000) : 0;
         usouGl = FrontiersDados3D.render(els.canvasGl, estado.corpos, largura, altura, skinPorId, tempo);
       } catch (e) { usouGl = false; }
     }
@@ -1867,9 +1891,10 @@
       var local = cv.getContext('2d');
       local.setTransform(ratio,0,0,ratio,0,0);
       local.clearRect(0,0,W,H);
+      var tempo = reduzir || !movendo ? 0 : Math.min(1.65, (agora - inicio) / 1000);
+      if (materiais) materiais.aura(local, corpos, tempo);
       var glOk = false;
       try {
-        var tempo = reduzir || !movendo ? 0 : Math.min(1.65, (agora - inicio) / 1000);
         glOk = global.FrontiersDados3D && global.FrontiersDados3D.render(ov.gl, corpos, W, H, skinPorId, tempo);
       }
       catch (e) { glOk = false; }

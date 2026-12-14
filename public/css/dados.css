@@ -497,3 +497,9 @@ body.dados-aberto { overflow: hidden; }
   .dados-topo{padding-block:2px;min-height:44px}
   .dados-historico:not(.dados-favoritos){display:none}
 }
+
+.dados-colecao-filtros{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.dados-colecao-filtros button{border:1px solid #55436e;border-radius:999px;background:#191428;
+ color:#e8e0f5;min-height:36px;padding:3px 10px;font:600 .8rem system-ui;cursor:pointer}
+.dados-colecao-filtros button[aria-pressed=true]{border-color:#b699ff;background:#42336f;color:#fff}
+.dados-skin-opcao[hidden]{display:none!important}

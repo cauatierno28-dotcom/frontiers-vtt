@@ -199,6 +199,11 @@
     return m.map(function (linha) { return dot(linha, v); });
   }
 
+  var materiais = global.FrontiersDadosMateriais;
+  function hex(s, fallback) {
+    if (!/^#[0-9a-fA-F]{6}$/.test(s || '')) return fallback;
+    return [1,3,5].map(function (i) { return parseInt(s.slice(i,i+2),16)/255; });
+  }
   /* ---------- textura da face (skin + número), gerada por código ---------- */
   function texturaFace(skin, rotulo, sides) {
     var c = document.createElement('canvas');
@@ -206,11 +211,18 @@
     var ctx = c.getContext('2d');
     var grad = ctx.createRadialGradient(96, 84, 20, 128, 128, 190);
     grad.addColorStop(0, skin.luz); grad.addColorStop(0.55, skin.base); grad.addColorStop(1, skin.sombra);
-    // Cristal: a textura é só a gravação; o casco e o núcleo vêm do shader.
-    if (!skin.cristal) { ctx.fillStyle = grad; ctx.fillRect(0, 0, 256, 256); }
+    var tipoMaterial = materiais ? materiais.tipo(skin) : (skin.cristal ? 1 : 0);
+    if (!tipoMaterial) { ctx.fillStyle = grad; ctx.fillRect(0, 0, 256, 256); }
     var semente = 1234567;
     function rnd() { semente = (semente * 48271) % 2147483647; return semente / 2147483647; }
-    if (skin.padrao === 'estrelas') {
+    if (skin.padrao === 'colecao' && materiais) {
+      if (tipoMaterial) {
+        var sobre = document.createElement('canvas'); sobre.width = sobre.height = 256;
+        materiais.paint(sobre.getContext('2d'), skin, rnd, false);
+        ctx.globalAlpha = skin.id === 'gosma-anomala' ? .24 : .47;
+        ctx.drawImage(sobre, 0, 0); ctx.globalAlpha = 1;
+      } else materiais.paint(ctx, skin, rnd, false);
+    } else if (skin.padrao === 'estrelas') {
       for (var i = 0; i < 90; i++) {
         ctx.beginPath();
         ctx.arc(rnd() * 256, rnd() * 256, 0.8 + rnd() * 2.2, 0, Math.PI * 2);
@@ -256,18 +268,22 @@
     var baseline = triangular ? 134 : 128;
     ctx.font = '900 ' + tamanho + 'px system-ui, -apple-system, "Segoe UI", sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    if (skin.cristal) {
-      ctx.lineJoin = 'round'; ctx.lineWidth = 10;
-      ctx.strokeStyle = '#100e29';
-      ctx.strokeText(texto, 128, baseline, maxWidth);
+    var assinatura = skin.id === 'gosma-anomala' && sides === 6;
+    var x = 128;
+    var y = assinatura ? 116 : baseline;
+    var h = assinatura ? tamanho*.70 : skin.id === 'gosma-anomala' ? tamanho*.66 : tamanho*.76;
+    if (!materiais || !materiais.gravar(ctx, texto, x, y, h, maxWidth, skin.numero)) {
+      if (tipoMaterial) {
+        ctx.lineJoin = 'round'; ctx.lineWidth = 8; ctx.strokeStyle = '#15122c';
+        ctx.strokeText(texto, x, y, maxWidth);
+      }
+      ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillText(texto, x, y + 3, maxWidth);
+      ctx.fillStyle = skin.numero; ctx.fillText(texto, x, y, maxWidth);
     }
-    ctx.fillStyle = 'rgba(0,0,0,0.55)';
-    ctx.fillText(texto, 128, baseline + 3, maxWidth);
-    ctx.fillStyle = skin.numero;
-    ctx.fillText(texto, 128, baseline, maxWidth);
-    /* sublinhado do 6/9 pra não confundir */
-    if (texto === '6' || texto === '9' || texto === '60' || texto === '90') {
-      ctx.fillRect(108, baseline + tamanho * .42, 40, 5);
+    if (skin.id === 'gosma-anomala' && sides === 6) {
+      ctx.font = '700 10px system-ui'; ctx.strokeStyle = '#161026'; ctx.lineWidth = 3;
+      ctx.strokeText('GOSMA ANÔMALA',128,170,112);
+      ctx.fillStyle = '#e6d9ff';ctx.fillText('GOSMA ANÔMALA',128,170,112);
     }
     return c;
   }
@@ -290,7 +306,7 @@
       'void main(){ vec3 p = rot * pos; vNormal = rot * normal; vUv = uv;' +
       ' vPos = p; gl_Position = proj * vec4(centro + vec3(p.x,-p.y,p.z) * escala, 1.0); }';
     var fs = 'precision mediump float;' +
-      'uniform sampler2D textura; uniform float alfa; uniform float cristal; uniform float fase;' +
+      'uniform sampler2D textura; uniform float alfa; uniform float cristal; uniform float fase; uniform vec3 casco; uniform vec3 energia;' +
       'varying vec3 vNormal; varying vec2 vUv; varying vec3 vPos;' +
       'void main(){ vec3 n = normalize(vNormal);' +
       ' vec3 luz = normalize(vec3(-0.45, 0.75, 0.85));' +
@@ -303,6 +319,7 @@
       ' float brilho = pow(1.0 - max(n.z, 0.0), 3.0);' +
       ' float sombreamento = (0.43 + difusa * 0.72) * (0.67 + 0.33 * lateral);' +
       ' if (cristal > 0.5) {' +
+      (materiais ? 'if (cristal < 14.5) {' + materiais.shader + '} else {' : '') +
       // Interseção da projeção ortográfica com uma gema interna de oito
       // faces. O raio refrata levemente pelo plano da face antes do teste.
       ' vec2 raio = vPos.xy - n.xy * (0.14 + 0.08 * vPos.z);' +
@@ -323,6 +340,7 @@
       ' float ranhura = min(min(vUv.x,1.0-vUv.x),min(vUv.y,1.0-vUv.y));' +
       ' base += vec3(.10,.17,.25)*(1.0-smoothstep(.035,.14,ranhura));' +
       ' gl_FragColor = vec4(mix(base,cor.rgb,cor.a),alfa);' +
+      (materiais ? '}' : '') +
       ' } else { gl_FragColor = vec4(cor.rgb * sombreamento + espec * 0.62 + brilho * vec3(.09,.07,.16), cor.a * alfa); } }';
     function compilar(tipo, fonte) {
       var sh = gl.createShader(tipo);
@@ -335,7 +353,7 @@
     gl.linkProgram(prog);
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { glCache.set(canvas, null); return null; }
     var estado = {
-      gl: gl, prog: prog, texturas: {}, buffers: {},
+      gl: gl, prog: prog, texturas: new Map(), buffers: {},
       loc: {
         pos: gl.getAttribLocation(prog, 'pos'),
         normal: gl.getAttribLocation(prog, 'normal'),
@@ -347,7 +365,9 @@
         textura: gl.getUniformLocation(prog, 'textura'),
         alfa: gl.getUniformLocation(prog, 'alfa'),
         cristal: gl.getUniformLocation(prog, 'cristal'),
-        fase: gl.getUniformLocation(prog, 'fase')
+        fase: gl.getUniformLocation(prog, 'fase'),
+        casco: gl.getUniformLocation(prog, 'casco'),
+        energia: gl.getUniformLocation(prog, 'energia')
       }
     };
     glCache.set(canvas, estado);
@@ -386,8 +406,12 @@
   }
   function texturaGL(estado, skin, rotulo, sides) {
     var chave = skin.id + ':' + sides + ':' + rotulo;
-    if (estado.texturas[chave]) return estado.texturas[chave];
-    var gl = estado.gl;
+    var texturas = estado.texturas, gl = estado.gl;
+    if (texturas.has(chave)) {
+      var atual = texturas.get(chave);
+      texturas.delete(chave); texturas.set(chave, atual);
+      return atual;
+    }
     var tex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -395,7 +419,11 @@
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, texturaFace(skin, rotulo, sides));
     gl.generateMipmap(gl.TEXTURE_2D);
-    estado.texturas[chave] = tex;
+    texturas.set(chave, tex);
+    if (texturas.size > 96) {
+      var antiga = texturas.keys().next().value;
+      gl.deleteTexture(texturas.get(antiga)); texturas.delete(antiga);
+    }
     return tex;
   }
 
@@ -447,8 +475,13 @@
     var ordenados = corpos.slice().sort(function (a, b) { return a.y - b.y; });
     ordenados.forEach(function (corpo) {
       var skin = skinsPorId(corpo.skinId);
-      gl.uniform1f(estado.loc.cristal, skin.cristal && !corpo.coberto ? 1 : 0);
+      var material = materiais ? materiais.tipo(skin) : (skin.cristal ? 1 : 0);
+      gl.uniform1f(estado.loc.cristal, corpo.coberto ? 0 : material);
       gl.uniform1f(estado.loc.fase, Number.isFinite(segundos) ? segundos * 4.4 : 0);
+      if (material && !corpo.coberto) {
+        gl.uniform3fv(estado.loc.casco, hex(skin.sombra, [.08,.06,.19]));
+        gl.uniform3fv(estado.loc.energia, hex(skin.energia, [.42,.92,.88]));
+      }
       var rot = rotacao(corpo);
       /* linhas -> colunas p/ uniformMatrix3fv */
       var rotGL = new Float32Array([
@@ -467,7 +500,7 @@
         gl.activeTexture(gl.TEXTURE0);
         // O dado cego continua com o material antigo e todas as faces '?';
         // não mostra nenhuma pista visual ligada ao núcleo ou ao resultado.
-        var pele = corpo.coberto && skin.cristal ? skinsPorId('frontiers') : skin;
+        var pele = corpo.coberto && material ? skinsPorId('frontiers') : skin;
         gl.bindTexture(gl.TEXTURE_2D, texturaGL(estado, pele, rotulo, corpo.sides));
         gl.uniform1i(estado.loc.textura, 0);
         var dados = bufferFace(estado, corpo.sides, face);

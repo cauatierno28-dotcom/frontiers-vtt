@@ -1850,7 +1850,8 @@ function normalizarModo(v) {
 }
 
 const DICE_SKINS = new Set(["galaxia","frontiers","ryn","branco","preto","vermelho",
-  "verde","azul","dourado","transparente","gelo","lava","esmeralda","rosa-neon","cristal-arcano"]);
+  "verde","azul","dourado","transparente","gelo","lava","esmeralda","rosa-neon","cristal-arcano",
+  "plastico-vermelho", "marinho-fosco", "esmeralda-translucida", "branco-perola", "preto-dourado", "madeira-rustica", "pedra-granito", "cobre-envelhecido", "ferro-forjado", "ambar-transparente", "eclipse-solar", "nebulosa-orion", "aurora", "coracao-dragao", "lagrima-sereia", "vidro-dicroico", "reliquia-celestial", "abismo-eldritch", "tempestade-raios", "sangue-fenix", "quartzo-rosa", "areia-tempo", "jardim-cerejeira", "ciberespaco", "gelo-abissal", "buraco-negro", "supernova", "gosma-anomala", "tinta-viva"]);
 const skinDado = (v) => DICE_SKINS.has(v) ? v : "frontiers";
 const modoDado = (v) => v === "mapa" ? "mapa" : "bandeja";
 function sortearRolagem(member, payload) {
