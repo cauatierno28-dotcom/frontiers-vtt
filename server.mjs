@@ -2087,9 +2087,25 @@ function normalizarLuz(bruto) {
   if (bruto === null || bruto === undefined) return null;
   if (!isObj(bruto)) return undefined; // inválido (diferente de "sem luz")
   const raioBruto = bruto.radius ?? bruto.raio ?? bruto.cells ?? bruto.casas;
-  const radius = raioBruto === undefined ? 4 : intIn(raioBruto, 1, 12);
+  const radius = raioBruto === undefined ? 4 : intIn(raioBruto, 1, 20);
   if (radius === null) return undefined;
-  return { on: bruto.on !== false && bruto.ligada !== false, radius };
+  const rangeM = bruto.rangeM === undefined || bruto.rangeM === null ? null
+    : (Number.isFinite(+bruto.rangeM) && +bruto.rangeM >= 1 && +bruto.rangeM <= 60
+      ? Math.round(+bruto.rangeM * 10) / 10 : undefined);
+  if (rangeM === undefined) return undefined;
+  const angle = bruto.angle === undefined ? 360 : intIn(bruto.angle, 15, 360);
+  if (angle === null) return undefined;
+  let direction = bruto.direction === undefined ? 0 : Number(bruto.direction);
+  if (!Number.isFinite(direction)) return undefined;
+  direction = ((Math.round(direction) % 360) + 360) % 360;
+  const edge = ["suave", "pontilhada"].includes(semAcento(bruto.edge || "suave"))
+    ? semAcento(bruto.edge || "suave") : null;
+  if (!edge) return undefined;
+  const kind = ["tocha", "lanterna", "sol", "magica"].includes(semAcento(bruto.kind || "tocha"))
+    ? semAcento(bruto.kind || "tocha") : null;
+  if (!kind) return undefined;
+  return { on: bruto.on !== false && bruto.ligada !== false, radius,
+    rangeM, angle, direction, edge, kind };
 }
 
 function aplicarAcao(room, member, type, payload) {
@@ -2294,6 +2310,13 @@ function aplicarAcao(room, member, type, payload) {
           : !!existente.npcPhraseVisible && !!fraseFinal;
       }
       delete campos.light; delete campos.luz; // luz só pela ação token.light
+      if (campos.heightM !== undefined) {
+        const altura = Number(campos.heightM);
+        if (!Number.isFinite(altura) || altura < 0 || altura > 30) {
+          throw bad("Altura do token deve ser 0–30 m.");
+        }
+        campos.heightM = Math.round(altura * 10) / 10;
+      }
       if (campos.defense !== undefined || campos.defesa !== undefined) {
         const defesa = campos.defense === null || campos.defesa === null ? null
           : intIn(campos.defense ?? campos.defesa, -99, 999);
@@ -2446,18 +2469,36 @@ function aplicarAcao(room, member, type, payload) {
         throw forbidden("Só o dono do token e o mestre mexem na luz dele.");
       }
       const bruto = isObj(payload.light) ? payload.light : payload;
-      const atual = normalizarLuz(token.light) ?? { on: false, radius: 4 };
-      const raioBruto = bruto.radius ?? bruto.raio ?? bruto.cells ?? bruto.casas;
-      const radius = raioBruto === undefined ? atual.radius : intIn(raioBruto, 1, 12);
-      if (radius === null) throw bad("Raio da luz deve ser 1–12 casas.");
+      if (bruto.remove === true) {
+        token.light = null;
+        return {
+          resposta: { token: tokenPara(member, token), tokenId: token.id, light: null },
+          evento: type,
+          montar: (m) => (tokenVisivel(m, room, token)
+            ? { token: tokenPara(m, token) }
+            : cortinaPara(m) && token.layer !== "secreta" ? pingCortina() : null),
+        };
+      }
+      const atual = normalizarLuz(token.light) ??
+        { on: false, radius: 4, rangeM: null, angle: 360, direction: 0,
+          edge: "suave", kind: "tocha" };
+      const mesclada = { ...atual };
+      for (const campo of ["radius", "rangeM", "angle", "direction", "edge", "kind"]) {
+        if (bruto[campo] !== undefined) mesclada[campo] = bruto[campo];
+      }
+      if (bruto.raio !== undefined) mesclada.radius = bruto.raio;
       const onBruto = bruto.on ?? bruto.ligada;
       if (onBruto !== undefined && typeof onBruto !== "boolean") {
         throw bad("Luz deve ser ligada ou desligada (on: true/false).");
       }
-      // Ajustar só o raio não alterna; sem on e sem raio, alterna.
-      const on = onBruto !== undefined ? onBruto
-        : raioBruto !== undefined ? atual.on : !atual.on;
-      token.light = { on, radius };
+      const ajustou = ["radius", "rangeM", "angle", "direction", "edge", "kind", "raio"]
+        .some((c) => bruto[c] !== undefined);
+      mesclada.on = onBruto !== undefined ? onBruto : ajustou ? atual.on : !atual.on;
+      const normalizada = normalizarLuz(mesclada);
+      if (normalizada === undefined) {
+        throw bad("Luz inválida: alcance 1–60 m, ângulo 15–360°, borda suave/pontilhada.");
+      }
+      token.light = normalizada;
       return {
         resposta: { token: tokenPara(member, token), tokenId: token.id, light: clone(token.light) },
         evento: type,

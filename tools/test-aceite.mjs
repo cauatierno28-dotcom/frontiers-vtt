@@ -135,6 +135,34 @@ try {
   check('chat traz rolagem anexada com números',
     !!msgBoom && msgBoom.roll && msgBoom.roll.total === exp.json.roll.total);
 
+  // luz dinâmica: cone/alcance/tipo/borda + sigilo da luz secreta
+  const luz = await acao(code, jog1.memberId, 'token.light',
+    { tokenId, on: true, rangeM: 9, angle: 90, direction: 45,
+      edge: 'pontilhada', kind: 'lanterna' });
+  check('luz cone 90° 9m lanterna pontilhada salva',
+    luz.status === 200 && luz.json.light.angle === 90 &&
+    luz.json.light.rangeM === 9 && luz.json.light.direction === 45 &&
+    luz.json.light.kind === 'lanterna' && luz.json.light.edge === 'pontilhada',
+    JSON.stringify(luz.json));
+  const luzInvalida = await acao(code, jog1.memberId, 'token.light',
+    { tokenId, angle: 5 });
+  check('ângulo inválido recusado', luzInvalida.status === 400);
+  const altura = await acao(code, jog1.memberId, 'token.move',
+    { tokenId, heightM: 3.5 });
+  check('altura do token salva', altura.status === 200);
+  const secreto = await acao(code, mestre, 'token.add',
+    { name: 'Oculto', x: 600, y: 600, size: 64, layer: 'secreta' });
+  const secretoId = secreto.json.token?.id;
+  await acao(code, mestre, 'token.light',
+    { tokenId: secretoId, on: true, rangeM: 12, angle: 60, direction: 0 });
+  const stJog = await estado(code, jog1.memberId);
+  check('luz de token secreto não vaza p/ jogador',
+    !JSON.stringify(stJog.tokens).includes('Oculto'));
+  const removida = await acao(code, jog1.memberId, 'token.light',
+    { tokenId, remove: true });
+  check('remover luz limpa o token',
+    removida.status === 200 && removida.json.light === null);
+
   // espectador não age
   const espAge = await acao(code, esp.memberId, 'chat', { text: 'oi' });
   check('espectador não edita', espAge.status === 403);

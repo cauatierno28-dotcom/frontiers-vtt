@@ -105,8 +105,27 @@
     var l = t && t.light;
     if (!l || typeof l !== 'object') return null;
     var radius = Math.round(+l.radius);
-    if (!(radius >= 1 && radius <= 12)) radius = 4;
-    return { on: l.on !== false, radius: radius };
+    if (!(radius >= 1 && radius <= 20)) radius = 4;
+    var rangeM = +l.rangeM;
+    if (!(rangeM >= 1 && rangeM <= 60)) rangeM = radius * grid().metersPerCell;
+    var angle = Math.round(+l.angle);
+    if (!(angle >= 15 && angle <= 360)) angle = 360;
+    var direction = ((Math.round(+l.direction || 0) % 360) + 360) % 360;
+    return { on: l.on !== false, radius: radius, rangeM: rangeM, angle: angle,
+      direction: direction,
+      edge: l.edge === 'pontilhada' ? 'pontilhada' : 'suave',
+      kind: ['tocha', 'lanterna', 'sol', 'magica'].indexOf(l.kind) >= 0 ? l.kind : 'tocha' };
+  }
+  function alcanceLuz(luz) { // mundo (px): metros -> casas -> px
+    return luz.rangeM / grid().metersPerCell * grid().size;
+  }
+  function caminhoCone(ctx, cx, cy, raioTela, luz) {
+    if (!luz || luz.angle >= 360) { ctx.arc(cx, cy, raioTela, 0, 7); return; }
+    var dir = (luz.direction - 90) * Math.PI / 180;
+    var metade = luz.angle * Math.PI / 360;
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, raioTela, dir - metade, dir + metade);
+    ctx.closePath();
   }
   /* ficha ligada tem barra "Vida"? então token e ficha são o mesmo número */
   function sheetLife(t) {
@@ -481,16 +500,20 @@
     var segs = walls().concat(doors().filter(function (d) { return !d.open; }));
     if (!segs.length && isMaster()) return;
     var toks = (S().tokens || []).filter(function (t) { return t.layer !== 'secret'; });
-    var origins = isMaster() ? toks
+    // Sigilo: jogador só enxerga pelo token dele; sem token próprio, nada
+    // de revelar pelo token dos outros. Espectador acompanha a cena pública.
+    var origins = (isMaster() || isSpectator()) ? toks
       : toks.filter(function (t) { return t.ownerId === me().id; });
-    if (!origins.length) origins = toks;
-    origins = origins.map(function (t) { var p = posExibida(t); return { x: p.x, y: p.y }; });
-    if (!origins.length) return;
-    var radius = Math.max(grid().size * 9, 480);
+    origins = origins.map(function (t) {
+      var p = posExibida(t), luz = lightOf(t);
+      return { x: p.x, y: p.y, luz: luz && luz.on ? luz : null };
+    });
+    var radiusPadrao = Math.max(grid().size * 9, 480);
     ctx.fillStyle = isMaster() ? 'rgba(6,12,10,.34)' : 'rgba(4,10,8,.90)';
     ctx.fillRect(0, 0, r.width, r.height);
     ctx.globalCompositeOperation = 'destination-out';
     origins.forEach(function (t) {
+      var radius = t.luz ? Math.max(alcanceLuz(t.luz), grid().size * 1.5) : radiusPadrao;
       var poly = visibilityPolygon(t, segs, radius);
       ctx.beginPath();
       poly.forEach(function (p, i) {
@@ -499,10 +522,23 @@
       });
       ctx.closePath();
       var cx = view.x + t.x * view.scale, cy = view.y + t.y * view.scale;
+      if (t.luz && t.luz.angle < 360) { // cone da lanterna recorta a visão
+        ctx.save();
+        ctx.beginPath();
+        caminhoCone(ctx, cx, cy, radius * view.scale, t.luz);
+        ctx.clip();
+        ctx.beginPath();
+        poly.forEach(function (p, i) {
+          var sx2 = view.x + p.x * view.scale, sy2 = view.y + p.y * view.scale;
+          if (i === 0) ctx.moveTo(sx2, sy2); else ctx.lineTo(sx2, sy2);
+        });
+        ctx.closePath();
+      }
       var grad = ctx.createRadialGradient(cx, cy, 10, cx, cy, radius * view.scale);
       grad.addColorStop(0, 'rgba(0,0,0,1)'); grad.addColorStop(.78, 'rgba(0,0,0,.96)');
       grad.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = grad; ctx.fill();
+      if (t.luz && t.luz.angle < 360) ctx.restore();
     });
     ctx.globalCompositeOperation = 'source-over';
   }
@@ -518,8 +554,8 @@
       var l = lightOf(t);
       return l && l.on && (isMaster() || t.layer !== 'secret');
     }).map(function (t) {
-      var pos = posExibida(t);
-      return { x: pos.x, y: pos.y, radius: lightOf(t).radius * grid().size, id: t.id };
+      var pos = posExibida(t), luz = lightOf(t);
+      return { x: pos.x, y: pos.y, radius: alcanceLuz(luz), id: t.id, luz: luz };
     });
   }
   function drawLight(t) {
@@ -562,10 +598,21 @@
           });
           ctx.closePath();
         } else {
-          ctx.arc(cx, cy, raioTela, 0, 7);
+          caminhoCone(ctx, cx, cy, raioTela, luz.luz);
         }
       }
+      function recorteCone() {
+        if (luz.luz && luz.luz.angle < 360) {
+          ctx.save();
+          ctx.beginPath();
+          caminhoCone(ctx, cx, cy, raioTela, luz.luz);
+          ctx.clip();
+          return true;
+        }
+        return false;
+      }
       // abre o escuro onde a luz alcança
+      var recortou = recorteCone();
       ctx.globalCompositeOperation = 'destination-out';
       caminho();
       var abre = ctx.createRadialGradient(cx, cy, raioTela * .12, cx, cy, raioTela);
@@ -573,14 +620,26 @@
       abre.addColorStop(.72, 'rgba(0,0,0,.92)');
       abre.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = abre; ctx.fill();
+      if (luz.luz && luz.luz.edge === 'pontilhada') { // borda pontilhada
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.strokeStyle = 'rgba(255,210,140,.85)';
+        ctx.lineWidth = 2.4; ctx.setLineDash([3, 9]);
+        caminho(); ctx.stroke(); ctx.setLineDash([]);
+      }
       // brilho quente por cima
       ctx.globalCompositeOperation = 'source-over';
       caminho();
+      var cores = { tocha: ['255,190,90', '255,150,50', '255,120,30'],
+        lanterna: ['255,240,190', '255,225,150', '255,210,110'],
+        sol: ['255,250,220', '255,244,190', '255,238,160'],
+        magica: ['200,160,255', '170,120,255', '140,90,255'] }[luz.luz.kind] ||
+        ['255,190,90', '255,150,50', '255,120,30'];
       var quente = ctx.createRadialGradient(cx, cy, 0, cx, cy, raioTela);
-      quente.addColorStop(0, 'rgba(255,190,90,.34)');
-      quente.addColorStop(.45, 'rgba(255,150,50,.17)');
-      quente.addColorStop(1, 'rgba(255,120,30,0)');
+      quente.addColorStop(0, 'rgba(' + cores[0] + ',.34)');
+      quente.addColorStop(.45, 'rgba(' + cores[1] + ',.17)');
+      quente.addColorStop(1, 'rgba(' + cores[2] + ',0)');
       ctx.fillStyle = quente; ctx.fill();
+      if (recortou) ctx.restore();
     });
     ctx.globalCompositeOperation = 'source-over';
     if (!semMovimento && !lightRAF && !document.hidden) {
@@ -1246,42 +1305,100 @@
     if (btn) btn.setAttribute('aria-expanded',
       lightOpen && canLight(t) ? 'true' : 'false');
     if (!lightOpen || !canLight(t)) { panel.hidden = true; lightSig = ''; return; }
-    var luz = lightOf(t) || { on: false, radius: 4 };
-    var sig = t.id + '|' + JSON.stringify(luz);
+    var luz = lightOf(t) || { on: false, radius: 4, rangeM: 6, angle: 360,
+      direction: 0, edge: 'suave', kind: 'tocha' };
+    var sig = t.id + '|' + JSON.stringify(luz) + '|' + (t.heightM || 0);
     panel.hidden = false;
     if (sig === lightSig) return;
     lightSig = sig;
-    var tamanhos = [
-      { radius: 2, nome: 'Pequena', label: 'Luz pequena (2 casas)' },
-      { radius: 4, nome: 'Média', label: 'Luz média (4 casas)' },
-      { radius: 6, nome: 'Grande', label: 'Luz grande (6 casas)' },
-    ];
+    var outros = (S().tokens || []).filter(function (o) {
+      return o.id !== t.id && o.layer !== 'secret';
+    }).map(function (o) {
+      var casas = Math.hypot(o.x - t.x, o.y - t.y) / grid().size;
+      return { nome: o.name || 'token', m: casas * grid().metersPerCell };
+    }).sort(function (a, b) { return a.m - b.m; }).slice(0, 5);
+    function opcoes(valores, atual, fmt) {
+      return valores.map(function (v) {
+        return '<button type="button" class="light-size' + (v === atual ? ' on' : '') +
+          '" data-light-set="' + v + '" aria-pressed="' + (v === atual) + '">' +
+          fmt(v) + '</button>';
+      }).join('');
+    }
     panel.innerHTML =
-      '<div class="light-row"><span class="light-title">🔥 Tocha</span>' +
+      '<div class="light-row"><span class="light-title">🔦 Luz e visão</span>' +
       '<button type="button" class="btn' + (luz.on ? '' : ' primary') + '" id="light-toggle" ' +
-      'aria-pressed="' + luz.on + '">' +
-      (luz.on ? 'Apagar' : 'Acender') + '</button></div>' +
-      '<div class="light-sizes" role="group" aria-label="Tamanho da luz">' +
-      tamanhos.map(function (s) {
-        var on = luz.radius === s.radius;
-        return '<button type="button" class="light-size' + (on ? ' on' : '') +
-          '" data-light-radius="' + s.radius + '" aria-pressed="' + on +
-          '" aria-label="' + s.label + '" data-label="' + s.label + '">' +
-          s.nome + '<br><small>' + s.radius + ' casas</small></button>';
-      }).join('') + '</div>' +
+      'aria-pressed="' + luz.on + '">' + (luz.on ? 'Apagar' : 'Acender') + '</button>' +
+      '<button type="button" class="btn ghost" id="light-remove">Remover luz</button></div>' +
+      '<label class="light-slider">Alcance: <b>' + luz.rangeM + ' m</b>' +
+      '<input id="light-range" type="range" min="1.5" max="30" step="1.5" value="' + luz.rangeM + '"></label>' +
+      '<div class="light-sizes" role="group" aria-label="Tipo de luz" data-light-group="kind">' +
+      opcoes(['tocha', 'lanterna', 'sol', 'magica'], luz.kind, function (v) {
+        return { tocha: '🔥 Tocha', lanterna: '🔦 Lanterna', sol: '☀ Sol', magica: '✨ Mágica' }[v];
+      }) + '</div>' +
+      '<div class="light-sizes" role="group" aria-label="Ângulo da luz" data-light-group="angle">' +
+      opcoes([360, 120, 90, 60, 45], luz.angle, function (v) {
+        return v === 360 ? '◯ Volta toda' : '◐ Cone ' + v + '°';
+      }) + '</div>' +
+      (luz.angle < 360
+        ? '<label class="light-slider">Direção do cone: <b>' + luz.direction + '°</b>' +
+          '<input id="light-direction" type="range" min="0" max="359" step="5" value="' + luz.direction + '"></label>' +
+          '<div class="light-sizes"><button type="button" class="light-size" id="light-rot-l">↺ Girar -15°</button>' +
+          '<button type="button" class="light-size" id="light-rot-r">↻ Girar +15°</button></div>'
+        : '') +
+      '<div class="light-sizes" role="group" aria-label="Borda da luz" data-light-group="edge">' +
+      opcoes(['suave', 'pontilhada'], luz.edge, function (v) {
+        return v === 'suave' ? 'Borda suave' : 'Borda pontilhada';
+      }) + '</div>' +
+      '<label class="light-slider">Altura do token: <b>' + (t.heightM || 0) + ' m</b>' +
+      '<input id="token-height" type="range" min="0" max="15" step="0.5" value="' + (t.heightM || 0) + '"></label>' +
+      (outros.length
+        ? '<p class="light-note">Distâncias: ' + outros.map(function (o) {
+            return esc(o.nome) + ' a ' + o.m.toFixed(1).replace('.', ',') + ' m';
+          }).join(' · ') + '</p>'
+        : '') +
       '<p class="light-note">' + (luz.on
-        ? 'Acesa: ilumina ao redor e parede corta a luz.'
+        ? 'Acesa: revela ao redor e parede corta a luz. Com a visão dinâmica do mestre, jogador só vê o que o token dele ilumina.'
         : 'Apagada. Acende pra iluminar ao redor do token.') + '</p>';
+    function enviar(extra, rotulo) {
+      ajustarLuz(Object.assign({}, luz, extra, { on: true }), rotulo);
+    }
     $('#light-toggle').addEventListener('click', function () {
-      ajustarLuz({ on: !luz.on, radius: luz.radius },
-        luz.on ? 'apagar a tocha' : 'acender a tocha');
+      ajustarLuz(Object.assign({}, luz, { on: !luz.on }),
+        luz.on ? 'apagar a luz' : 'acender a luz');
     });
-    $$('[data-light-radius]', panel).forEach(function (b) {
-      b.addEventListener('click', function () {
-        var radius = +b.getAttribute('data-light-radius');
-        // escolher tamanho já acende: é o gesto natural de quem abre o painel
-        ajustarLuz({ on: true, radius: radius }, 'mudar o tamanho da luz');
+    $('#light-remove').addEventListener('click', function () {
+      ajustarLuz({ on: false, remove: true }, 'remover a luz');
+    });
+    $('#light-range').addEventListener('change', function (ev) {
+      enviar({ rangeM: +ev.target.value,
+        radius: Math.max(1, Math.round(+ev.target.value / grid().metersPerCell)) },
+        'mudar o alcance da luz');
+    });
+    var dir = $('#light-direction');
+    if (dir) dir.addEventListener('change', function (ev) {
+      enviar({ direction: +ev.target.value }, 'girar o cone');
+    });
+    var rl = $('#light-rot-l'), rr = $('#light-rot-r');
+    if (rl) rl.addEventListener('click', function () {
+      enviar({ direction: luz.direction - 15 }, 'girar o cone');
+    });
+    if (rr) rr.addEventListener('click', function () {
+      enviar({ direction: luz.direction + 15 }, 'girar o cone');
+    });
+    $$('[data-light-group]', panel).forEach(function (grupo) {
+      var campo = grupo.getAttribute('data-light-group');
+      $$('[data-light-set]', grupo).forEach(function (b) {
+        b.addEventListener('click', function () {
+          var valor = b.getAttribute('data-light-set');
+          var extra = {};
+          extra[campo] = campo === 'angle' ? +valor : valor;
+          enviar(extra, 'ajustar a luz');
+        });
       });
+    });
+    $('#token-height').addEventListener('change', function (ev) {
+      App.act('token.move', { id: t.id, tokenId: t.id, heightM: +ev.target.value },
+        'Não consegui mudar a altura.').catch(function () {});
     });
   }
 
