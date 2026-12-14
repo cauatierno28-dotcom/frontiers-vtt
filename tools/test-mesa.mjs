@@ -356,4 +356,13 @@ teste('gerador atrás do plugin', () => {
   assert.ok(js.includes("pluginOn('generator')") && js.includes('generatorSectionHtml'));
 });
 
+teste('desfazer é Ctrl+Z/Cmd+Z, não Alt+Z; botão Voltar segue', () => {
+  assert.ok(js.includes('(ev.ctrlKey || ev.metaKey)'));
+  assert.ok(js.includes('Ctrl+Z'));
+  assert.ok(!js.includes('Alt+Z'));
+  const html = readFileSync(join(aqui, '..', 'public', 'index.html'), 'utf8');
+  assert.ok(html.includes('id="undo-btn"') && html.includes('Voltar (Ctrl+Z)'));
+  assert.ok(!html.includes('Alt+Z'));
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');

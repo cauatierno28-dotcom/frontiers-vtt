@@ -120,7 +120,7 @@
     });
   }
 
-  /* ================= voltar (Alt+Z): só a última ação própria ================= */
+  /* ================= voltar (Ctrl+Z): só a última ação própria ================= */
   function registrarDesfazer(rotulo, desfazer) {
     if (undoing) return;
     undoStack.push({ rotulo: rotulo, desfazer: desfazer });
@@ -131,7 +131,7 @@
     var btn = $('#undo-btn'); if (!btn) return;
     btn.disabled = !undoStack.length;
     btn.setAttribute('data-label', undoStack.length
-      ? 'Voltar: ' + undoStack[undoStack.length - 1].rotulo + ' (Alt+Z)' : 'Voltar (Alt+Z)');
+      ? 'Voltar: ' + undoStack[undoStack.length - 1].rotulo + ' (Ctrl+Z)' : 'Voltar (Ctrl+Z)');
     btn.setAttribute('aria-label', btn.getAttribute('data-label'));
   }
   async function voltar() {
@@ -1279,7 +1279,7 @@
   /* ================= props de mapa =================
      Objetos de cena sob os tokens: medieval/cartoon (SVG próprio) ou imagem
      importada. Dono e mestre movem/redimensionam/apagam; secreta é do mestre;
-     espectador só vê. Alt+Z desfaz pôr/mover/redimensionar/camada/apagar. */
+     espectador só vê. Ctrl+Z desfaz pôr/mover/redimensionar/camada/apagar. */
   function props() { return S().props || []; }
   function currentProp(id) {
     return props().filter(function (p) { return p.id === id; })[0] || null;
@@ -5391,8 +5391,8 @@
     document.addEventListener('keydown', function (ev) {
       var alvo = ev.target;
       var digitando = alvo && (/INPUT|TEXTAREA|SELECT/.test(alvo.tagName) || alvo.isContentEditable);
-      if (!digitando && ev.altKey && !ev.ctrlKey && !ev.metaKey &&
-          String(ev.key).toLowerCase() === 'z') {
+      if (!digitando && (ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey &&
+          String(ev.key).toLowerCase() === 'z') { // Ctrl+Z / Cmd+Z
         ev.preventDefault(); voltar(); return;
       }
       if (ev.key === 'Escape') {
