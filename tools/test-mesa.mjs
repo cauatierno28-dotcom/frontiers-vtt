@@ -189,4 +189,40 @@ teste('biblioteca da conta: opcional, salvar e reusar entre mesas', () => {
   assert.ok(css.includes('.library-row') && css.includes('.library-kind'));
 });
 
+teste('segredo revelado: mestre guarda escondido e revela p/ tela de todos', () => {
+  const app = readFileSync(join(aqui, '..', 'public', 'js', 'app.js'), 'utf8');
+  assert.ok(html.includes('id="secret-pop"') && html.includes('id="secret-pop-close"'));
+  assert.ok(js.includes('Segredo revelado') && js.includes('hub-secret-title') &&
+    js.includes('hub-secret-add') && js.includes('data-secret-reveal') &&
+    js.includes('data-secret-remove') && js.includes('data-secret-view'));
+  assert.ok(js.includes("'secret.add'") && js.includes("'secret.reveal'") &&
+    js.includes("'secret.remove'") && js.includes('function renderSecrets') &&
+    js.includes('function showSecret'));
+  assert.ok(app.includes("addEventListener('secrets'") &&
+    app.includes('revealedSecretId'));
+  assert.ok(css.includes('#secret-pop') && css.includes('@keyframes secret-in') &&
+    /prefers-reduced-motion:reduce\)\{#secret-pop\.secret-in\{animation:none\}/.test(css));
+});
+
+teste('movimento suave: transform, interpolação remota, rAF e inércia', () => {
+  assert.ok(js.includes('function placeEl') &&
+    js.includes("translate3d(' + x + 'px,' + y + 'px,0) translate(-50%,-50%)"));
+  assert.ok(!js.includes("el.style.left = t.x") && !js.includes("el.style.left = prop.x"),
+    'token/prop não se movem mais por left/top');
+  assert.ok(js.includes('function animateElTo') && js.includes('dur: 190') &&
+    js.includes('Math.pow(1 - k, 3)'), 'easeOutCubic entre ecos do servidor');
+  assert.ok(js.includes('function scheduleView') && js.includes('function scheduleFogLight'),
+    'pan/pinça/zoom coalescem em 1 applyView por frame');
+  assert.ok(js.includes('function deslizarPan') && js.includes('panVel') &&
+    js.includes('reducedMotion()'), 'inércia do pan respeita reduced-motion');
+  assert.ok(js.includes('Math.exp(-Math.max(-240, Math.min(240, delta)) * 0.0016)'),
+    'zoom proporcional ao gesto, sem salto fixo');
+  assert.ok(js.includes('function renderNow') && js.includes('renderRAF'),
+    'render coalescido por frame');
+  assert.ok(js.includes('sigMapa === mapSig') && js.includes('sigChat === chatSig'),
+    'mapa/chat não redesenham quando nada mudou');
+  assert.ok(css.includes('@keyframes drawer-in') && css.includes('@keyframes pop-in') &&
+    css.includes('.token.dragging{cursor:grabbing;z-index:30!important;will-change:transform}'));
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');

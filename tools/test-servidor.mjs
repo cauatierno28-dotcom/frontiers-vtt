@@ -470,6 +470,48 @@ async function main() {
       { kind: "telegrama", title: "X" }, true);
     check("carta de pista: tipo inválido é 400", pistaInvalida.status === 400);
 
+    // --- segredo revelado ----------------------------------------------------
+    const segredoAna = await acao(base, code, ana.memberId, "secret.add",
+      { title: "Não pode" });
+    check("jogador guardando segredo recebe 403", segredoAna.status === 403);
+    const segredoEspia = await acao(base, code, espia.memberId, "secret.add",
+      { title: "Não pode" });
+    check("espectador guardando segredo recebe 403", segredoEspia.status === 403);
+    await acao(base, code, mestre, "secret.add",
+      { id: "traidor", title: "O traidor é o ferreiro", body: "Ele vendeu a rota ao culto." });
+    st = await estado(base, code, ana.memberId);
+    const stEspSegredo = await estado(base, code, espia.memberId);
+    const stMestreSegredo = await estado(base, code, mestre);
+    check("segredo escondido só existe para o mestre",
+      stMestreSegredo.secrets.some((s) => s.id === "traidor" && !s.revealed) &&
+      !st.secrets.some((s) => s.id === "traidor") &&
+      !stEspSegredo.secrets.some((s) => s.id === "traidor") &&
+      !JSON.stringify(st).includes("ferreiro") &&
+      !JSON.stringify(stEspSegredo).includes("ferreiro"));
+    await espera(200);
+    check("segredo escondido não vaza por SSE",
+      !JSON.stringify(sseBeto.eventos).includes("ferreiro") &&
+      !JSON.stringify(sseEspia.eventos).includes("ferreiro"));
+    const revelarJogador = await acao(base, code, ana.memberId, "secret.reveal",
+      { id: "traidor" });
+    check("jogador revelando segredo recebe 403", revelarJogador.status === 403);
+    await acao(base, code, mestre, "secret.reveal", { id: "traidor" });
+    const evSegredoBeto = await sseBeto.esperar((e) =>
+      e.event === "secrets" && e.data.revealedSecretId === "traidor");
+    const evSegredoEspia = await sseEspia.esperar((e) =>
+      e.event === "secrets" && e.data.revealedSecretId === "traidor");
+    st = await estado(base, code, beto.memberId);
+    check("segredo revelado chega a jogador e espectador por SSE e state",
+      !!evSegredoBeto && !!evSegredoEspia &&
+      st.secrets.some((s) => s.id === "traidor" && s.revealed &&
+        s.body.includes("culto")) &&
+      st.chat.some((m) => m.kind === "system" &&
+        m.text.includes("Segredo revelado")));
+    await acao(base, code, mestre, "secret.remove", { id: "traidor" });
+    st = await estado(base, code, beto.memberId);
+    check("secret.remove tira de todo mundo",
+      !st.secrets.some((s) => s.id === "traidor"));
+
     // --- ficha e magia -------------------------------------------------------
     const ficha = await acao(base, code, ana.memberId, "sheet.save", {
       sheet: { name: "Ana, a maga", ownerId: beto.memberId,

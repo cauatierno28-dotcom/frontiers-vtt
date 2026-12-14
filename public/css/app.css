@@ -130,7 +130,8 @@ label.check input{width:22px;height:22px;min-height:0;margin:0;accent-color:var(
 .token.mine{border-color:var(--copper2)}
 .token.secret{border-color:var(--purple2);border-style:dashed;opacity:.92}
 .token.selected{box-shadow:0 0 0 3px var(--purple2),0 12px 30px rgba(0,0,0,.6)}
-.token.dragging{cursor:grabbing;z-index:30!important}
+.token.dragging{cursor:grabbing;z-index:30!important;will-change:transform}
+.prop.dragging{will-change:transform}
 .token:not(.draggable){cursor:default}
 
 /* props de mapa: objetos de cena sob os tokens, sem círculo de token */
@@ -417,6 +418,23 @@ input[type="range"]{width:100%;min-height:44px;accent-color:var(--purple)}
 .clue-bubble.other{align-self:flex-end;border-radius:16px 16px 5px 16px;
   background:linear-gradient(135deg,var(--purple),#5a3fe0);color:#fff}
 
+/* segredo revelado: cartão discreto no centro, entrada suave */
+#secret-pop{position:absolute;z-index:56;left:50%;top:50%;transform:translate(-50%,-50%);
+  width:min(430px,calc(100vw - 1.6rem));max-height:82dvh;overflow-y:auto;
+  background:linear-gradient(180deg,#1d1436,#120a24);border:1px solid rgba(166,139,255,.8);
+  border-radius:20px;box-shadow:0 0 0 1px rgba(123,92,255,.25),0 18px 60px rgba(0,0,0,.65),0 0 42px rgba(123,92,255,.35);
+  padding:1.3rem}
+#secret-pop.secret-in{animation:secret-in .55s cubic-bezier(.2,.9,.25,1)}
+@keyframes secret-in{from{opacity:0;transform:translate(-50%,-46%) scale(.96)}
+  to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
+#secret-pop-close{position:absolute;top:.6rem;right:.6rem;width:44px;height:44px}
+#secret-pop h3{margin:.1rem 2.6rem .5rem 0;font-size:1.35rem;color:var(--copper2)}
+#secret-pop p{white-space:pre-wrap;overflow-wrap:anywhere}
+.secret-card{position:relative;border:1px solid rgba(166,139,255,.5);border-radius:16px;
+  padding:1.05rem 1.1rem;background:radial-gradient(420px 220px at 50% 0%,rgba(139,92,246,.35),transparent 65%),
+  linear-gradient(165deg,rgba(58,35,110,.55),rgba(13,7,32,.92) 62%)}
+@media (prefers-reduced-motion:reduce){#secret-pop.secret-in{animation:none}}
+
 #toast{position:fixed;z-index:100;left:50%;transform:translateX(-50%);
   bottom:calc(6.2rem + var(--safe-b));max-width:min(480px,92vw);text-align:center;
   background:rgba(13,7,32,.96);border:1px solid var(--copper);color:var(--ink);
@@ -612,3 +630,15 @@ input[type="range"]{width:100%;min-height:44px;accent-color:var(--purple)}
 .journal-entry p{flex:1;margin:0;line-height:1.45}
 .journal-meta{display:block;margin-top:.35rem;font-size:.78rem;color:var(--muted,#a99fd0)}
 .journal-entry .journal-meta{margin-top:.15rem;white-space:nowrap}
+
+/* movimento suave: gavetas e cartoes entram deslizando de leve */
+@keyframes drawer-in{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
+.drawer:not([hidden]){animation:drawer-in .22s cubic-bezier(.2,.9,.25,1)}
+@keyframes pop-in{from{opacity:0;transform:translate(-50%,-46%) scale(.97)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
+#handout-pop:not([hidden]){animation:pop-in .3s cubic-bezier(.2,.9,.25,1)}
+@keyframes tools-in{from{opacity:0;transform:translate(-50%,10px)}to{opacity:1;transform:translate(-50%,0)}}
+#token-tools:not([hidden]),#ini-call:not([hidden]),#grp-call:not([hidden]){animation:tools-in .2s cubic-bezier(.2,.9,.25,1)}
+@media (prefers-reduced-motion:reduce){
+  .drawer:not([hidden]),#handout-pop:not([hidden]),
+  #token-tools:not([hidden]),#ini-call:not([hidden]),#grp-call:not([hidden]){animation:none}
+}

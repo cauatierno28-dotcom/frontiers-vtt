@@ -25,6 +25,7 @@
   var visionLocal = null;      // null = segue estado/paredes; true/false = escolha do mestre
   var chatSeen = 0, chatInit = false, chatTo = ''; // '' = todos; id = sussurro
   var handoutsSeen = null;     // Set de ids já conhecidos (p/ pop só de pista nova)
+  var secretsSeen = null;      // ids de segredos já revelados vistos (pop só na revelação)
   var musicSrc = null, ambienceSrc = null, musicMuted = false;
   var musicVolume = 0.8, ambienceVolume = 0.6; // volume é de cada pessoa
   try {
@@ -168,7 +169,60 @@
     return walls().length > 0; // parede desenhada = visão bloqueada p/ jogador
   }
 
-  /* ================= vista (pan/zoom) ================= */
+  /* ================= vista (pan/zoom) =================
+     Suavizacao: pan/pinca/zoom coalescem em 1 applyView por frame (rAF),
+     token/prop/ping se movem por transform (sem layout) e movimento
+     remoto interpola entre os ecos do servidor (~160ms) em vez de pular. */
+  var viewRAF = null, fogLightRAF = null, animRAF = null;
+  function scheduleView() {
+    if (viewRAF) return;
+    viewRAF = requestAnimationFrame(function () { viewRAF = null; applyView(); });
+  }
+  function scheduleFogLight() {
+    if (fogLightRAF) return;
+    fogLightRAF = requestAnimationFrame(function () {
+      fogLightRAF = null; drawFog(); drawLight();
+    });
+  }
+  function placeEl(el, x, y) {
+    el._pos = { x: x, y: y };
+    el.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0) translate(-50%,-50%)';
+  }
+  function animateElTo(el, x, y) {
+    var atual = el._pos;
+    if (!atual || reducedMotion() ||
+        Math.hypot(x - atual.x, y - atual.y) > 1500 ||
+        Math.hypot(x - atual.x, y - atual.y) < 0.5) {
+      el._anim = null; placeEl(el, x, y); return;
+    }
+    if (el._anim && el._anim.para.x === x && el._anim.para.y === y) return;
+    el._anim = { de: { x: atual.x, y: atual.y }, para: { x: x, y: y },
+      inicio: performance.now(), dur: 190 };
+    if (!animRAF) animRAF = requestAnimationFrame(passoAnimacao);
+  }
+  function passoAnimacao(agora) {
+    animRAF = null;
+    var ativo = false, tokenMexeu = false;
+    [tokenEls, propEls].forEach(function (mapa, indice) {
+      Object.keys(mapa).forEach(function (id) {
+        var el = mapa[id], a = el._anim;
+        if (!a) return;
+        var k = Math.min(1, (agora - a.inicio) / a.dur);
+        var e = 1 - Math.pow(1 - k, 3); // easeOutCubic
+        placeEl(el, a.de.x + (a.para.x - a.de.x) * e,
+          a.de.y + (a.para.y - a.de.y) * e);
+        if (indice === 0) tokenMexeu = true;
+        if (k < 1) ativo = true; else el._anim = null;
+      });
+    });
+    if (tokenMexeu) { drawFog(); } // visao acompanha; luz ja tem rAF proprio
+    if (ativo) animRAF = requestAnimationFrame(passoAnimacao);
+  }
+  function posExibida(t) {
+    if (dragging && dragging.id === t.id) return { x: dragging.x, y: dragging.y };
+    var el = tokenEls[t.id];
+    return el && el._pos ? el._pos : { x: t.x, y: t.y };
+  }
   function applyView() {
     $('#world').style.transform =
       'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.scale + ')';
@@ -177,6 +231,7 @@
     if (typeof renderAreas === 'function') renderAreas();
   }
   function fitView() {
+    if (viewRAF) { cancelAnimationFrame(viewRAF); viewRAF = null; }
     var stage = $('#stage'), r = stage.getBoundingClientRect();
     if (!r.width) return;
     view.scale = Math.min(r.width / world.w, r.height / world.h) * 0.98;
@@ -190,7 +245,7 @@
     view.x = cx - (cx - view.x) * k;
     view.y = cy - (cy - view.y) * k;
     view.scale = next;
-    applyView();
+    scheduleView();
   }
   function screenToWorld(cx, cy) {
     var r = $('#stage').getBoundingClientRect();
@@ -230,8 +285,16 @@
     if (dsvg) { dsvg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
       dsvg.style.width = w + 'px'; dsvg.style.height = h + 'px'; }
   }
+  var mapSig = '';
   function drawMap() {
     var c = $('#map-canvas'); if (!c.width) sizeWorld(world.w, world.h);
+    var sigMapa = [mapImgSrc || '', !!mapImg, world.w, world.h,
+      JSON.stringify(grid()), JSON.stringify(S().walls || []),
+      JSON.stringify(S().doors || []), JSON.stringify(draft || null),
+      (S().tokens || []).length, (S().props || []).length,
+      Math.round(view.scale * 20)].join('|');
+    if (sigMapa === mapSig) return;
+    mapSig = sigMapa;
     var ctx = c.getContext('2d'), g = grid();
     ctx.clearRect(0, 0, world.w, world.h);
     if (mapImg) ctx.drawImage(mapImg, 0, 0, world.w, world.h);
@@ -412,6 +475,7 @@
     var origins = isMaster() ? toks
       : toks.filter(function (t) { return t.ownerId === me().id; });
     if (!origins.length) origins = toks;
+    origins = origins.map(function (t) { var p = posExibida(t); return { x: p.x, y: p.y }; });
     if (!origins.length) return;
     var radius = Math.max(grid().size * 9, 480);
     ctx.fillStyle = isMaster() ? 'rgba(6,12,10,.34)' : 'rgba(4,10,8,.90)';
@@ -445,8 +509,7 @@
       var l = lightOf(t);
       return l && l.on && (isMaster() || t.layer !== 'secret');
     }).map(function (t) {
-      var pos = dragging && dragging.id === t.id
-        ? { x: dragging.x, y: dragging.y } : { x: t.x, y: t.y };
+      var pos = posExibida(t);
       return { x: pos.x, y: pos.y, radius: lightOf(t).radius * grid().size, id: t.id };
     });
   }
@@ -723,9 +786,7 @@
       if (!el) { el = buildToken(t); tokenEls[t.id] = el; layer.appendChild(el); }
       var size = tokenSize(t);
       el.style.width = size + 'px'; el.style.height = size + 'px';
-      if (!dragging || dragging.id !== t.id) {
-        el.style.left = t.x + 'px'; el.style.top = t.y + 'px';
-      }
+      if (!dragging || dragging.id !== t.id) animateElTo(el, t.x, t.y);
       el.style.zIndex = t.layer === 'secret' ? 20 : t.layer === 'map' ? 5 : 15;
       el.classList.toggle('mine', t.ownerId === me().id);
       el.classList.toggle('secret', t.layer === 'secret');
@@ -858,9 +919,8 @@
         y = Math.round((y - g.offsetY) / g.size) * g.size + g.offsetY;
       }
       dragging.x = x; dragging.y = y; dragging.moved = true;
-      el.style.left = x + 'px'; el.style.top = y + 'px';
-      drawFog();
-      drawLight();
+      el._anim = null; placeEl(el, x, y);
+      scheduleFogLight();
       var now = Date.now();
       if (now - dragging.lastSent > 160) {
         dragging.lastSent = now;
@@ -1207,9 +1267,7 @@
       if (!el) { el = buildProp(prop); propEls[prop.id] = el; layer.appendChild(el); }
       var size = Math.max(24, Math.min(600, +prop.size || 96));
       el.style.width = size + 'px'; el.style.height = size + 'px';
-      if (!propDragging || propDragging.id !== prop.id) {
-        el.style.left = prop.x + 'px'; el.style.top = prop.y + 'px';
-      }
+      if (!propDragging || propDragging.id !== prop.id) animateElTo(el, prop.x, prop.y);
       el.classList.toggle('secret', prop.layer === 'secreta');
       el.classList.toggle('draggable', canEditProp(prop));
       el.classList.toggle('selected', prop.id === selectedPropId);
@@ -1264,7 +1322,7 @@
         y = Math.round((y - g.offsetY) / g.size) * g.size + g.offsetY;
       }
       propDragging.x = x; propDragging.y = y; propDragging.moved = true;
-      el.style.left = x + 'px'; el.style.top = y + 'px';
+      el._anim = null; placeEl(el, x, y);
       var agora = Date.now();
       if (agora - propDragging.lastSent > 160) {
         propDragging.lastSent = agora;
@@ -1376,14 +1434,21 @@
   }
 
   /* ================= presença / topo / cortina ================= */
+  var topSig = '';
   function renderTop() {
     $('#room-code-label').textContent = App.roomCode() || '';
-    $('#presence').innerHTML = members().map(function (m) {
+    var sigTopo = members().map(function (m) {
+      return m.id + m.name + m.role + (m.online ? '1' : '0');
+    }).join('|');
+    if (sigTopo !== topSig) {
+      topSig = sigTopo;
+      $('#presence').innerHTML = members().map(function (m) {
       var master = ['mestre', 'master', 'host', 'gm'].indexOf(m.role) >= 0;
-      return '<span class="presence-dot' + (master ? ' master' : '') + '" title="' +
-        esc(m.name) + ' · ' + esc(roleLabel(m.role)) + '"><i>' +
-        esc((m.name || '?').charAt(0).toUpperCase()) + '</i><span>' + esc(m.name) + '</span></span>';
-    }).join('');
+        return '<span class="presence-dot' + (master ? ' master' : '') + '" title="' +
+          esc(m.name) + ' · ' + esc(roleLabel(m.role)) + '"><i>' +
+          esc((m.name || '?').charAt(0).toUpperCase()) + '</i><span>' + esc(m.name) + '</span></span>';
+      }).join('');
+    }
     var curtainOn = !!S().curtain;
     $('#curtain').hidden = !(curtainOn && !isMaster()); // opaca p/ jogador; mestre continua vendo a cena
   }
@@ -1405,9 +1470,15 @@
     if (input) input.placeholder = chatTo
       ? 'Sussurrar para ' + (memberName(chatTo) || 'alguém') + '…' : 'Fala aí…';
   }
+  var chatSig = '';
   function renderChat() {
     syncChatTo();
     var log = $('#chat-log'), msgs = S().chat || [];
+    var sigChat = msgs.length + '|' +
+      (msgs.length ? msgs[msgs.length - 1].id : '') + '|' +
+      ($('#drawer-chat').hidden ? 'fechado' : 'aberto') + '|' + (me().id || '');
+    if (sigChat === chatSig && chatInit) { updateBadge(msgs.length); return; }
+    chatSig = sigChat;
     var nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 90;
     log.innerHTML = msgs.map(function (m) {
       var fromId = m.authorId || m.from || m.memberId;
@@ -1479,6 +1550,37 @@
       $('#handout-pop-body').innerHTML = handoutCard(h);
       $('#handout-pop').hidden = false;
     }
+  }
+
+  /* ================= segredo revelado ================= */
+  function secretCard(s) {
+    var body = s.body || s.text || '';
+    var inner = body ? body.split(/\n\s*\n/).filter(Boolean).map(function (par) {
+      return '<p>' + esc(par) + '</p>';
+    }).join('') : '';
+    return '<article class="secret-card">' +
+      '<span class="clue-kind">🔓 Segredo revelado</span>' +
+      '<h3>' + esc(s.title || 'Segredo') + '</h3>' + inner + '</article>';
+  }
+  function showSecret(s) {
+    var pop = $('#secret-pop');
+    if (!pop || !s) return;
+    $('#secret-pop-body').innerHTML = secretCard(s);
+    pop.hidden = false;
+    pop.classList.remove('secret-in');
+    void pop.offsetWidth; // reinicia a animação de entrada
+    pop.classList.add('secret-in');
+  }
+  function renderSecrets() {
+    var list = (S().secrets || []).filter(function (s) { return s.revealed; });
+    if (secretsSeen === null) {
+      secretsSeen = {};
+      list.forEach(function (s) { secretsSeen[s.id] = 1; });
+      return;
+    }
+    var fresh = list.filter(function (s) { return !secretsSeen[s.id]; });
+    list.forEach(function (s) { secretsSeen[s.id] = 1; });
+    if (fresh.length) showSecret(fresh[fresh.length - 1]); // tela de todos, mestre incluído
   }
 
   /* ================= música + som de ambiente ================= */
@@ -2129,7 +2231,7 @@
           rotuloSvg(d.x, d.y, areaRotulo(d));
       }
     }
-    svg.innerHTML = html;
+    if (svg._html !== html) { svg._html = html; svg.innerHTML = html; }
     var del = $('#measure-delete');
     if (del) {
       var sel = areas().filter(function (a) { return a.id === selectedAreaId; })[0];
@@ -2288,7 +2390,7 @@
       pingEls[ping.authorId] = el;
       layer.appendChild(el);
     }
-    el.style.left = ping.x + 'px'; el.style.top = ping.y + 'px';
+    placeEl(el, ping.x, ping.y);
     el.style.setProperty('--ping-cor', ping.color || '#a68bff');
     el.querySelector('.ping-name').textContent = ping.authorName || '';
     el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
@@ -2469,7 +2571,7 @@
         '" stroke="' + esc(drawDraft.color) + '" stroke-width="' +
         drawDraft.width + '"></path>';
     }
-    svg.innerHTML = html;
+    if (svg._html !== html) { svg._html = html; svg.innerHTML = html; }
     var btn = $('#draw-btn');
     if (btn) btn.hidden = isSpectator(); // espectador só vê
   }
@@ -3042,6 +3144,7 @@
     var st = S(), master = isMaster();
     var sig = JSON.stringify([master, isSpectator(), members().map(function (m) { return m.id + m.role; }),
       (st.handouts || []).map(function (h) { return h.id + clueKind(h) + JSON.stringify(h.revealedTo || []); }),
+      (st.secrets || []).map(function (s) { return s.id + (s.revealed ? '1' : '0'); }),
       st.curtain, normWeather(st.weather), weatherOn, JSON.stringify(st.calendar || null), JSON.stringify(st.journal || null), st.public, grid(), activeLayer, tool, visionOn(),
       !!(st.music && (st.music.url || st.music.src || typeof st.music === 'string')), JSON.stringify(st.shop || {}), meuDinheiro(), !!(st.ambience && st.ambience.url), st.ambience && st.ambience.name, propStyle, selectedId, selectedPropId,
       App.account ? (App.account() ? App.account().id + ':' + (App.account().library || []).map(function (i) { return i.id + i.name; }).join(',') : 'sem-conta') : 'sem-conta']);
@@ -3177,6 +3280,37 @@
         '<div class="hub-row">' + fileBtn('hub-handout-file', 'Imagem da pista', 'image/*') +
         '<button type="button" class="btn" id="hub-handout-add">Guardar escondida</button>' +
         '<button type="button" class="btn primary" id="hub-handout-add-reveal">Criar e revelar</button></div>';
+    }
+    html += '</section>';
+
+    // segredo revelado: mestre guarda escondido, revela p/ tela de todos
+    var secrets = st.secrets || [];
+    html += '<section class="hub-section"><h3>🔒 Segredo revelado</h3>';
+    if (secrets.length) {
+      html += secrets.map(function (s) {
+        var status = s.revealed ? 'revelado para todos' : 'escondido — só você vê';
+        return '<div class="handout-row">' +
+          '<span class="who"><b>' + esc(s.title || 'Segredo') + '</b><span>' +
+          esc(status) + '</span></span>' +
+          (s.revealed
+            ? '<button type="button" class="btn small" data-secret-view="' + esc(s.id) + '">Ver</button>'
+            : '') +
+          (master && !s.revealed
+            ? '<button type="button" class="btn small primary" data-secret-reveal="' + esc(s.id) + '">Revelar</button>'
+            : '') +
+          (master ? '<button type="button" class="btn small danger" data-secret-remove="' + esc(s.id) + '">Apagar</button>' : '') +
+          '</div>';
+      }).join('');
+    } else {
+      html += '<p class="muted">' + (master
+        ? 'Nenhum segredo guardado ainda.'
+        : 'Nenhum segredo revelado ainda.') + '</p>';
+    }
+    if (master) {
+      html += '<label>Título do segredo<input id="hub-secret-title" maxlength="80" placeholder="Ex.: O traidor é…"></label>' +
+        '<label>Texto<textarea id="hub-secret-text" maxlength="2000" placeholder="O que aparece na tela de todos quando revelar…"></textarea></label>' +
+        '<div class="hub-row"><button type="button" class="btn" id="hub-secret-add">Guardar escondido</button></div>' +
+        '<p class="muted" style="margin:.2rem 0">Escondido, ninguém sabe que existe. Revelar mostra na tela de todos.</p>';
     }
     html += '</section>';
 
@@ -3569,6 +3703,38 @@
     on('hub-handout-add', 'click', function () { addHandout(false); });
     on('hub-handout-add-reveal', 'click', function () { addHandout(true); });
 
+    $$('[data-secret-view]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var s = (S().secrets || []).filter(function (x) {
+          return x.id === b.getAttribute('data-secret-view');
+        })[0];
+        if (s) showSecret(s);
+      });
+    });
+    $$('[data-secret-reveal]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-secret-reveal');
+        App.act('secret.reveal', { id: id, secretId: id }, 'Não consegui revelar o segredo.')
+          .catch(function () {});
+      });
+    });
+    $$('[data-secret-remove]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-secret-remove');
+        App.act('secret.remove', { id: id, secretId: id }, 'Não consegui apagar o segredo.')
+          .catch(function () {});
+      });
+    });
+    on('hub-secret-add', 'click', function () {
+      var title = ($('#hub-secret-title').value || '').trim();
+      var text = ($('#hub-secret-text').value || '').trim();
+      if (!title) { App.toast('Escreve um título pro segredo.'); return; }
+      App.api('secret.add', { title: title, body: text }).then(function () {
+        App.toast('Segredo guardado (escondido).');
+        buildHub(true);
+      }).catch(function (e) { App.toast(e.message || 'Não consegui guardar o segredo.'); });
+    });
+
     $$('[data-shop-buy]').forEach(function (b) {
       b.addEventListener('click', function () {
         App.act('shop.buy', { itemId: b.getAttribute('data-shop-buy') },
@@ -3734,8 +3900,31 @@
   }
   function wireStage() {
     var stage = $('#stage'), pointers = {}, pinch = null, panStart = null, tapStart = null;
+    var panVel = null, inertiaRAF = null; // deslize do pan ao soltar (sem reduced-motion)
+    function pararInercia() {
+      if (inertiaRAF) { cancelAnimationFrame(inertiaRAF); inertiaRAF = null; }
+      panVel = null;
+    }
+    function deslizarPan() {
+      if (!panVel || reducedMotion()) { panVel = null; return; }
+      var ultimo = performance.now();
+      var passo = function (agora) {
+        inertiaRAF = null;
+        if (!panVel) return;
+        var dt = Math.min(50, agora - ultimo); ultimo = agora;
+        view.x += panVel.x * dt; view.y += panVel.y * dt;
+        var atrito = Math.pow(0.0028, dt / 1000); // para em ~meio segundo
+        panVel.x *= atrito; panVel.y *= atrito;
+        applyView();
+        if (Math.hypot(panVel.x, panVel.y) > 0.02)
+          inertiaRAF = requestAnimationFrame(passo);
+        else panVel = null;
+      };
+      inertiaRAF = requestAnimationFrame(passo);
+    }
     var longTimer = null, longPing = false;
     stage.addEventListener('pointerdown', function (ev) {
+      pararInercia();
       pointers[ev.pointerId] = { x: ev.clientX, y: ev.clientY };
       stage.setPointerCapture(ev.pointerId);
       var pts = Object.values(pointers);
@@ -3770,7 +3959,8 @@
                   cx: (pts[0].x + pts[1].x) / 2, cy: (pts[0].y + pts[1].y) / 2 };
         panStart = null; tapStart = null;
       } else {
-        panStart = { x: ev.clientX, y: ev.clientY, vx: view.x, vy: view.y };
+        panStart = { x: ev.clientX, y: ev.clientY, vx: view.x, vy: view.y,
+          px: ev.clientX, py: ev.clientY, pt: performance.now(), velX: 0, velY: 0 };
         tapStart = { x: ev.clientX, y: ev.clientY, t: Date.now() };
         stage.classList.add('panning');
         // segurar no mapa (sem o modo apontar) também pinga, estilo Pointer
@@ -3826,11 +4016,19 @@
         view.x += (pts[0].x + pts[1].x) / 2 - pinch.cx;
         view.y += (pts[0].y + pts[1].y) / 2 - pinch.cy;
         pinch = { d: d, cx: (pts[0].x + pts[1].x) / 2, cy: (pts[0].y + pts[1].y) / 2 };
-        applyView();
+        scheduleView();
       } else if (panStart && tool === 'move' && !measureOn && !pingOn && !drawOn && !fogOn) {
         view.x = panStart.vx + (ev.clientX - panStart.x);
         view.y = panStart.vy + (ev.clientY - panStart.y);
-        applyView();
+        var agoraPan = performance.now(), dtPan = agoraPan - panStart.pt;
+        if (dtPan > 0) { // velocidade suavizada p/ inercia ao soltar
+          panStart.velX = panStart.velX * .7 +
+            ((ev.clientX - panStart.px) / dtPan) * .3;
+          panStart.velY = panStart.velY * .7 +
+            ((ev.clientY - panStart.py) / dtPan) * .3;
+          panStart.px = ev.clientX; panStart.py = ev.clientY; panStart.pt = agoraPan;
+        }
+        scheduleView();
       }
     });
     function endPointer(ev) {
@@ -3873,9 +4071,16 @@
       if (measureDraft && ev.type === 'pointercancel') measureDraft = null;
       var wasTap = tapStart && Date.now() - tapStart.t < 400 &&
         Math.hypot(ev.clientX - tapStart.x, ev.clientY - tapStart.y) < 9;
+      var velocidadePan = panStart && ev.type === 'pointerup' &&
+        performance.now() - panStart.pt < 90 &&
+        Math.hypot(panStart.velX, panStart.velY) > 0.25
+        ? { x: panStart.velX, y: panStart.velY } : null;
       delete pointers[ev.pointerId];
       if (Object.keys(pointers).length < 2) pinch = null;
-      if (!Object.keys(pointers).length) { panStart = null; stage.classList.remove('panning'); }
+      if (!Object.keys(pointers).length) {
+        panStart = null; stage.classList.remove('panning');
+        if (velocidadePan) { panVel = velocidadePan; deslizarPan(); }
+      }
       if (wasTap && ev.type === 'pointerup' && !drawOn) {
         if (!stageTap(screenToWorld(ev.clientX, ev.clientY))) { select(null); selectProp(null); }
       }
@@ -3885,8 +4090,12 @@
     stage.addEventListener('pointercancel', endPointer);
     stage.addEventListener('wheel', function (ev) {
       ev.preventDefault();
+      pararInercia();
       var r = stage.getBoundingClientRect();
-      zoomAt(ev.clientX - r.left, ev.clientY - r.top, ev.deltaY < 0 ? 1.12 : 0.89);
+      var delta = ev.deltaMode === 1 ? ev.deltaY * 33
+        : ev.deltaMode === 2 ? ev.deltaY * r.height : ev.deltaY;
+      var fator = Math.exp(-Math.max(-240, Math.min(240, delta)) * 0.0016);
+      zoomAt(ev.clientX - r.left, ev.clientY - r.top, fator);
     }, { passive: false });
     document.addEventListener('keydown', function (ev) {
       var alvo = ev.target;
@@ -3911,7 +4120,14 @@
   }
 
   /* ================= montagem ================= */
+  var renderRAF = null;
   function render() {
+    if (renderRAF) return;
+    renderRAF = requestAnimationFrame(function () {
+      renderRAF = null; renderNow();
+    });
+  }
+  function renderNow() {
     if ($('#table').hidden) return;
     ensureMapImage();
     renderTop();
@@ -3930,6 +4146,7 @@
     var fogBtn = $('#fog-btn'); if (fogBtn) fogBtn.hidden = !isMaster();
     if (!isMaster() && fogOn) setFog(false);
     renderHandouts();
+    renderSecrets();
     renderMusic();
     setWeather(normWeather(S().weather));
     drawFog();
@@ -4007,6 +4224,7 @@
       }
     });
     $('#handout-pop-close').addEventListener('click', function () { $('#handout-pop').hidden = true; });
+    $('#secret-pop-close').addEventListener('click', function () { $('#secret-pop').hidden = true; });
 
     $('#chat-to').addEventListener('change', function (ev) {
       chatTo = ev.target.value || '';

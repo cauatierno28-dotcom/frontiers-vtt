@@ -294,6 +294,20 @@
         } catch (e) {}
       });
     });
+    es.addEventListener('secrets', function (ev) {
+      try {
+        var d = JSON.parse(ev.data);
+        if (!state || !d || !Array.isArray(d.secrets)) return;
+        var chat = state.chat || [];
+        if (d.message && d.message.id && !chat.some(function (m) { return m.id === d.message.id; }))
+          chat = chat.concat([d.message]);
+        state = Object.assign({}, state, { secrets: d.secrets, chat: chat,
+          revision: d.revision != null ? d.revision : state.revision });
+        listeners.slice().forEach(function (fn) {
+          try { fn(state, 'secrets', d.revealedSecretId || null); } catch (e) {}
+        });
+      } catch (e) {}
+    });
     es.addEventListener('shop', function (ev) {
       try {
         var d = JSON.parse(ev.data);

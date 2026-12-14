@@ -113,6 +113,7 @@ function novaSala(name, pub) {
     walls: [], // {x1,y1,x2,y2}
     doors: [], // {id,x,y,open}
     handouts: [], // cartas de pista {id,kind,title,body,image,revealedTo:"todos"|[],revealedRevision}
+    secrets: [], // segredos do mestre {id,title,body,revealed,revealedAt} — escondido só existe p/ mestre
     sheets: {}, // ownerId -> ficha (do personagem, não da cena)
     weather: null, // {kind}
     music: null, // {url,playing,loop,startedAt}
@@ -221,6 +222,7 @@ function carregar() {
         t.light = normalizarLuz(t.light) ?? null;
       }
       room.handouts ||= []; room.sheets ||= {}; room.chat ||= [];
+      room.secrets = normalizarSegredos(room.secrets);
       room.rolls ||= []; room.processed ||= {}; room.areas ||= [];
       room.drawings = normalizarDesenhos(room.drawings);
       room.props = normalizarProps(room.props);
@@ -502,6 +504,38 @@ function handoutVisivel(member, room, handout) {
   if (room.curtain && room.curtainSinceRevision !== null &&
       (handout.revealedRevision ?? 0) >= room.curtainSinceRevision) return false;
   return true;
+}
+
+// Segredo revelado (simples): o mestre guarda título/texto escondido e
+// revela para a tela de todos quando quiser. Não revelado, só o mestre
+// recebe — jogador/espectador nem sabe que existe (state, SSE, resposta).
+// Revelar é ato explícito do mestre: aparece mesmo com a cortina fechada.
+const MAX_SEGREDOS = 50;
+function normalizarSegredos(bruto) {
+  if (!Array.isArray(bruto)) return [];
+  const out = [];
+  for (const s of bruto) {
+    if (!isObj(s) || typeof s.id !== "string" || !s.id) continue;
+    const title = str(s.title, 200);
+    if (!title) continue;
+    out.push({
+      id: s.id.slice(0, 80), title,
+      body: typeof s.body === "string" ? s.body.slice(0, 20000) : "",
+      revealed: !!s.revealed,
+      revealedAt: s.revealed && typeof s.revealedAt === "string" ? s.revealedAt : null,
+      createdAt: typeof s.createdAt === "string" ? s.createdAt : now(),
+    });
+    if (out.length >= MAX_SEGREDOS) break;
+  }
+  return out;
+}
+const segredoPara = (segredo) => clone(segredo);
+function segredoVisivel(member, segredo) {
+  return ehMestre(member) || !!segredo.revealed;
+}
+function segredosPara(member, room) {
+  return normalizarSegredos(room.secrets)
+    .filter((s) => segredoVisivel(member, s)).map(segredoPara);
 }
 
 // ------------------------------------------------------------- iniciativa
@@ -1035,6 +1069,7 @@ function estadoPara(member, room) {
     walls: cortina ? [] : clone(room.walls),
     doors: cortina ? [] : clone(room.doors),
     handouts: room.handouts.filter((h) => handoutVisivel(member, room, h)).map(handoutPara),
+    secrets: segredosPara(member, room),
     sheets: clone(room.sheets),
     weather: clone(room.weather),
     music: clone(room.music),
@@ -1162,7 +1197,8 @@ function registrarRolagem(room, member, roll, textoChat) {
 
 const ACOES_MESTRE = new Set([
   "map.set", "curtain", "walls.set", "handout.add", "handout.reveal",
-  "handout.remove", "weather", "music", "ambience", "calendar", "journal.summary", "public", "kick",
+  "handout.remove", "secret.add", "secret.reveal", "secret.remove",
+  "weather", "music", "ambience", "calendar", "journal.summary", "public", "kick",
   "initiative.next", "initiative.clear", "initiative.call", "initiative.rollNpcs", "initiative.timer",
   "groupRoll.call", "groupRoll.rollNpcs", "groupRoll.close", "groupRoll.clear", "fog.set", "fog.paint", "fog.clear", "clock.add", "clock.set", "clock.remove",
   "macro.confirm", "macro.reject", "shop.add", "shop.remove",
@@ -1745,6 +1781,73 @@ function aplicarAcao(room, member, type, payload) {
         resposta: { handout: handoutPara(existente), handoutId: id },
         evento: type,
         montar: (m) => (handoutVisivel(m, room, existente) ? { handout: handoutPara(existente) } : null),
+      };
+    }
+
+    case "secret.add":
+    case "secret.reveal":
+    case "secret.remove": {
+      // Só mestre (ACOES_MESTRE). Escondido nunca é montado p/ jogador.
+      room.secrets = normalizarSegredos(room.secrets);
+      const bruto = isObj(payload.secret) ? payload.secret : payload;
+      const id = str(bruto.id ?? payload.secretId, 80) ||
+        (type === "secret.add" ? uid() : null);
+      if (!id) throw bad("Segredo precisa de id.");
+      const existente = room.secrets.find((s) => s.id === id) || null;
+
+      if (type === "secret.add") {
+        if (existente) throw new HttpError(409, "Já existe um segredo com esse id.", "conflito");
+        if (room.secrets.length >= MAX_SEGREDOS)
+          throw bad(`Segredos demais nesta mesa (máx. ${MAX_SEGREDOS}).`);
+        const title = str(bruto.title, 200);
+        if (!title) throw bad("Segredo precisa de title.");
+        const bodyBruto = typeof bruto.body === "string" ? bruto.body : bruto.text;
+        const segredo = {
+          id, title,
+          body: typeof bodyBruto === "string" ? bodyBruto.slice(0, 20000) : "",
+          revealed: false, revealedAt: null, createdAt: now(),
+        };
+        room.secrets.push(segredo);
+        return {
+          resposta: { secret: segredoPara(segredo), secretId: id },
+          evento: "secrets",
+          montar: (m) => (segredoVisivel(m, segredo)
+            ? { secrets: segredosPara(m, room), secret: segredoPara(segredo) } : null),
+        };
+      }
+
+      if (!existente) throw notFound("Segredo não encontrado.");
+      if (type === "secret.remove") {
+        const eraVisivel = (m) => segredoVisivel(m, existente);
+        room.secrets = room.secrets.filter((s) => s.id !== id);
+        return {
+          resposta: { secretId: id },
+          evento: "secrets",
+          montar: (m) => (eraVisivel(m)
+            ? { secrets: segredosPara(m, room), secretId: id } : null),
+        };
+      }
+      // secret.reveal: efeito na tela de todos + registro discreto no chat.
+      const jaRevelado = !!existente.revealed;
+      existente.revealed = true;
+      existente.revealedAt = existente.revealedAt || now();
+      let message = null;
+      if (!jaRevelado) {
+        message = {
+          id: uid(), kind: "system", authorId: member.id, authorName: member.name,
+          text: `🔓 Segredo revelado: ${existente.title}`,
+          createdAt: now(), revision: room.revision,
+        };
+        room.chat.push(message);
+        if (room.chat.length > MAX_CHAT) room.chat.splice(0, room.chat.length - MAX_CHAT);
+      }
+      return {
+        resposta: { secret: segredoPara(existente), secretId: id,
+          ...(message ? { message: clone(message) } : {}) },
+        evento: "secrets",
+        montar: (m) => ({ secrets: segredosPara(m, room),
+          secret: segredoPara(existente), revealedSecretId: id,
+          ...(message ? { message: clone(message) } : {}) }),
       };
     }
 
@@ -3198,7 +3301,7 @@ async function rotaApi(req, res, url, partes) {
       const registro = { revision: room.revision, type, ...resultado.resposta };
       if (chave) {
         // Guarda só o resumo (ids/revisão), sem conteúdo que possa vazar depois.
-        const { message, messages, roll, token, sheet, handout, map, walls, doors, initiative, groupRoll, fog, clocks, clock, macros, macro, macroUses, macroUse, entry, areas, area, drawings, drawing, props, prop, ...resumo } = registro;
+        const { message, messages, roll, token, sheet, handout, secret, secrets, map, walls, doors, initiative, groupRoll, fog, clocks, clock, macros, macro, macroUses, macroUse, entry, areas, area, drawings, drawing, props, prop, ...resumo } = registro;
         room.processed[chave] = resumo;
         const chaves = Object.keys(room.processed);
         if (chaves.length > MAX_PROCESSED) {
