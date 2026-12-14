@@ -165,6 +165,31 @@
         listeners.slice().forEach(function (fn) { try { fn(state, 'clocks'); } catch (e) {} });
       } catch (e) {}
     });
+    es.addEventListener('macros', function (ev) {
+      try {
+        var d = JSON.parse(ev.data);
+        if (!state || !d) return;
+        var chat = state.chat || [];
+        var novas = (d.messages || []).concat(d.message ? [d.message] : []);
+        novas.forEach(function (msg) {
+          if (msg && msg.id && !chat.some(function (m) { return m.id === msg.id; }))
+            chat = chat.concat([msg]);
+        });
+        var tokens = state.tokens || [];
+        if (d.token && d.token.id) {
+          tokens = tokens.map(function (t) { return t.id === d.token.id ? d.token : t; });
+        }
+        var sheets = state.sheets || {};
+        if (d.sheet && d.ownerId) {
+          sheets = Object.assign({}, sheets); sheets[d.ownerId] = d.sheet;
+        }
+        state = Object.assign({}, state, { macros: d.macros || state.macros || [],
+          macroUses: d.macroUses || state.macroUses || [], chat: chat,
+          tokens: tokens, sheets: sheets,
+          revision: d.revision != null ? d.revision : state.revision });
+        listeners.slice().forEach(function (fn) { try { fn(state, 'macros'); } catch (e) {} });
+      } catch (e) {}
+    });
     es.addEventListener('ping', function (ev) {
       try {
         var d = JSON.parse(ev.data);

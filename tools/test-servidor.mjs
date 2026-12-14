@@ -739,6 +739,75 @@ async function main() {
     st = await estado(base, code, ana.memberId);
     check("apagar relógio", !st.clocks.some((c) => c.id === relogioId));
 
+    // --- macros: ataque+dano oficiais, mestre confirma antes de aplicar --
+    const alvoMacro = await acao(base, code, mestre, "token.add", { token: {
+      id: "tok-alvo-macro", name: "Ogro", x: 300, y: 200,
+      hp: { current: 20, max: 20, visible: true } } });
+    check("alvo da macro entra com vida", alvoMacro.status === 200);
+    const macroInvalida = await acao(base, code, ana.memberId, "macro.add",
+      { name: "Quebrada", attack: "espada", damage: "2d6+3" });
+    check("macro com fórmula inválida é 400", macroInvalida.status === 400);
+    const macro = await acao(base, code, ana.memberId, "macro.add",
+      { name: "Espada longa", attack: "1d20+5", damage: "1d2+3" });
+    check("jogadora cria macro ataque+dano",
+      macro.status === 200 && macro.json.macro.attack.text === "1d20+5" &&
+      macro.json.macro.damage.text === "1d2+3", JSON.stringify(macro.json));
+    const macroId = macro.json.macro.id;
+    st = await estado(base, code, beto.memberId);
+    check("macro alheia não aparece para outro jogador",
+      !(st.macros || []).some((m) => m.id === macroId));
+    const usoAlheio = await acao(base, code, beto.memberId, "macro.use",
+      { macroId, targetTokenId: "tok-alvo-macro" });
+    check("jogador não usa macro alheia (403)", usoAlheio.status === 403);
+    const uso1 = await acao(base, code, ana.memberId, "macro.use",
+      { macroId, targetTokenId: "tok-alvo-macro" });
+    check("usar macro rola ataque e dano oficiais e fica pendente",
+      uso1.status === 200 && uso1.json.macroUse.status === "pending" &&
+      uso1.json.macroUse.attackTotal >= 6 && uso1.json.macroUse.attackTotal <= 25 &&
+      uso1.json.macroUse.damage >= 4 && uso1.json.macroUse.damage <= 5,
+      JSON.stringify(uso1.json.macroUse));
+    st = await estado(base, code, ana.memberId);
+    check("dano pendente ainda não mexe na vida do alvo",
+      st.tokens.find((t) => t.id === "tok-alvo-macro").hp.current === 20 &&
+      st.chat.some((m) => (m.text || "").includes("Espada longa — ataque")) &&
+      st.chat.some((m) => (m.text || "").includes("Espada longa — dano")));
+    st = await estado(base, code, beto.memberId);
+    const stEspMacro = await estado(base, code, espia.memberId);
+    check("uso pendente só autor e mestre veem",
+      !(st.macroUses || []).some((u) => u.id === uso1.json.macroUse.id) &&
+      !(stEspMacro.macroUses || []).some((u) => u.id === uso1.json.macroUse.id));
+    const evMacro = await sseMestre.esperar((e) => e.event === "macros" &&
+      e.data.macroUses?.some((u) => u.id === uso1.json.macroUse.id && u.status === "pending"));
+    check("mestre recebe o uso pendente por SSE", !!evMacro);
+    const confirmarJogador = await acao(base, code, ana.memberId, "macro.confirm",
+      { useId: uso1.json.macroUse.id });
+    check("jogador não confirma a própria macro (403)", confirmarJogador.status === 403);
+    const recusado = await acao(base, code, mestre, "macro.reject",
+      { useId: uso1.json.macroUse.id });
+    st = await estado(base, code, ana.memberId);
+    check("mestre recusa e nenhum dano é aplicado",
+      recusado.status === 200 && recusado.json.macroUse.status === "rejected" &&
+      st.tokens.find((t) => t.id === "tok-alvo-macro").hp.current === 20);
+    const uso2 = await acao(base, code, ana.memberId, "macro.use",
+      { macroId, targetTokenId: "tok-alvo-macro" });
+    const dano2 = uso2.json.macroUse.damage;
+    const confirmado = await acao(base, code, mestre, "macro.confirm",
+      { useId: uso2.json.macroUse.id });
+    st = await estado(base, code, beto.memberId);
+    check("mestre confirma e o dano cai na vida do alvo",
+      confirmado.status === 200 && confirmado.json.macroUse.status === "confirmed" &&
+      confirmado.json.token.hp.current === 20 - dano2 &&
+      st.tokens.find((t) => t.id === "tok-alvo-macro").hp.current === 20 - dano2,
+      JSON.stringify(confirmado.json.macroUse));
+    const confirmarDeNovo = await acao(base, code, mestre, "macro.confirm",
+      { useId: uso2.json.macroUse.id });
+    check("uso já resolvido não confirma de novo (400)", confirmarDeNovo.status === 400);
+    const espMacro = await acao(base, code, espia.memberId, "macro.add",
+      { name: "X", attack: "1d20", damage: "1d6" });
+    check("espectador não cria macro (403)", espMacro.status === 403);
+    await acao(base, code, ana.memberId, "macro.remove", { id: macroId });
+    await acao(base, code, mestre, "token.remove", { id: "tok-alvo-macro" });
+
     // --- régua/área de magia + voltar (ações inversas) ----------------------
     const mapaMetros = await acao(base, code, mestre, "map.set",
       { image: null, grid: { size: 64, metersPerCell: 1.5 } });

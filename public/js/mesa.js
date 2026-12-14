@@ -1387,6 +1387,57 @@
     }
     return html + '</section>';
   }
+  function macrosSectionHtml() {
+    var master = isMaster(), spec = isSpectator();
+    var macros = S().macros || [], usos = S().macroUses || [];
+    var minhas = macros.filter(function (m) { return m.ownerId === me().id; });
+    var alvos = (S().tokens || []).filter(function (t) { return t.hp; });
+    var html = '<section class="hub-section"><h3>⚔ Macros</h3>';
+    var pendentes = usos.filter(function (u) { return u.status === 'pending'; });
+    pendentes.forEach(function (u) {
+      html += '<div class="ini-row macro-pending"><span class="ini-total" title="Dano aguardando confirmação">' +
+        esc(u.damage) + '</span><span class="who"><b>' + esc(u.name) + ' em ' + esc(u.targetName) + '</b>' +
+        '<span>ataque ' + esc(u.attackTotal) + ' · dano ' + esc(u.damage) + ' · ' +
+        (master ? 'confirma pra aplicar na vida' : 'esperando o mestre confirmar') + '</span></span>' +
+        (master
+          ? '<button type="button" class="btn small primary" data-macro-confirm="' + esc(u.id) + '">Confirmar</button>' +
+            '<button type="button" class="btn small danger" data-macro-reject="' + esc(u.id) + '">Recusar</button>'
+          : '') + '</div>';
+    });
+    var resolvidos = usos.filter(function (u) { return u.status !== 'pending'; }).slice(-3);
+    resolvidos.forEach(function (u) {
+      html += '<p class="muted" style="margin:.25rem 0">' +
+        (u.status === 'confirmed' ? '✅ ' : '✖ ') + esc(u.name) + ' em ' + esc(u.targetName) +
+        ': ' + (u.status === 'confirmed' ? u.damage + ' de dano aplicado' : 'recusado, sem dano') + '.</p>';
+    });
+    if (spec) return html + '<p class="muted">Espectador só assiste às rolagens públicas.</p></section>';
+    if (minhas.length) {
+      html += '<label>Alvo<select id="macro-target">' +
+        (alvos.length
+          ? alvos.map(function (t) {
+              return '<option value="' + esc(t.id) + '">' + esc(t.name || 'Token') +
+                ' · ♥ ' + esc(t.hp.current) + '/' + esc(t.hp.max) + '</option>';
+            }).join('')
+          : '<option value="">— nenhum token com vida —</option>') + '</select></label>';
+      html += minhas.map(function (m) {
+        return '<div class="ini-row"><span class="who"><b>' + esc(m.name) + '</b>' +
+          '<span>ataque ' + esc(m.attack.text) + ' · dano ' + esc(m.damage.text) + '</span></span>' +
+          '<button type="button" class="btn small primary" data-macro-use="' + esc(m.id) +
+          '" title="Rolar ataque e dano; o mestre confirma o dano">Usar</button>' +
+          '<button type="button" class="icon-btn danger" data-macro-remove="' + esc(m.id) +
+          '" aria-label="Apagar macro ' + esc(m.name) + '" data-label="Apagar">✕</button></div>';
+      }).join('');
+      if (!alvos.length) html += '<p class="muted">Põe barra de vida no token alvo pra macro aplicar o dano.</p>';
+    } else {
+      html += '<p class="muted">Nenhuma macro tua ainda. Cria uma: um toque rola ataque e dano, o mestre confirma antes de aplicar.</p>';
+    }
+    html += '<label>Nome<input id="macro-name" maxlength="60" placeholder="Ex.: Espada longa"></label>' +
+      '<div class="ini-form-row">' +
+      '<label>Ataque<input id="macro-attack" maxlength="20" placeholder="1d20+5" value="1d20+5"></label>' +
+      '<label>Dano<input id="macro-damage" maxlength="20" placeholder="2d6+3" value="2d6+3"></label></div>' +
+      '<div class="hub-row"><button type="button" class="btn primary" id="macro-add">Criar macro</button></div>';
+    return html + '</section>';
+  }
   function iniData() { return S().initiative || { round: 1, turnId: null, entries: [] }; }
   function renderInitiative(force) {
     var box = $('#initiative-scroll'); if (!box) return;
@@ -1399,15 +1450,19 @@
       return master || (t.layer !== 'secret' && t.layer !== 'secreta' &&
         (!t.ownerId || t.ownerId === me().id));
     });
-    var sig = JSON.stringify([ini, groupData(), S().clocks || [], master, spec, tokensLivres.map(function (t) { return t.id + t.name; })]);
+    var sig = JSON.stringify([ini, groupData(), S().clocks || [], S().macros || [], S().macroUses || [],
+      (S().tokens || []).map(function (t) { return t.id + t.name + (t.hp ? t.hp.current + '/' + t.hp.max : ''); }),
+      master, spec, tokensLivres.map(function (t) { return t.id + t.name; })]);
     if (!force && sig === iniSig) return;
     // preserva o que a pessoa está digitando no formulário
     var antes = {};
-    ['ini-token', 'ini-name', 'ini-mod', 'ini-sides', 'grp-label', 'grp-dc', 'clock-name', 'clock-segments'].forEach(function (id) {
+    ['ini-token', 'ini-name', 'ini-mod', 'ini-sides', 'grp-label', 'grp-dc', 'clock-name', 'clock-segments',
+     'macro-target', 'macro-name', 'macro-attack', 'macro-damage'].forEach(function (id) {
       var el = document.getElementById(id); if (el) antes[id] = el.value;
     });
     iniSig = sig;
-    var html = clocksSectionHtml() + groupSectionHtml() + '<section class="hub-section"><h3>⚔ Iniciativa</h3>';
+    var html = clocksSectionHtml() + groupSectionHtml() + macrosSectionHtml() +
+      '<section class="hub-section"><h3>⚔ Iniciativa</h3>';
     if (master) {
       html += '<div class="hub-row"><button type="button" class="btn primary" id="ini-call-all" ' +
         'title="Chama todo mundo para rolar iniciativa">⚔ Rolar iniciativa para todos</button></div>';
@@ -1478,6 +1533,48 @@
     wireInitiative();
   }
   function wireInitiative() {
+    on('macro-add', 'click', function () {
+      var name = (($('#macro-name') || {}).value || '').trim();
+      var attack = (($('#macro-attack') || {}).value || '').trim();
+      var damage = (($('#macro-damage') || {}).value || '').trim();
+      if (!name || !attack || !damage) { App.toast('Macro precisa de nome, ataque e dano.'); return; }
+      App.act('macro.add', { name: name, attack: attack, damage: damage },
+        'Fórmula inválida: usa tipo 1d20+5 e 2d6+3.')
+        .then(function () { var n = $('#macro-name'); if (n) n.value = ''; App.toast('Macro ' + name + ' criada!'); })
+        .catch(function () {});
+    });
+    $$('[data-macro-use]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var target = (($('#macro-target') || {}).value || '');
+        if (!target) { App.toast('Escolhe um alvo com barra de vida.'); return; }
+        App.act('macro.use', { macroId: b.getAttribute('data-macro-use'), targetTokenId: target },
+          'Não consegui usar a macro.')
+          .then(function () { App.toast('⚔ Ataque e dano rolados! Esperando o mestre confirmar.'); })
+          .catch(function () {});
+      });
+    });
+    $$('[data-macro-remove]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        App.act('macro.remove', { id: b.getAttribute('data-macro-remove') },
+          'Não consegui apagar a macro.').catch(function () {});
+      });
+    });
+    $$('[data-macro-confirm]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        App.act('macro.confirm', { useId: b.getAttribute('data-macro-confirm') },
+          'Não consegui confirmar o dano.')
+          .then(function () { App.toast('✅ Dano aplicado na vida do alvo.'); })
+          .catch(function () {});
+      });
+    });
+    $$('[data-macro-reject]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        App.act('macro.reject', { useId: b.getAttribute('data-macro-reject') },
+          'Não consegui recusar.')
+          .then(function () { App.toast('✖ Recusado: nenhum dano aplicado.'); })
+          .catch(function () {});
+      });
+    });
     on('clock-add', 'click', function () {
       var name = (($('#clock-name') || {}).value || '').trim();
       if (!name) { App.toast('Dá um nome ao relógio.'); return; }

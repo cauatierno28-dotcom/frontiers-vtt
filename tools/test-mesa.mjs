@@ -84,4 +84,12 @@ teste('reações rápidas: um símbolo, fileira e flutuar sem gravar', () => {
     '10 reações pixel art do BaKz embutidas');
 });
 
+teste('macros: criar, usar no alvo e mestre confirma ou recusa', () => {
+  assert.ok(js.includes('function macrosSectionHtml') && js.includes('macro.add') &&
+    js.includes('macro.use') && js.includes('macro.confirm') && js.includes('macro.reject'));
+  assert.ok(js.includes('data-macro-confirm') && js.includes('data-macro-reject') &&
+    js.includes('esperando o mestre confirmar'));
+  assert.ok(css.includes('.macro-pending'));
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');

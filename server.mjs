@@ -119,6 +119,8 @@ function novaSala(name, pub) {
     groupRoll: null, // rolagem em grupo {call:{id,label,dc,closed},entries:[]}
     fog: { on: false, cells: [] }, // névoa manual: casas exploradas [[x,y],...]
     clocks: [], // relógios de tensão {id,name,segments,filled}
+    macros: [], // macros de ataque+dano {id,ownerId,name,attack,damage}
+    macroUses: [], // usos aguardando confirmação do mestre
     areas: [], // áreas de magia {id,ownerId,shape,x,y,x2,y2,layer,label}
     drawings: [], // desenho/texto no mapa {id,kind,ownerId,layer,color,points?|text,x,y}
     processed: {}, // "memberId:clientId" -> {revision,type,...ids} (idempotência)
@@ -211,6 +213,8 @@ function carregar() {
       if (!isObj(room.groupRoll) || !isObj(room.groupRoll.call) || !Array.isArray(room.groupRoll.entries)) room.groupRoll = null;
       room.fog = normalizarNevoa(room.fog);
       room.clocks = normalizarRelogios(room.clocks);
+      room.macros = normalizarMacros(room.macros);
+      room.macroUses = normalizarUsosMacro(room.macroUses);
       for (const t of room.tokens) if (isObj(t)) sincronizarVidaDoToken(room, t);
       room.map ??= null; room.weather ??= null; room.music ??= null;
       room.curtain = !!room.curtain; room.public = !!room.public;
@@ -537,6 +541,64 @@ function normalizarRelogios(lista) {
   return out;
 }
 
+// ------------------------------------------------------------- macros
+// Macro = nome + fórmula de ataque + fórmula de dano ("1d20+5", "2d6+3").
+// Usar rola os dois pelo registro oficial e NÃO aplica dano: fica pendente
+// até o mestre confirmar (aplica na vida do alvo) ou recusar (nada muda).
+function formulaMacro(bruto) {
+  if (isObj(bruto)) {
+    const count = intIn(bruto.count ?? bruto.quantidade ?? 1, 1, 20);
+    const sides = intIn(bruto.sides ?? bruto.lados, 2, 1000);
+    const modifier = bruto.modifier === undefined && bruto.modificador === undefined
+      ? 0 : intIn(bruto.modifier ?? bruto.modificador, -1000, 1000);
+    if (count === null || sides === null || modifier === null) return null;
+    return { count, sides, modifier,
+      text: `${count}d${sides}${modifier ? (modifier > 0 ? "+" : "") + modifier : ""}` };
+  }
+  if (typeof bruto !== "string") return null;
+  const m = bruto.trim().toLowerCase().replace(/\s+/g, "")
+    .match(/^(\d{1,2})?d(\d{1,4})([+-]\d{1,4})?$/);
+  if (!m) return null;
+  return formulaMacro({ count: m[1] ? Number(m[1]) : 1, sides: Number(m[2]),
+    modifier: m[3] ? Number(m[3]) : 0 });
+}
+function normalizarMacro(bruto) {
+  if (!isObj(bruto)) return null;
+  const id = str(bruto.id, 80), ownerId = str(bruto.ownerId, 80);
+  const name = str(bruto.name ?? bruto.nome, 60);
+  const attack = formulaMacro(bruto.attack ?? bruto.ataque);
+  const damage = formulaMacro(bruto.damage ?? bruto.dano);
+  if (!id || !ownerId || !name || !attack || !damage) return null;
+  return { id, ownerId, name, attack, damage,
+    createdAt: typeof bruto.createdAt === "string" ? bruto.createdAt : now() };
+}
+function normalizarMacros(lista) {
+  if (!Array.isArray(lista)) return [];
+  const vistos = new Set(); const out = [];
+  for (const item of lista) {
+    const macro = normalizarMacro(item);
+    if (!macro || vistos.has(macro.id)) continue;
+    vistos.add(macro.id); out.push(macro);
+    if (out.length >= 300) break;
+  }
+  return out;
+}
+function normalizarUsosMacro(lista) {
+  if (!Array.isArray(lista)) return [];
+  return lista.filter((u) => isObj(u) && str(u.id, 80) && str(u.authorId, 80) &&
+    ["pending", "confirmed", "rejected"].includes(u.status)).slice(-50).map(clone);
+}
+// Macro é da pessoa: só ela vê as dela (mestre vê todas p/ acompanhar).
+// Uso pendente: autor + mestre. Terceiro/espectador não recebe.
+function macrosPara(member, room) {
+  return normalizarMacros(room.macros)
+    .filter((m) => ehMestre(member) || m.ownerId === member.id).map(clone);
+}
+function usosMacroPara(member, room) {
+  return normalizarUsosMacro(room.macroUses)
+    .filter((u) => ehMestre(member) || u.authorId === member.id).map(clone);
+}
+
 /** Estado completo da sala, filtrado para esta pessoa. */
 function estadoPara(member, room) {
   const mestre = ehMestre(member);
@@ -569,6 +631,8 @@ function estadoPara(member, room) {
     groupRoll: grupoPara(member, room),
     fog: cortina ? { on: false, cells: [] } : clone(normalizarNevoa(room.fog)),
     clocks: clone(normalizarRelogios(room.clocks)),
+    macros: macrosPara(member, room),
+    macroUses: usosMacroPara(member, room),
     areas: areasPara(member, room),
     drawings: desenhosPara(member, room),
   };
@@ -683,6 +747,7 @@ const ACOES_MESTRE = new Set([
   "handout.remove", "weather", "music", "public", "kick",
   "initiative.next", "initiative.clear", "initiative.call", "initiative.rollNpcs",
   "groupRoll.call", "groupRoll.rollNpcs", "groupRoll.close", "groupRoll.clear", "fog.set", "fog.paint", "fog.clear", "clock.add", "clock.set", "clock.remove",
+  "macro.confirm", "macro.reject",
 ]);
 
 function camadaDe(token) {
@@ -1768,6 +1833,134 @@ function aplicarAcao(room, member, type, payload) {
         montar: () => ({ clocks: clone(room.clocks) }) };
     }
 
+    case "macro.add": {
+      room.macros = normalizarMacros(room.macros);
+      if (room.macros.filter((m) => m.ownerId === member.id).length >= 30) {
+        throw bad("Macros demais (máx. 30 por pessoa). Apaga alguma antes.");
+      }
+      const macro = normalizarMacro({ ...payload, id: uid(), ownerId: member.id,
+        createdAt: now() });
+      if (!macro) {
+        throw bad("Macro precisa de nome, ataque e dano no formato 1d20+5 e 2d6+3.");
+      }
+      room.macros.push(macro);
+      return { resposta: { macros: macrosPara(member, room), macro: clone(macro) },
+        evento: "macros",
+        montar: (m) => ({ macros: macrosPara(m, room), macroUses: usosMacroPara(m, room) }) };
+    }
+    case "macro.remove": {
+      room.macros = normalizarMacros(room.macros);
+      const id = str(payload.id ?? payload.macroId, 80);
+      const macro = room.macros.find((m) => m.id === id);
+      if (!macro) throw notFound("Macro não encontrada.");
+      if (macro.ownerId !== member.id) throw forbidden("Só o dono apaga a própria macro.");
+      room.macros = room.macros.filter((m) => m.id !== id);
+      return { resposta: { macros: macrosPara(member, room), macroId: id },
+        evento: "macros",
+        montar: (m) => ({ macros: macrosPara(m, room), macroUses: usosMacroPara(m, room) }) };
+    }
+    case "macro.use": {
+      room.macros = normalizarMacros(room.macros);
+      room.macroUses = normalizarUsosMacro(room.macroUses);
+      const macroId = str(payload.macroId ?? payload.id, 80);
+      const macro = room.macros.find((m) => m.id === macroId);
+      if (!macro) throw notFound("Macro não encontrada.");
+      if (macro.ownerId !== member.id) throw forbidden("Só o dono usa a própria macro.");
+      const targetId = str(payload.targetTokenId ?? payload.targetId, 80);
+      const target = targetId ? room.tokens.find((t) => t.id === targetId) : null;
+      if (!target) throw bad("Escolhe um alvo para a macro.");
+      if (!tokenVisivel(member, room, target)) {
+        throw forbidden("Esse alvo não está visível para você.");
+      }
+      sincronizarVidaDoToken(room, target);
+      if (!target.hp) {
+        throw bad("O alvo precisa de barra de vida para receber o dano. Põe a vida no token primeiro.");
+      }
+      const secreto = target.layer === "secreta";
+      const mode = secreto ? "reservada" : "publica";
+      const alvoNome = str(target.name, 60) || "alvo";
+      const ataque = sortearRolagem(member, {
+        dice: [{ sides: macro.attack.sides, count: macro.attack.count }],
+        modifier: macro.attack.modifier, mode,
+        label: `⚔ ${macro.name} — ataque em ${alvoNome} (${macro.attack.text})` });
+      const msgAtaque = registrarRolagem(room, member, ataque);
+      const danoRoll = sortearRolagem(member, {
+        dice: [{ sides: macro.damage.sides, count: macro.damage.count }],
+        modifier: macro.damage.modifier, mode,
+        label: `⚔ ${macro.name} — dano em ${alvoNome} (${macro.damage.text})` });
+      const msgDano = registrarRolagem(room, member, danoRoll);
+      const uso = {
+        id: uid(), macroId: macro.id, name: macro.name,
+        authorId: member.id, authorName: member.name,
+        targetTokenId: target.id, targetName: alvoNome,
+        attackTotal: ataque.total, attackRollId: ataque.id,
+        damage: Math.max(0, danoRoll.total), damageRollId: danoRoll.id,
+        secret: secreto, status: "pending", createdAt: now(),
+      };
+      room.macroUses.push(uso);
+      if (room.macroUses.length > 50) room.macroUses.splice(0, room.macroUses.length - 50);
+      const mensagens = [msgAtaque, msgDano];
+      return {
+        resposta: { macros: macrosPara(member, room),
+          macroUses: usosMacroPara(member, room), macroUse: clone(uso) },
+        evento: "macros",
+        montar: (m) => ({
+          macros: macrosPara(m, room), macroUses: usosMacroPara(m, room),
+          messages: mensagens.map((msg) => filtrarMensagem(m, room, msg)).filter(Boolean),
+        }),
+      };
+    }
+    case "macro.confirm":
+    case "macro.reject": { // só mestre (ACOES_MESTRE)
+      room.macroUses = normalizarUsosMacro(room.macroUses);
+      const id = str(payload.useId ?? payload.id, 80);
+      const uso = room.macroUses.find((u) => u.id === id);
+      if (!uso) throw notFound("Uso de macro não encontrado.");
+      if (uso.status !== "pending") throw bad("Esse uso já foi resolvido pelo mestre.");
+      let token = null, sheetLigada = null, ownerId = null;
+      if (type === "macro.confirm") {
+        token = room.tokens.find((t) => t.id === uso.targetTokenId) || null;
+        if (!token) throw notFound("O alvo saiu da mesa; dano não aplicado.");
+        sincronizarVidaDoToken(room, token);
+        if (!token.hp) throw bad("O alvo ficou sem barra de vida; dano não aplicado.");
+        token.hp = { ...token.hp,
+          current: Math.max(0, token.hp.current - uso.damage) };
+        gravarVidaNaFicha(room, token);
+        const ligada = vidaDaFicha(room, token);
+        if (ligada) { ownerId = ligada.ownerId; sheetLigada = clone(room.sheets[ownerId]); }
+        uso.status = "confirmed";
+        uso.hpAfter = clone(token.hp);
+      } else {
+        uso.status = "rejected";
+      }
+      uso.resolvedBy = member.id;
+      uso.resolvedAt = now();
+      const msg = {
+        id: uid(), kind: uso.secret ? "system-secret" : "system",
+        authorId: member.id, authorName: member.name,
+        text: type === "macro.confirm"
+          ? `✅ Mestre confirmou ${uso.name}: ${uso.targetName} sofreu ${uso.damage} de dano (vida ${uso.hpAfter.current}/${uso.hpAfter.max}).`
+          : `✖ Mestre recusou ${uso.name} em ${uso.targetName}: nenhum dano aplicado.`,
+        createdAt: now(), revision: room.revision,
+      };
+      room.chat.push(msg);
+      if (room.chat.length > MAX_CHAT) room.chat.splice(0, room.chat.length - MAX_CHAT);
+      return {
+        resposta: { macros: macrosPara(member, room),
+          macroUses: usosMacroPara(member, room), macroUse: clone(uso),
+          ...(token ? { token: tokenPara(member, token) } : {}),
+          ...(sheetLigada ? { sheet: sheetLigada, ownerId } : {}) },
+        evento: "macros",
+        montar: (m) => ({
+          macros: macrosPara(m, room), macroUses: usosMacroPara(m, room),
+          ...(filtrarMensagem(m, room, msg) ? { message: filtrarMensagem(m, room, msg) } : {}),
+          ...(token && tokenVisivel(m, room, token)
+            ? { token: tokenPara(m, token),
+                ...(sheetLigada ? { sheet: sheetLigada, ownerId } : {}) } : {}),
+        }),
+      };
+    }
+
     case "area.add":
     case "area.move":
     case "area.remove":
@@ -2215,7 +2408,7 @@ async function rotaApi(req, res, url, partes) {
       const registro = { revision: room.revision, type, ...resultado.resposta };
       if (chave) {
         // Guarda só o resumo (ids/revisão), sem conteúdo que possa vazar depois.
-        const { message, roll, token, sheet, handout, map, walls, doors, initiative, groupRoll, fog, clocks, clock, entry, areas, area, drawings, drawing, ...resumo } = registro;
+        const { message, messages, roll, token, sheet, handout, map, walls, doors, initiative, groupRoll, fog, clocks, clock, macros, macro, macroUses, macroUse, entry, areas, area, drawings, drawing, ...resumo } = registro;
         room.processed[chave] = resumo;
         const chaves = Object.keys(room.processed);
         if (chaves.length > MAX_PROCESSED) {
