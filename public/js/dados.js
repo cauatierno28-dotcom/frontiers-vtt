@@ -137,6 +137,33 @@
     return texto || '—';
   }
 
+  /* Presets are local UI selections, never roll results or visibility modes. */
+  function normalizarFavorito(fav) {
+    if (!fav || typeof fav !== 'object') return null;
+    var dice;
+    try { dice = normalizarSelecao(fav.dice); } catch (e) { return null; }
+    var modifier = Number(fav.modifier == null ? 0 : fav.modifier);
+    if (!dice.length || !Number.isInteger(modifier) || Math.abs(modifier) > 99) return null;
+    var advantage = dice.some(function (d) { return d.sides === 20; }) &&
+      (fav.advantage === 'vantagem' || fav.advantage === 'desvantagem') ? fav.advantage : null;
+    return { dice: dice, modifier: modifier, advantage: advantage,
+      exploding: fav.exploding === true, label: typeof fav.label === 'string' ? fav.label.slice(0, 80) : '' };
+  }
+
+  function normalizarFavoritos(lista) {
+    if (!Array.isArray(lista)) return [];
+    var saida = [], vistos = new Set();
+    lista.some(function (raw) {
+      var fav = normalizarFavorito(raw);
+      if (fav) {
+        var chave = JSON.stringify(fav);
+        if (!vistos.has(chave)) { vistos.add(chave); saida.push(fav); }
+      }
+      return saida.length >= 8;
+    });
+    return saida;
+  }
+
   /* Total a partir dos dados OFICIAIS (já rolados pelo servidor).
    * Dado descartado (vantagem/desvantagem) não soma. */
   function calcularTotal(dados, modifier) {
@@ -412,6 +439,7 @@
     normalizarSelecao: normalizarSelecao,
     expandirSelecao: expandirSelecao,
     parseFormula: parseFormula,
+    normalizarFavoritos: normalizarFavoritos,
     formulaTextual: formulaTextual,
     formulaDeRolagem: formulaDeRolagem,
     calcularTotal: calcularTotal,
@@ -458,7 +486,7 @@
     advantage: null,        // 'vantagem' | 'desvantagem' | null
     label: '',
     rolando: false,
-    ultimaSelecao: null,    // p/ rerrolar
+    ultimaRolagem: null,    // rolagem aceita: fórmula + opções + sigilo
     corpos: [],             // corpos físicos no canvas
     raf: 0,
     ultimoQuadro: 0,
@@ -549,8 +577,8 @@
     els.rerrolar = el('button', 'dados-icone-btn');
     els.rerrolar.type = 'button';
     els.rerrolar.innerHTML = SVG_RERROLAR;
-    els.rerrolar.setAttribute('aria-label', 'Rerrolar a mesma seleção');
-    els.rerrolar.dataset.tip = 'Rerrolar';
+    els.rerrolar.setAttribute('aria-label', 'Repetir a última rolagem');
+    els.rerrolar.dataset.tip = 'Repetir última rolagem';
     els.total = el('div', 'dados-total', '—');
     els.total.setAttribute('aria-live', 'polite');
     els.total.setAttribute('aria-label', 'Total da rolagem');
@@ -631,18 +659,17 @@
     els.favoritar.setAttribute('aria-label', 'Salvar a seleção atual como favorita');
     els.favoritar.dataset.tip = 'Favoritar fórmula';
     els.favoritar.addEventListener('click', function () {
-      var sel = selecaoAtual();
-      if (!sel.length) { toast('Seleciona os dados primeiro.'); return; }
-      var favs = [];
-      try { favs = JSON.parse(localStorage.getItem('fvtt:dice-favs') || '[]'); } catch (e) {}
-      favs.unshift({ dice: sel, modifier: estado.modifier, advantage: estado.advantage,
-        exploding: estado.exploding, label: estado.label || '' });
-      favs = favs.slice(0, 8);
-      try { localStorage.setItem('fvtt:dice-favs', JSON.stringify(favs)); } catch (e) {}
+      var atual = favoritoAtual();
+      if (!atual || estado.rolando) return;
+      var existe = acharFavorito(atual) >= 0;
+      if (existe) removerFavorito(atual);
+      else gravarFavoritos([atual].concat(favoritos));
       renderFavoritos();
-      toast('⭐ Fórmula favoritada!');
+      atualizarEstrela();
+      toast(existe ? 'Fórmula removida dos favoritos.' : 'Fórmula adicionada aos favoritos.');
     });
-    els.favoritos = el('div', 'dados-historico');
+    els.favoritos = el('div', 'dados-historico dados-favoritos');
+    els.favoritos.setAttribute('role', 'group');
     els.favoritos.setAttribute('aria-label', 'Fórmulas favoritas');
     barra.append(els.modo, els.modificador, els.explodir, els.favoritar, els.skin, els.limpar, els.rolar);
 
@@ -724,14 +751,7 @@
 
     els.fechar.addEventListener('click', fechar);
     fundo.addEventListener('pointerdown', function (e) { if (e.target === fundo) fechar(); });
-    els.rerrolar.addEventListener('click', function () {
-      if (estado.rolando) return;
-      if (!selecaoAtual().length && estado.ultimaSelecao) {
-        estado.selecao = {};
-        estado.ultimaSelecao.forEach(function (d) { estado.selecao[d.sides] = d.count; });
-      }
-      executarRolagem();
-    });
+    els.rerrolar.addEventListener('click', repetirUltimaRolagem);
     els.limpar.addEventListener('click', limpar);
     els.rolar.addEventListener('click', executarRolagem);
     els.modo.addEventListener('click', function () {
@@ -863,12 +883,9 @@
       var corpo = arrasto.corpo, vxSolto = arrasto.vx, vySolto = arrasto.vy;
       arrasto = null;
       if (velocidade > 520 && !estado.rolando &&
-          (selecaoAtual().length || estado.ultimaSelecao)) {
-        if (!selecaoAtual().length && estado.ultimaSelecao) {
-          estado.selecao = {};
-          estado.ultimaSelecao.forEach(function (d) { estado.selecao[d.sides] = d.count; });
-        }
-        executarRolagem(); // relança de verdade: novo registro oficial
+          (selecaoAtual().length || estado.ultimaRolagem)) {
+        if (selecaoAtual().length) executarRolagem();
+        else repetirUltimaRolagem();
         return;
       }
       corpo.fase = 'voando';
@@ -936,6 +953,7 @@
     estado.modifier = 0;
     estado.advantage = null;
     estado.label = '';
+    estado.exploding = false;
     aoMudarSelecao(); // 1 toque, sem fechar
   }
   function definirModificador(valor) {
@@ -992,36 +1010,79 @@
       '<span class="dados-rolar-seta" aria-hidden="true">→</span>';
     els.rolar.disabled = estado.rolando || totalSelecionado() === 0;
     els.rolar.setAttribute('aria-label', 'Rolar ' + formula + ', rolagem ' + NOMES_MODO[estado.mode].toLowerCase());
-    els.rerrolar.disabled = estado.rolando || (totalSelecionado() === 0 && !estado.ultimaSelecao);
+    els.rerrolar.disabled = estado.rolando || !estado.ultimaRolagem;
+    atualizarEstrela();
   }
 
+  var favoritos = [];
+  try { favoritos = normalizarFavoritos(JSON.parse(localStorage.getItem('fvtt:dice-favs') || '[]')); } catch (e) {}
+
+  function favoritoAtual() {
+    return normalizarFavorito({ dice: selecaoAtual(), modifier: estado.modifier,
+      advantage: estado.advantage, exploding: estado.exploding, label: estado.label });
+  }
+  function acharFavorito(fav) {
+    var chave = JSON.stringify(fav);
+    return favoritos.findIndex(function (item) { return JSON.stringify(item) === chave; });
+  }
+  function gravarFavoritos(lista) {
+    favoritos = normalizarFavoritos(lista);
+    try { localStorage.setItem('fvtt:dice-favs', JSON.stringify(favoritos)); } catch (e) {}
+  }
+  function removerFavorito(fav) {
+    var idx = acharFavorito(fav);
+    if (idx >= 0) gravarFavoritos(favoritos.filter(function (_, i) { return i !== idx; }));
+    return idx;
+  }
+  function atualizarEstrela() {
+    var atual = favoritoAtual(), salvo = atual && acharFavorito(atual) >= 0;
+    els.favoritar.disabled = estado.rolando || !atual;
+    els.favoritar.textContent = salvo ? '★' : '☆';
+    els.favoritar.setAttribute('aria-pressed', String(!!salvo));
+    els.favoritar.setAttribute('aria-label', salvo ? 'Remover a seleção dos favoritos' : 'Salvar a seleção como favorita');
+    els.favoritar.dataset.tip = salvo ? 'Remover dos favoritos' : 'Favoritar fórmula';
+  }
+  function aplicarSelecao(fav) {
+    estado.selecao = {};
+    fav.dice.forEach(function (g) { estado.selecao[g.sides] = g.count; });
+    estado.modifier = fav.modifier;
+    estado.advantage = fav.advantage;
+    estado.exploding = !!fav.exploding;
+    estado.label = fav.label;
+  }
   function renderFavoritos() {
     if (!els.favoritos) return;
-    var favs = [];
-    try { favs = JSON.parse(localStorage.getItem('fvtt:dice-favs') || '[]'); } catch (e) {}
     els.favoritos.textContent = '';
-    els.favoritos.hidden = !favs.length;
-    favs.forEach(function (fav, idx) {
+    els.favoritos.hidden = !favoritos.length;
+    favoritos.forEach(function (fav) {
+      var grupo = el('div', 'dados-favorito');
       var linha = el('button', 'dados-historico-item');
       linha.type = 'button';
-      linha.innerHTML = '<span class="dados-historico-rotulo"></span>' +
-        '<span class="dados-historico-formula"></span>' +
-        '<strong class="dados-historico-total">⭐</strong>';
-      linha.querySelector('.dados-historico-rotulo').textContent = fav.label || 'Favorita';
-      linha.querySelector('.dados-historico-formula').textContent =
-        formulaTextual(fav.dice || [], fav.modifier || 0, fav.advantage) +
-        (fav.exploding ? ' 💥' : '');
+      var formula = formulaTextual(fav.dice, fav.modifier, fav.advantage) + (fav.exploding ? ' 💥' : '');
+      var nome = [fav.label, formula].filter(Boolean).join(': ');
+      var rotulo = el('span', 'dados-historico-rotulo', fav.label);
+      linha.append(rotulo, el('span', 'dados-historico-formula', formula));
+      linha.setAttribute('aria-label', 'Carregar favorita: ' + nome);
       linha.addEventListener('click', function () {
-        estado.selecao = {};
-        (fav.dice || []).forEach(function (g) { estado.selecao[g.sides] = g.count; });
-        estado.modifier = fav.modifier || 0;
-        estado.advantage = fav.advantage || null;
-        estado.exploding = !!fav.exploding;
-        estado.label = fav.label || '';
-        if (els.explodir) els.explodir.classList.toggle('dados-adv-ativo', estado.exploding);
+        if (estado.rolando) return;
+        aplicarSelecao(fav);
         aoMudarSelecao();
       });
-      els.favoritos.appendChild(linha);
+      var remover = el('button', 'dados-historico-item dados-favorito-remover', '×');
+      remover.type = 'button';
+      remover.setAttribute('aria-label', 'Remover favorita: ' + nome);
+      remover.addEventListener('click', function () {
+        if (estado.rolando) return;
+        var idx = removerFavorito(fav);
+        renderFavoritos();
+        atualizarEstrela();
+        var alvos = els.favoritos.querySelectorAll('.dados-favorito-remover');
+        var prox = alvos[Math.min(idx, alvos.length - 1)] || (els.favoritar.disabled ? els.fechar : els.favoritar);
+        prox.focus({ preventScroll: true });
+        toast('Fórmula removida dos favoritos.');
+      });
+      grupo.append(linha, remover);
+      els.favoritos.appendChild(grupo);
     });
   }
   function renderHistorico() {
@@ -1548,6 +1609,15 @@
     }).catch(function () { /* toast já mostrado; clique não rejeita */ });
   }
 
+  function repetirUltimaRolagem() {
+    if (estado.rolando || !estado.ultimaRolagem) return;
+    var anterior = estado.ultimaRolagem;
+    aplicarSelecao(anterior);
+    /* Nunca elevar a visibilidade de uma repetição por troca do botão de modo. */
+    estado.mode = anterior.mode;
+    executarRolagem();
+  }
+
   function rolarInterno(selecao, opts) {
     construir();
     minhaSkin();
@@ -1564,7 +1634,6 @@
     estado.rolando = true;
     els.skins.hidden = true;
     arrasto = null;
-    estado.ultimaSelecao = selecao;
     els.popup.hidden = true;
     els.aviso.hidden = true;
     els.detalhe.textContent = '';
@@ -1590,6 +1659,10 @@
       .then(function () { return a.api('roll', pedido); })
       .then(function (resposta) {
         var roll = (resposta && resposta.roll) || resposta || {};
+        if (roll.id) {
+          estado.ultimaRolagem = { dice: selecao, modifier: pedido.modifier, mode: pedido.mode,
+            label: pedido.label, advantage: pedido.advantage, exploding: !!pedido.exploding };
+        }
         marcarAnimando(roll);
         var cegaParaAutor = pedido.mode === 'cega' && (roll.total == null || !Array.isArray(roll.dice));
         /* Mesmo se o servidor mandasse dados na cega, o autor não vê. */

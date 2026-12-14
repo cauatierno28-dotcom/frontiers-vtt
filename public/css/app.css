@@ -207,28 +207,26 @@ label.check input{width:22px;height:22px;min-height:0;margin:0;accent-color:var(
   max-width:94vw}
 #token-tools-name{font-weight:700;padding:0 .4rem;max-width:32vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
-/* condições grudadas no token: no máximo 4 ícones + contador, sem poluir */
-.token-conditions{position:absolute;top:-14%;left:50%;transform:translateX(-50%);
-  display:flex;gap:2px;pointer-events:none;z-index:3}
+/* HUD compacto, acima do retrato. Não intercepta arraste. */
+.token-hud{position:absolute;bottom:calc(100% + 5px);left:50%;transform:translateX(-50%);
+ display:flex;flex-direction:column;align-items:center;gap:3px;width:max(62px,108%);
+ pointer-events:none;z-index:4}
+.token-conditions{display:flex;gap:2px;align-items:center;justify-content:center}
 .token-condition{width:24px;aspect-ratio:1;border-radius:50%;
-  display:grid;place-items:center;background:rgba(13,7,32,.92);
-  border:1.5px solid var(--purple2);box-shadow:0 4px 12px rgba(0,0,0,.55);
-  font-size:15px;line-height:1;color:var(--ink)}
+ display:grid;place-items:center;background:rgba(13,7,32,.96);border:1px solid var(--purple2);
+ box-shadow:0 3px 8px #0008;font-size:15px;line-height:1;color:var(--ink)}
 .token-condition svg{width:100%;height:100%;display:block}
-.token-condition.more{font-size:11px;font-weight:800;color:var(--purple2);padding:0 3px;width:auto;border-radius:999px}
-
-/* barra de vida sobre o token: fininha, roxa, vermelha quando baixa */
-.token-hp{position:absolute;top:-21px;left:50%;transform:translateX(-50%);
-  width:max(58px,118%);height:15px;border-radius:999px;overflow:hidden;
-  background:rgba(9,5,22,.88);border:1.5px solid rgba(196,168,255,.75);
-  box-shadow:0 4px 12px rgba(0,0,0,.55);pointer-events:none;z-index:4}
+.token-condition.more,.token-status-chip{font-size:11px;font-weight:800;color:var(--ink);
+ padding:2px 5px;width:auto;border-radius:999px;white-space:nowrap}
+.token-status-chip{background:#100a25;border:1px solid var(--line)}
+.token-hp{position:relative;width:100%;height:15px;border-radius:999px;overflow:hidden;
+ background:#100a25;border:1px solid #dcd0ff99;box-shadow:0 3px 9px #000a}
 .token-hp-fill{position:absolute;inset:0 auto 0 0;border-radius:999px;
-  background:linear-gradient(90deg,#7b5cff,#a68bff);transition:width .25s}
-.token-hp.low .token-hp-fill{background:linear-gradient(90deg,#b02a2a,#e0655a)}
+ background:linear-gradient(90deg,#176049,#42a27b);transition:width .25s}
+.token-hp.low .token-hp-fill{background:linear-gradient(90deg,#981d38,#dc5266)}
 .token-hp-num{position:absolute;inset:0;display:grid;place-items:center;
-  font-size:10.5px;font-weight:800;color:#fff;letter-spacing:.03em;
-  text-shadow:0 1px 3px rgba(0,0,0,.85);line-height:1}
-.token.has-hp .token-conditions{top:-47px}
+ font-size:11px;font-variant-numeric:tabular-nums;font-weight:800;color:#fff;
+ text-shadow:0 1px 3px #000,0 0 3px #000;line-height:1}
 /* vida zerada: caído/esmaecido, sem sumir do mapa */
 .token.down{border-color:rgba(224,101,90,.8)}
 .token.down .token-body{filter:grayscale(.85) brightness(.62);opacity:.72}
@@ -749,3 +747,20 @@ body.live-mode #table-top,body.live-mode #nav,body.live-mode .drawer,body.live-m
 .hub-tabs button{flex:none;color:var(--text);border:1px solid var(--line);border-radius:999px;background:transparent;padding:7px 12px;cursor:pointer}
 .hub-tabs button[aria-pressed=true]{background:var(--deep);border-color:var(--purple);color:var(--purple2)}
 @media(max-width:760px){#sync-label{display:none}#combat-bar{font-size:13px;max-width:74vw}#sync-room{justify-content:center;padding:.55rem}}
+
+/* Primeira cena e formulários de combate */
+.visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;
+ overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+.empty-file-control{display:flex;position:relative}
+.empty-file-control input:focus-visible + label{outline:2px solid var(--purple2);outline-offset:3px}
+.empty-file-control input:disabled + label{opacity:.65;cursor:wait}
+.plugin-bulk{align-items:center}
+.combat-fields{margin:.8rem 0 0;padding:.75rem;min-inline-size:0;border:1px solid var(--line);
+ border-radius:14px;background:var(--deep)}
+.combat-fields legend{font-weight:750;padding:0 .4rem;color:var(--ink)}
+.combat-fields .ini-form-row{align-items:end}
+.combat-fields .ini-form-row input{font-family:ui-monospace,monospace;min-width:0}
+.combat-targets{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr));
+ gap:.3rem;max-height:12rem;overflow:auto;margin:.45rem 0}
+.combat-targets .check{margin:0;padding:.35rem .5rem;border:1px solid var(--line);border-radius:9px}
+@media(max-width:480px){.combat-fields .ini-form-row{display:grid;grid-template-columns:minmax(0,1fr)}}

@@ -8,7 +8,7 @@
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var esc = App.esc;
 
-  var mounted = false, fitted = false, emptyDismissed = '';
+  var mounted = false, fitted = false;
   var view = { x: 0, y: 0, scale: 0.6 };
   var world = { w: 1600, h: 1000 };
   var mapImg = null, mapImgSrc = null;
@@ -296,6 +296,7 @@
       mapImg = img;
       sizeWorld(img.naturalWidth || 1600, img.naturalHeight || 1000);
       drawMap();
+      renderEmptyMap();
       if (!fitted) { fitted = true; fitView(); }
     };
     img.onerror = function () {
@@ -372,12 +373,15 @@
         ctx.setLineDash([]);
       }
     }
-    var empty = $('#empty-map');
-    empty.hidden = emptyDismissed === App.roomCode() || !!(mapImg || (S().tokens || []).length || (S().props || []).length);
+  }
+  function renderEmptyMap() {
+    var empty = $('#empty-map'), st = S();
+    empty.hidden = !!(mapImg || (st.map && st.map.blank === true) ||
+      (st.tokens || []).length || (st.props || []).length);
     if (!empty.hidden) $('#empty-map-text').textContent = isMaster()
       ? 'Por onde quer começar?'
       : 'O mestre ainda está montando o mapa…';
-    var ea = $('#empty-map-actions'); if (ea) ea.hidden = empty.hidden || !isMaster();
+    $('#empty-map-actions').hidden = empty.hidden || !isMaster();
   }
 
   /* ================= névoa / visão dinâmica (raycast leve) ================= */
@@ -905,10 +909,12 @@
         }, 30);
       }
       if (hp) hpVisto[t.id] = hp.current;
-      el.classList.toggle('has-hp', !!(hp && hp.visible));
+      var showHp = !!(hp && hp.visible);
+      el.classList.toggle('has-hp', showHp);
       var caido = !!(hp && hp.current <= 0) ||
         conds.some(function (c) { return c.id === 'caido'; });
-      el.classList.toggle('down', !!(hp && hp.current <= 0));
+      el.classList.toggle('down', !!((showHp && hp.current <= 0) ||
+        conds.some(function (c) { return c.id === 'caido'; })));
       if (!el._breath) { // ritmo próprio, estável por token (sem exército sincronizado)
         var h = 0, idTxt = String(t.id || '');
         for (var i = 0; i < idTxt.length; i++) h = (h * 31 + idTxt.charCodeAt(i)) >>> 0;
@@ -922,7 +928,7 @@
       var luz = lightOf(t);
       el.classList.toggle('lit', !!(luz && luz.on));
       var sig = (t.name || '') + '|' + (t.image || '') + '|' + size + '|' +
-        JSON.stringify(conds) + '|' + JSON.stringify(hp);
+        JSON.stringify(conds) + '|' + JSON.stringify(hp) + '|' + t.defense + '|' + (luz && luz.on);
       if (el._sig !== sig) { el._sig = sig; fillToken(el, t, size); }
       var vidaTxt = hp && hp.visible ? ' — vida ' + hp.current + '/' + hp.max +
         (hp.current <= 0 ? ' (caído)' : '') : '';
@@ -965,6 +971,8 @@
       el.appendChild(nm);
     }
     var hp = hpOf(t);
+    var hud = document.createElement('span');
+    hud.className = 'token-hud';
     if (hp && hp.visible) {
       var pct = Math.round((hp.current / hp.max) * 100);
       var bar = document.createElement('span');
@@ -975,10 +983,12 @@
       var num = document.createElement('span');
       num.className = 'token-hp-num'; num.textContent = hp.current + '/' + hp.max;
       bar.appendChild(fill); bar.appendChild(num);
-      el.appendChild(bar);
+      bar.setAttribute('aria-hidden', 'true');
+      hud.appendChild(bar);
     }
-    var conds = conditionsOf(t);
-    if (conds.length) {
+    var conds = conditionsOf(t), luz = lightOf(t);
+    var defesa = Number.isFinite(t.defense) && canCondition(t) ? t.defense : null;
+    if (conds.length || (luz && luz.on) || defesa !== null) {
       var wrap = document.createElement('span'); wrap.className = 'token-conditions';
       var badge = Math.max(18, Math.min(30, Math.round(size * .36)));
       conds.slice(0, 4).forEach(function (c) {
@@ -997,27 +1007,38 @@
         mais.title = conds.slice(4).map(function (c) { return c.nome; }).join(', ');
         wrap.appendChild(mais);
       }
-      el.appendChild(wrap);
+      if (defesa !== null || (luz && luz.on)) {
+        var extra = document.createElement('span'); extra.className = 'token-status-chip';
+        extra.textContent = (defesa !== null ? '🛡 ' + defesa : '') +
+          (luz && luz.on ? (defesa !== null ? ' · ' : '') + '◈' : '');
+        extra.title = (defesa !== null ? 'Defesa ' + defesa : '') +
+          (luz && luz.on ? (defesa !== null ? ' · ' : '') + 'Luz acesa' : '');
+        wrap.appendChild(extra);
+      }
+      hud.insertBefore(wrap, hud.firstChild);
     }
+    if (hud.childNodes.length) el.appendChild(hud);
   }
   function buildToken(t) {
     var el = document.createElement('div');
     el.className = 'token'; el.setAttribute('role', 'button'); el.tabIndex = 0;
     el.addEventListener('pointerdown', function (ev) {
-      if (drawOn || fogOn) return; // ferramenta ligada: o gesto é do palco, não do token
+      // Ferramentas de mapa continuam funcionando sobre tokens.
+      if (drawOn || fogOn || pingOn || measureOn || tool !== 'move' || ev.button !== 0) return;
       ev.stopPropagation();
-      if (pingOn) { pingDrag = true; enviarPing(screenToWorld(ev.clientX, ev.clientY)); return; }
       var tok = currentToken(t.id); if (!tok) return;
       select(t.id);
-      if (!canMove(tok) || tool !== 'move' || measureOn) return;
+      if (!canMove(tok) || dragging) return;
       el.setPointerCapture(ev.pointerId);
       var p = screenToWorld(ev.clientX, ev.clientY);
-      dragging = { id: t.id, dx: tok.x - p.x, dy: tok.y - p.y, moved: false, lastSent: 0,
+      dragging = { id: t.id, pointer: ev.pointerId, sx: ev.clientX, sy: ev.clientY,
+        dx: tok.x - p.x, dy: tok.y - p.y, moved: false,
         x: tok.x, y: tok.y, prevX: tok.x, prevY: tok.y, nome: tok.name || 'token' };
       el.classList.add('dragging');
     });
     el.addEventListener('pointermove', function (ev) {
-      if (!dragging || dragging.id !== t.id) return;
+      if (!dragging || dragging.id !== t.id || dragging.pointer !== ev.pointerId) return;
+      if (!dragging.moved && Math.hypot(ev.clientX - dragging.sx, ev.clientY - dragging.sy) < 4) return;
       var p = screenToWorld(ev.clientX, ev.clientY);
       var x = p.x + dragging.dx, y = p.y + dragging.dy;
       if (snap && grid().visible) {
@@ -1028,27 +1049,31 @@
       dragging.x = x; dragging.y = y; dragging.moved = true;
       el._anim = null; placeEl(el, x, y);
       scheduleFogLight();
-      var now = Date.now();
-      if (now - dragging.lastSent > 160) {
-        dragging.lastSent = now;
-        App.api('token.move', { id: t.id, tokenId: t.id, x: Math.round(x), y: Math.round(y) }).catch(function () {});
-      }
     });
-    function endDrag() {
-      if (!dragging || dragging.id !== t.id) return;
+    function endDrag(ev) {
+      if (!dragging || dragging.id !== t.id || dragging.pointer !== ev.pointerId) return;
       var d = dragging; dragging = null;
       el.classList.remove('dragging');
-      if (d.moved) App.act('token.move',
-        { id: t.id, tokenId: t.id, x: Math.round(d.x), y: Math.round(d.y) },
-        'Não consegui mover o token.').then(function () {
+      // Salva apenas a posição final: cancelamento e prévia não consomem movimento.
+      if (ev.type !== 'pointerup') {
+        placeEl(el, d.prevX, d.prevY); scheduleFogLight(); return;
+      }
+      if (d.moved && (d.x !== d.prevX || d.y !== d.prevY)) App.api('token.move',
+        { id: t.id, tokenId: t.id, x: Math.round(d.x), y: Math.round(d.y) }).then(function () {
           registrarDesfazer('mover ' + d.nome, function () {
             return App.api('token.move', { id: t.id, tokenId: t.id,
               x: Math.round(d.prevX), y: Math.round(d.prevY) });
           });
-        }).catch(function () {});
+        }).catch(function (e) {
+          App.toast(e.message || 'Não consegui mover o token.');
+          var atual = currentToken(t.id);
+          if (atual) placeEl(el, atual.x, atual.y);
+          scheduleFogLight();
+        });
     }
     el.addEventListener('pointerup', endDrag);
     el.addEventListener('pointercancel', endDrag);
+    el.addEventListener('lostpointercapture', endDrag);
     el.addEventListener('dblclick', function () { openSheet(t.id); });
     el.addEventListener('keydown', function (ev) {
       if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); select(t.id); }
@@ -2026,7 +2051,7 @@
     var minhas = macros.filter(function (m) { return m.ownerId === me().id; });
     var alvos = (S().tokens || []).filter(function (t) { return t.hp; });
     var combate = pluginOn('combat');
-    var html = '<section class="hub-section"><h3>' + (combate ? '⚔ Combate semi-automático' : '⚔ Macros') + '</h3>';
+    var html = '<section class="hub-section combat-section"><h3>' + (combate ? '⚔ Ações de combate' : '⚔ Macros de combate') + '</h3>';
     var pendentes = usos.filter(function (u) { return u.status === 'pending'; });
     pendentes.forEach(function (u) {
       var detalhe = (u.targets && u.targets.length)
@@ -2054,13 +2079,13 @@
     if (spec) return html + '<p class="muted">Espectador só assiste às rolagens públicas.</p></section>';
     if (minhas.length) {
       if (combate) {
-        html += '<p class="muted" style="margin:.2rem 0">Marca um ou vários alvos, ou escolhe uma área marcada. Rola contra a defesa de cada um; o mestre confirma antes de cair na vida.</p>' +
+        html += '<p class="muted" style="margin:.2rem 0">Selecione os alvos ou uma área. O mestre revisa o resultado antes de alterar os PV.</p><div class="combat-targets">' +
           alvos.map(function (t) {
             return '<label class="check"><input type="checkbox" data-macro-target-check="' + esc(t.id) + '"> ' +
               esc(t.name || 'Token') + ' · ♥ ' + esc(t.hp.current) + '/' + esc(t.hp.max) +
               (t.defense != null ? ' · 🛡 ' + esc(t.defense) : '') + '</label>';
           }).join('') +
-          '<label>Ou mirar numa área<select id="macro-area"><option value="">— sem área —</option>' +
+          '</div><label>Área de efeito<select id="macro-area"><option value="">Sem área</option>' +
           (S().areas || []).map(function (a) {
             return '<option value="' + esc(a.id) + '">' + esc(a.label || a.shape || 'Área') + '</option>';
           }).join('') + '</select></label>';
@@ -2083,14 +2108,15 @@
       }).join('');
       if (!alvos.length) html += '<p class="muted">Põe barra de vida no token alvo pra macro aplicar o dano.</p>';
     } else {
-      html += '<p class="muted">Nenhuma macro tua ainda. Cria uma: um toque rola ataque e dano, o mestre confirma antes de aplicar.</p>';
+      html += '<p class="muted">Crie uma ação para reutilizar suas fórmulas de ataque, dano ou cura.</p>';
     }
-    html += '<label>Nome<input id="macro-name" maxlength="60" placeholder="Ex.: Espada longa"></label>' +
+    html += '<fieldset class="combat-fields"><legend>Nova ação</legend>' +
+      '<label>Nome da ação<input id="macro-name" maxlength="60" placeholder="Ex.: Espada longa"></label>' +
       (combate ? '<label>Tipo<select id="macro-kind"><option value="dano">Dano</option><option value="cura">Cura</option></select></label>' : '') +
       '<div class="ini-form-row">' +
-      '<label>Ataque<input id="macro-attack" maxlength="20" placeholder="1d20+5" value="1d20+5"></label>' +
-      '<label>Dano/cura<input id="macro-damage" maxlength="20" placeholder="2d6+3" value="2d6+3"></label></div>' +
-      '<div class="hub-row"><button type="button" class="btn primary" id="macro-add">Criar macro</button></div>';
+      '<label>Fórmula de ataque<input id="macro-attack" maxlength="20" spellcheck="false" autocomplete="off" value="1d20+5"></label>' +
+      '<label>Fórmula de dano ou cura<input id="macro-damage" maxlength="20" spellcheck="false" autocomplete="off" value="2d6+3"></label></div>' +
+      '<div class="hub-row"><button type="button" class="btn primary" id="macro-add">Salvar ação</button></div></fieldset>';
     return html + '</section>';
   }
   var timerAvisado = null; // endsAt já avisado (toast uma vez só)
@@ -2143,9 +2169,15 @@
     // preserva o que a pessoa está digitando no formulário
     var antes = {};
     ['ini-token', 'ini-name', 'ini-mod', 'ini-sides', 'grp-label', 'grp-dc', 'clock-name', 'clock-segments',
-     'macro-target', 'macro-name', 'macro-attack', 'macro-damage', 'ini-timer-seconds'].forEach(function (id) {
+     'macro-target', 'macro-area', 'macro-kind', 'macro-name', 'macro-attack', 'macro-damage', 'ini-timer-seconds'].forEach(function (id) {
       var el = document.getElementById(id); if (el) antes[id] = el.value;
     });
+    var checks = $$('[data-macro-target-check]:checked', box).map(function (input) {
+      return input.getAttribute('data-macro-target-check');
+    });
+    var ativo = document.activeElement;
+    var foco = ativo && ativo.id && box.contains(ativo) ? ativo.id : null;
+    var cursor = foco && ativo.selectionStart != null ? [ativo.selectionStart, ativo.selectionEnd] : null;
     iniSig = sig;
     var html = '<section class="hub-section"><h3>Ordem de combate</h3>';
     if (master) {
@@ -2223,8 +2255,19 @@
     html += '</section>' + clocksSectionHtml() + groupSectionHtml() + macrosSectionHtml();
     box.innerHTML = html;
     Object.keys(antes).forEach(function (id) {
-      var el = document.getElementById(id); if (el && antes[id] !== '') el.value = antes[id];
+      var el = document.getElementById(id);
+      if (el && (el.tagName !== 'SELECT' || Array.from(el.options).some(function (o) { return o.value === antes[id]; }))) {
+        el.value = antes[id];
+      }
     });
+    $$('[data-macro-target-check]', box).forEach(function (input) {
+      input.checked = checks.indexOf(input.getAttribute('data-macro-target-check')) >= 0;
+    });
+    var campoAtivo = foco && document.getElementById(foco);
+    if (campoAtivo) {
+      campoAtivo.focus({ preventScroll: true });
+      if (cursor) campoAtivo.setSelectionRange(cursor[0], cursor[1]);
+    }
     wireInitiative();
     renderTurnTimer();
   }
@@ -3372,310 +3415,20 @@
     return VFX_LIBRARY.filter(function (v) { return v.id === id; })[0] || VFX_LIBRARY[0];
   }
 
-  /* Coreografia por família: reconhecível até em preto e branco.
-     Silhueta, trajetória, ritmo e resíduo próprios por família. */
-  function vfxRand(seed, i) { var x = Math.sin(seed * 127.1 + i * 311.7) * 43758.5453; return x - Math.floor(x); }
+  /* Renderização e catálogo são separados: todos os IDs da mesa continuam válidos. */
   var vfxQualidade = 'normal'; // normal | reduzida (menos partículas/flash)
   try { vfxQualidade = localStorage.getItem('fvtt:vfx-q') || 'normal'; } catch (e) {}
-  function pintarVfx(ctx, a, cx, cy, base, t, reduzido) {
-    var fam = a.v.family, cor = a.v.color, seed = a.seed;
-    var q = vfxQualidade === 'reduzida' ? 0.45 : 1;
-    var n = function (total) { return Math.max(4, Math.round(total * q * Math.min(1.6, a.v.power))); };
-    ctx.strokeStyle = cor; ctx.fillStyle = cor;
-    ctx.shadowColor = cor; ctx.shadowBlur = reduzido || vfxQualidade === 'reduzida' ? 0 : 12;
-    var i, ang, rad, x, y;
-    if (reduzido) { // anel parado + ícone da família
-      ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.arc(cx, cy, base * .7, 0, Math.PI * 2); ctx.stroke();
-      ctx.font = Math.round(base * .8) + 'px serif'; ctx.textAlign = 'center';
-      ctx.fillText(a.v.icon, cx, cy + base * .28);
-      return;
-    }
-    if (fam === 'fogo') { // faíscas convergem, língua de fogo sobe, brasas
-      for (i = 0; i < n(26); i++) {
-        ang = vfxRand(seed, i) * 6.28; rad = base * (1.1 - Math.min(1, t * 2.2)) * (0.5 + vfxRand(seed, i + 50));
-        x = cx + Math.cos(ang) * rad; y = cy + Math.sin(ang) * rad * .7;
-        ctx.globalAlpha = 1 - t * .6; ctx.beginPath(); ctx.arc(x, y, 2.6, 0, 6.29); ctx.fill();
-      }
-      var alt = base * (0.4 + Math.min(1, t * 1.6) * 1.5) * (1 - Math.max(0, t - .7) * 1.8);
-      ctx.globalAlpha = .9 - t * .5;
-      ctx.beginPath();
-      ctx.moveTo(cx - base * .42, cy + base * .3);
-      ctx.quadraticCurveTo(cx - base * .5, cy - alt * .5, cx + Math.sin(seed + t * 9) * base * .16, cy - alt);
-      ctx.quadraticCurveTo(cx + base * .5, cy - alt * .5, cx + base * .42, cy + base * .3);
-      ctx.quadraticCurveTo(cx, cy + base * .55, cx - base * .42, cy + base * .3);
-      ctx.fill();
-      for (i = 0; i < n(16); i++) { // brasas subindo
-        var bt = (t * 1.3 + vfxRand(seed, i + 90)) % 1;
-        ctx.globalAlpha = (1 - bt) * .9;
-        ctx.beginPath();
-        ctx.arc(cx + (vfxRand(seed, i + 120) - .5) * base, cy - bt * base * 2.1, 2.2, 0, 6.29);
-        ctx.fill();
-      }
-    } else if (fam === 'gelo') { // fissuras no chão, cristais crescem e quebram
-      ctx.lineWidth = 2.4;
-      for (i = 0; i < 7; i++) {
-        ang = (i / 7) * 6.28 + seed;
-        var comp = base * Math.min(1, t * 2.4) * (0.8 + vfxRand(seed, i) * .7);
-        ctx.globalAlpha = .85 - t * .4;
-        ctx.beginPath(); ctx.moveTo(cx, cy + base * .35);
-        var px = cx, py = cy + base * .35;
-        for (var seg = 1; seg <= 3; seg++) {
-          px += Math.cos(ang + (vfxRand(seed, i * 9 + seg) - .5) * .8) * comp / 3;
-          py += Math.sin(ang) * comp / 6;
-          ctx.lineTo(px, py);
-        }
-        ctx.stroke();
-      }
-      for (i = 0; i < n(12); i++) {
-        var ct = Math.min(1, Math.max(0, t * 1.8 - vfxRand(seed, i + 30) * .5));
-        var quebra = t > .78 ? (t - .78) * 4 : 0;
-        var h = base * (0.5 + vfxRand(seed, i + 60)) * ct * (1 - quebra * .7);
-        x = cx + (vfxRand(seed, i + 80) - .5) * base * 1.7;
-        var larg = base * .13;
-        ctx.globalAlpha = .95 - quebra * .6;
-        ctx.beginPath();
-        ctx.moveTo(x - larg, cy + base * .4); ctx.lineTo(x, cy + base * .4 - h);
-        ctx.lineTo(x + larg, cy + base * .4); ctx.closePath(); ctx.fill();
-        ctx.beginPath(); ctx.moveTo(x, cy + base * .4 - h);
-        ctx.lineTo(x + larg * .4, cy + base * .4); ctx.stroke();
-      }
-    } else if (fam === 'raio') { // descarga ramificada, segundo pulso
-      var pulso = t < .45 ? 1 : (t > .55 && t < .8 ? .75 : .25);
-      ctx.globalAlpha = pulso;
-      ctx.lineWidth = 3.4;
-      var pontos = [[cx, cy - base * 2.3]];
-      for (i = 1; i <= 6; i++) {
-        pontos.push([cx + (vfxRand(seed + Math.floor(t * 14), i) - .5) * base * .9,
-          cy - base * 2.3 + (base * 2.3 / 6) * i]);
-      }
-      pontos.push([cx, cy]);
-      ctx.beginPath(); ctx.moveTo(pontos[0][0], pontos[0][1]);
-      pontos.forEach(function (p) { ctx.lineTo(p[0], p[1]); });
-      ctx.stroke();
-      ctx.lineWidth = 1.8;
-      for (i = 1; i < 6; i += 2) { // ramificações
-        ctx.beginPath(); ctx.moveTo(pontos[i][0], pontos[i][1]);
-        ctx.lineTo(pontos[i][0] + (vfxRand(seed, i + 7) - .5) * base * 1.2,
-          pontos[i][1] + base * .45); ctx.stroke();
-      }
-      ctx.beginPath(); ctx.ellipse(cx, cy + base * .18, base * .55 * pulso, base * .16, 0, 0, 6.29); ctx.stroke();
-    } else if (fam === 'cura') { // espiral ascendente + folhas + pulso suave
-      for (i = 0; i < n(30); i++) {
-        var ht = (t + vfxRand(seed, i)) % 1;
-        ang = seed + ht * 9 + i;
-        rad = base * .55 * (1 - ht * .4);
-        ctx.globalAlpha = (1 - ht) * .95;
-        ctx.beginPath();
-        ctx.arc(cx + Math.cos(ang) * rad, cy + base * .5 - ht * base * 2, 3, 0, 6.29);
-        ctx.fill();
-      }
-      for (i = 0; i < n(8); i++) { // folhas luminosas
-        var lt = (t * .8 + vfxRand(seed, i + 40)) % 1;
-        x = cx + Math.sin(seed + i * 2.4 + lt * 5) * base * .6;
-        y = cy + base * .4 - lt * base * 1.8;
-        ctx.globalAlpha = (1 - lt) * .9;
-        ctx.save(); ctx.translate(x, y); ctx.rotate(lt * 6 + i);
-        ctx.beginPath(); ctx.ellipse(0, 0, base * .16, base * .07, 0, 0, 6.29); ctx.fill();
-        ctx.restore();
-      }
-      ctx.globalAlpha = .35 * (1 - t);
-      ctx.beginPath(); ctx.arc(cx, cy, base * (.4 + t * .9), 0, 6.29); ctx.stroke();
-    } else if (fam === 'escudo') { // placas encaixam em cúpula, ondulação
-      var encaixe = Math.min(1, t * 2.6);
-      for (i = 0; i < 7; i++) {
-        var a0 = Math.PI + (i / 7) * Math.PI, a1 = Math.PI + ((i + 1) / 7) * Math.PI;
-        var rr = base * (1.35 - encaixe * .35) + Math.sin(t * 12 - i) * base * .03 * Math.max(0, t - .4);
-        ctx.globalAlpha = .28 + encaixe * .4;
-        ctx.beginPath();
-        ctx.arc(cx, cy + base * .35, rr, a0, a1);
-        ctx.arc(cx, cy + base * .35, rr - base * .22, a1, a0, true);
-        ctx.closePath(); ctx.fill();
-        ctx.globalAlpha = .9; ctx.lineWidth = 2; ctx.stroke();
-      }
-      ctx.globalAlpha = .8 - t * .5;
-      ctx.beginPath(); ctx.ellipse(cx, cy + base * .38, base * 1.02, base * .2, 0, 0, 6.29); ctx.stroke();
-    } else if (fam === 'veneno') { // gotas, poça irregular, bolhas, vapor baixo
-      ctx.globalAlpha = .55;
-      ctx.beginPath();
-      for (i = 0; i <= 10; i++) {
-        ang = (i / 10) * 6.28;
-        rad = base * (0.55 + vfxRand(seed, i) * .55) * Math.min(1, t * 2);
-        x = cx + Math.cos(ang) * rad; y = cy + base * .4 + Math.sin(ang) * rad * .32;
-        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-      }
-      ctx.closePath(); ctx.fill();
-      for (i = 0; i < n(14); i++) { // bolhas estourando
-        var bt2 = (t * 1.6 + vfxRand(seed, i + 20)) % 1;
-        x = cx + (vfxRand(seed, i + 44) - .5) * base * 1.5;
-        y = cy + base * .42 - bt2 * base * .28;
-        ctx.globalAlpha = (1 - bt2) * .9; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.arc(x, y, 2 + bt2 * base * .09, 0, 6.29); ctx.stroke();
-      }
-      for (i = 0; i < n(8); i++) { // gotas caindo + vapor
-        var gt = (t * 1.2 + vfxRand(seed, i + 70)) % 1;
-        x = cx + (vfxRand(seed, i + 71) - .5) * base * 1.2;
-        ctx.globalAlpha = .8;
-        ctx.beginPath(); ctx.ellipse(x, cy - base + gt * base * 1.4, 3, 5.5, 0, 0, 6.29); ctx.fill();
-      }
-    } else if (fam === 'explosao') { // núcleo, onda de pressão, fragmentos, poeira
-      if (t < .22) {
-        ctx.globalAlpha = 1 - t * 3;
-        ctx.beginPath(); ctx.arc(cx, cy, base * (.25 + t * 2.4), 0, 6.29); ctx.fill();
-      }
-      ctx.globalAlpha = Math.max(0, .9 - t * 1.1); ctx.lineWidth = 4;
-      ctx.beginPath(); ctx.ellipse(cx, cy + base * .2, base * (.3 + t * 1.9), base * (.12 + t * .6), 0, 0, 6.29); ctx.stroke();
-      for (i = 0; i < n(24); i++) { // fragmentos com peso (parábola)
-        ang = vfxRand(seed, i) * 6.28;
-        var vel = base * (0.7 + vfxRand(seed, i + 33) * 1.1);
-        x = cx + Math.cos(ang) * vel * t;
-        y = cy - Math.abs(Math.sin(ang)) * vel * t + base * 2.4 * t * t;
-        ctx.globalAlpha = 1 - t * .8;
-        ctx.save(); ctx.translate(x, y); ctx.rotate(seed + i + t * 9);
-        ctx.fillRect(-3.4, -2.2, 6.8, 4.4); ctx.restore();
-      }
-      for (i = 0; i < n(10); i++) { // poeira assentando
-        ctx.globalAlpha = .22 * (1 - t);
-        ctx.beginPath();
-        ctx.arc(cx + (vfxRand(seed, i + 55) - .5) * base * 2.2,
-          cy + base * .35 - vfxRand(seed, i + 56) * base * .3 * (1 - t),
-          base * (.2 + t * .3), 0, 6.29); ctx.fill();
-      }
-    } else if (fam === 'portal') { // dois anéis opostos, profundidade, sucção
-      for (var anel = 0; anel < 2; anel++) {
-        ctx.lineWidth = 4 - anel;
-        ctx.globalAlpha = .95 - t * .35;
-        ctx.beginPath();
-        ctx.ellipse(cx, cy, base * (1 - anel * .28), base * (1.25 - anel * .35),
-          Math.sin(seed) * .3, 0, 6.29);
-        ctx.stroke();
-        for (i = 0; i < n(10); i++) {
-          ang = (i / 10) * 6.28 + t * (anel ? -7 : 7) + seed;
-          x = cx + Math.cos(ang) * base * (1 - anel * .28);
-          y = cy + Math.sin(ang) * base * (1.25 - anel * .35);
-          ctx.beginPath(); ctx.arc(x, y, 3.2, 0, 6.29); ctx.fill();
-        }
-      }
-      ctx.globalAlpha = .5;
-      ctx.beginPath(); ctx.ellipse(cx, cy, base * .42, base * .62, 0, 0, 6.29); ctx.fill();
-      for (i = 0; i < n(18); i++) { // partículas puxadas p/ dentro
-        var pt = (t * 1.4 + vfxRand(seed, i + 15)) % 1;
-        ang = vfxRand(seed, i + 16) * 6.28;
-        rad = base * (1.9 - pt * 1.7);
-        ctx.globalAlpha = pt * .9;
-        ctx.beginPath();
-        ctx.arc(cx + Math.cos(ang) * rad, cy + Math.sin(ang) * rad * 1.15, 2.6, 0, 6.29);
-        ctx.fill();
-      }
-    } else if (fam === 'flechas') { // sombras antes, impactos escalonados
-      for (i = 0; i < n(16); i++) {
-        var atraso = vfxRand(seed, i) * .55;
-        var ft = Math.min(1, Math.max(0, (t - atraso) / .4));
-        x = cx + (vfxRand(seed, i + 21) - .5) * base * 2.1;
-        var alvoY = cy + (vfxRand(seed, i + 22) - .5) * base * .9;
-        ctx.globalAlpha = .3; // sombra cruzando antes
-        ctx.beginPath(); ctx.ellipse(x - base * .5 + ft * base * .5, alvoY + base * .3,
-          base * .16, base * .05, -.5, 0, 6.29); ctx.fill();
-        if (ft > 0 && ft < 1) { // flecha descendo inclinada
-          var fx = x - (1 - ft) * base * 1.1, fy = alvoY - (1 - ft) * base * 1.9;
-          ctx.globalAlpha = .95; ctx.lineWidth = 2.6;
-          ctx.beginPath(); ctx.moveTo(fx - base * .22, fy - base * .38); ctx.lineTo(fx, fy); ctx.stroke();
-          ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(fx - base * .1, fy - base * .02);
-          ctx.lineTo(fx - base * .02, fy - base * .12); ctx.closePath(); ctx.fill();
-        }
-        if (ft >= 1) { // cravada + poeira do impacto
-          ctx.globalAlpha = .95; ctx.lineWidth = 2.6;
-          ctx.beginPath(); ctx.moveTo(x - base * .22, alvoY - base * .38); ctx.lineTo(x, alvoY); ctx.stroke();
-          ctx.globalAlpha = .35;
-          ctx.beginPath(); ctx.ellipse(x, alvoY + 3, base * .18, base * .05, 0, 0, 6.29); ctx.fill();
-        }
-      }
-    } else if (fam === 'sombra') { // luz contrai, fios escuros, tinta na água
-      ctx.globalAlpha = .45 * (1 - t * .6);
-      ctx.beginPath(); ctx.arc(cx, cy, base * (1.5 - t * .9), 0, 6.29); ctx.fill();
-      ctx.lineWidth = 3;
-      for (i = 0; i < n(9); i++) {
-        ang = (i / 9) * 6.28 + seed;
-        ctx.globalAlpha = .9 - t * .45;
-        ctx.beginPath();
-        ctx.moveTo(cx + Math.cos(ang) * base * 1.25, cy + Math.sin(ang) * base * 1.05);
-        ctx.quadraticCurveTo(
-          cx + Math.cos(ang + 1.1 + t * 2) * base * .75,
-          cy + Math.sin(ang + 1.1 + t * 2) * base * .65,
-          cx + Math.cos(ang + 2.2) * base * .3, cy + Math.sin(ang + 2.2) * base * .26);
-        ctx.stroke();
-      }
-      for (i = 0; i < n(12); i++) { // tinta se desfazendo
-        var tt = (t + vfxRand(seed, i + 31)) % 1;
-        ctx.globalAlpha = .3 * (1 - tt);
-        ctx.beginPath();
-        ctx.arc(cx + (vfxRand(seed, i + 32) - .5) * base * 1.6,
-          cy + (vfxRand(seed, i + 33) - .5) * base * 1.2,
-          base * (.12 + tt * .4), 0, 6.29); ctx.fill();
-      }
-    } else if (fam === 'luz') { // selo no chão, feixes verticais, motes
-      ctx.lineWidth = 2.6; ctx.globalAlpha = .9 - t * .4;
-      ctx.beginPath(); ctx.ellipse(cx, cy + base * .42, base * .95, base * .3, 0, 0, 6.29); ctx.stroke();
-      ctx.beginPath(); ctx.ellipse(cx, cy + base * .42, base * .6, base * .19, 0, 0, 6.29); ctx.stroke();
-      for (i = 0; i < 6; i++) { // runas do selo
-        ang = (i / 6) * 6.28 + t * 1.4;
-        x = cx + Math.cos(ang) * base * .78; y = cy + base * .42 + Math.sin(ang) * base * .25;
-        ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
-        ctx.strokeRect(-4, -4, 8, 8); ctx.restore();
-      }
-      for (i = 0; i < n(7); i++) { // feixes
-        x = cx + (vfxRand(seed, i + 41) - .5) * base * 1.3;
-        var larguraF = base * (.05 + vfxRand(seed, i + 42) * .07);
-        ctx.globalAlpha = .4 * Math.min(1, t * 3) * (1 - t * .6);
-        ctx.fillRect(x - larguraF / 2, cy - base * 2.2, larguraF, base * 2.6);
-      }
-      for (i = 0; i < n(22); i++) { // motes em suspensão
-        ctx.globalAlpha = .55 + Math.sin(seed + i + t * 8) * .35;
-        ctx.beginPath();
-        ctx.arc(cx + (vfxRand(seed, i + 51) - .5) * base * 1.7,
-          cy - vfxRand(seed, i + 52) * base * 1.9 + Math.sin(t * 6 + i) * 5, 2.4, 0, 6.29);
-        ctx.fill();
-      }
-    } else if (fam === 'terra') { // placas sobem, rachaduras, fragmentos caem
-      for (i = 0; i < n(9); i++) {
-        var subida = Math.min(1, Math.max(0, t * 2 - vfxRand(seed, i) * .4));
-        var queda = t > .65 ? (t - .65) * 2.4 : 0;
-        x = cx + (vfxRand(seed, i + 61) - .5) * base * 1.9;
-        var h2 = base * (0.45 + vfxRand(seed, i + 62) * .9) * subida * (1 - queda * .55);
-        var larg2 = base * (.2 + vfxRand(seed, i + 63) * .2);
-        ctx.globalAlpha = .95 - queda * .4;
-        ctx.beginPath();
-        ctx.moveTo(x - larg2, cy + base * .45);
-        ctx.lineTo(x - larg2 * .55, cy + base * .45 - h2);
-        ctx.lineTo(x + larg2 * .7, cy + base * .45 - h2 * .82);
-        ctx.lineTo(x + larg2, cy + base * .45);
-        ctx.closePath(); ctx.fill();
-        ctx.lineWidth = 1.8; ctx.stroke();
-      }
-      ctx.lineWidth = 2.2; // rachaduras
-      for (i = 0; i < 6; i++) {
-        ang = (i / 6) * 6.28 + seed;
-        ctx.globalAlpha = .85 - t * .35;
-        ctx.beginPath(); ctx.moveTo(cx, cy + base * .45);
-        ctx.lineTo(cx + Math.cos(ang) * base * (0.7 + t), cy + base * .45 + Math.sin(ang) * base * .3 * (0.7 + t));
-        ctx.stroke();
-      }
-      for (i = 0; i < n(12); i++) { // poeira
-        ctx.globalAlpha = .25 * (1 - t);
-        ctx.beginPath();
-        ctx.arc(cx + (vfxRand(seed, i + 71) - .5) * base * 2.2,
-          cy + base * .4 - vfxRand(seed, i + 72) * base * .35,
-          base * (.16 + t * .28), 0, 6.29); ctx.fill();
-      }
-    }
-    ctx.globalAlpha = 1;
-  }
 
   var vfxAtivos = [], vfxRAF = null;
-  function tocarVfx(vfxId, x, y) {
-    var v = vfxById(vfxId);
-    vfxAtivos.push({ v: v, x: x, y: y, start: performance.now(),
-      seed: Math.random() * 1000 });
+  function tocarVfx(vfxId, x, y, id) {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    var v = vfxById(vfxId), seed = Math.random() * 1000;
+    if (typeof id === 'string' && id) {
+      var hash = 2166136261;
+      for (var i = 0; i < id.length; i++) hash = Math.imul(hash ^ id.charCodeAt(i), 16777619);
+      seed = (hash >>> 0) / 4294967.296;
+    }
+    vfxAtivos.push({ v: v, x: x, y: y, start: performance.now(), seed: seed });
     if (vfxAtivos.length > 12) vfxAtivos.splice(0, vfxAtivos.length - 12);
     if (!vfxRAF) vfxRAF = requestAnimationFrame(desenharVfx);
   }
@@ -3683,27 +3436,39 @@
     vfxRAF = null;
     var canvas = $('#vfx-canvas'), stage = $('#stage');
     if (!canvas || !stage) { vfxAtivos = []; return; }
-    var r = stage.getBoundingClientRect();
+    var rect = stage.getBoundingClientRect(), ctx = canvas.getContext('2d');
+    if (!ctx || rect.width <= 0 || rect.height <= 0) { vfxAtivos = []; return; }
     var dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-    if (canvas.width !== Math.round(r.width * dpr)) {
-      canvas.width = Math.round(r.width * dpr);
-      canvas.height = Math.round(r.height * dpr);
-    }
-    var ctx = canvas.getContext('2d');
+    var pw = Math.round(rect.width * dpr), ph = Math.round(rect.height * dpr);
+    if (canvas.width !== pw) canvas.width = pw;
+    if (canvas.height !== ph) canvas.height = ph;
+    canvas.style.width = rect.width + 'px';
+    canvas.style.height = rect.height + 'px';
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, r.width, r.height);
-    var reduzido = reducedMotion();
-    vfxAtivos = vfxAtivos.filter(function (a) { return agora - a.start < 1400; });
-    vfxAtivos.forEach(function (a) {
-      var t = Math.min(1, (agora - a.start) / 1400);
-      var cx = view.x + a.x * view.scale, cy = view.y + a.y * view.scale;
-      var base = Math.max(28, 70 * view.scale) * a.v.power;
-      ctx.save();
-      pintarVfx(ctx, a, cx, cy, base, t, reduzido);
-      ctx.restore();
+    ctx.clearRect(0, 0, rect.width, rect.height);
+    var renderer = window.FrontiersVfx, motion = reducedMotion();
+    var quality = vfxQualidade === 'reduzida' || vfxAtivos.length > 4;
+    vfxAtivos = vfxAtivos.filter(function (effect) {
+      var duration = renderer ? renderer.duration(effect.v.family, motion) : 625;
+      var elapsed = Math.max(0, agora - effect.start);
+      if (elapsed >= duration) return false;
+      var x = view.x + effect.x * view.scale, y = view.y + effect.y * view.scale;
+      var size = Math.min(150, Math.max(23, 63 * view.scale) * Math.sqrt(effect.v.power));
+      var margin = size * 2.5;
+      if (x < -margin || x > rect.width + margin || y < -margin || y > rect.height + margin) return true;
+      if (renderer) {
+        renderer.paint(ctx, effect.v, x, y, size, elapsed / duration,
+          { seed: effect.seed, reducedMotion: motion, reducedQuality: quality });
+      } else {
+        ctx.save();
+        ctx.globalAlpha = 1 - elapsed / duration;
+        ctx.strokeStyle = effect.v.color; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(x, y, size * .59, 0, Math.PI * 2); ctx.stroke();
+        ctx.restore();
+      }
+      return true;
     });
     if (vfxAtivos.length) vfxRAF = requestAnimationFrame(desenharVfx);
-    else ctx.clearRect(0, 0, r.width, r.height);
   }
   var vfxBusca = '', vfxFavs = [], vfxRecentes = [];
   try {
@@ -3789,7 +3554,7 @@
   function wireVfxEvents() {
     window.addEventListener('frontiers:vfx', function (ev) {
       var d = ev.detail || {};
-      if (d.vfxId) tocarVfx(d.vfxId, +d.x || 0, +d.y || 0);
+      if (d.vfxId) tocarVfx(d.vfxId, +d.x || 0, +d.y || 0, d.id);
     });
   }
 
@@ -3981,19 +3746,34 @@
     ['npctalk', '💬 NPC com retrato e balão', 'NPC fala com balão sobre o token'],
     ['generator', '🎰 Gerador de nome e loot', 'Nome de NPC e tesouro na hora'],
     ['poll', '📊 Enquete rápida', 'Voto da mesa em segundos'],
-    ['presence', '🟢 Presença e digitando', 'Quem está online e digitando']
+    ['presence', '🟢 Presença e digitando', 'Quem está online e digitando'],
+    ['livemode', '📺 Modo transmissão', 'Oculta os controles na sua tela para transmitir a mesa']
   ];
   function pluginOn(id) { return !!((S().plugins || {})[id]); }
   function pluginsSectionHtml() {
     if (!isMaster()) return '';
     var html = '<section class="hub-section"><h3>🧩 Plugins</h3>' +
       '<p class="muted" style="margin:.2rem 0">Opcional por mesa. Desligado, não aparece pra ninguém nem polui a tela.</p>';
+    var total = PLUGIN_INFO.filter(function (p) { return pluginOn(p[0]); }).length;
+    html += '<div class="hub-row plugin-bulk"><button type="button" class="btn primary" id="hub-plugins-all"' +
+      (total === PLUGIN_INFO.length ? ' disabled' : '') + '>Ativar todos os plugins</button>' +
+      '<span class="muted">' + total + '/' + PLUGIN_INFO.length + ' ativos</span></div>' +
+      '<p class="muted">Inclui regras opcionais, como limite de movimento, peso e sobrevivência.</p>';
     PLUGIN_INFO.forEach(function (p) {
       html += switchRow('hub-plugin-' + p[0], p[1], p[2], pluginOn(p[0]));
     });
     return html + '</section>';
   }
   function wirePlugins() {
+    on('hub-plugins-all', 'click', async function (ev) {
+      var btn = ev.currentTarget;
+      btn.disabled = true;
+      try {
+        await App.act('plugin.enableAll', {}, 'Não consegui ativar todos os plugins.');
+        App.toast('Todos os plugins foram ativados nesta mesa.');
+        buildHub(true);
+      } catch (e) { btn.disabled = false; }
+    });
     PLUGIN_INFO.forEach(function (p) {
       on('hub-plugin-' + p[0], 'click', function () {
         App.act('plugin.set', { plugin: p[0], on: !pluginOn(p[0]) },
@@ -4980,9 +4760,12 @@
           members().filter(function (m) { return ['mestre', 'master', 'host', 'gm'].indexOf(m.role) < 0; })
             .map(function (m) { return '<option value="' + esc(m.id) + '">' + esc(m.name) + '</option>'; }).join('') +
           '</select></label>' : '') +
+        '<details><summary>Vida e defesa (opcional)</summary><div class="ini-form-row">' +
+        '<label>Vida máxima<input id="hub-token-hp" type="number" min="1" max="9999" placeholder="Ex.: 40"></label>' +
+        '<label>Defesa<input id="hub-token-defense" type="number" min="-99" max="999" placeholder="Ex.: 10"></label></div></details>' +
         '<div class="hub-row">' + fileBtn('hub-token-file', 'Foto do token', 'image/*') +
         '<button type="button" class="btn primary" id="hub-token-add">Pôr no mapa</button></div>' +
-        '<p class="muted" style="margin:.2rem 0" id="hub-token-photo-note">Sem foto, entra com a inicial do nome. Entra no centro da sua tela.</p></section>';
+        '<p class="muted" id="hub-token-photo-note">Sem foto, o token usa a inicial do nome.</p></section>';
     }
 
     if (master) {
@@ -5217,10 +5000,23 @@
       img.src = url;
     });
   }
+  async function importMap(ev) {
+    var input = ev.currentTarget, f = input.files[0];
+    if (!f || !isMaster()) return;
+    input.value = ''; input.disabled = true;
+    App.toast('Importando mapa…');
+    try {
+      var image = await readImage(f, 1920, .85);
+      await sendMap({ image: image });
+      App.toast('Mapa no lugar!');
+    } catch (e) { App.toast('Não consegui importar esse mapa: ' + (e && e.message ? e.message : 'erro desconhecido')); }
+    finally { input.disabled = false; }
+  }
   function sendMap(patch) {
     var cur = S().map || {};
-    var next = { image: cur.image || null, grid: grid() };
-    if (patch.image !== undefined) next.image = patch.image;
+    var next = { image: cur.image || null, blank: cur.blank === true, grid: grid() };
+    if (patch.image !== undefined) { next.image = patch.image; next.blank = false; }
+    if (patch.blank !== undefined) next.blank = patch.blank;
     if (patch.grid) next.grid = Object.assign({}, next.grid, patch.grid);
     return App.act('map.set', next, 'Não consegui atualizar o mapa.');
   }
@@ -5432,12 +5228,7 @@
       sendWalls(S().walls || []).catch(function () {});
       drawFog(); buildHub(true);
     });
-    on('hub-map-file', 'change', async function (ev) {
-      var f = ev.target.files[0]; if (!f) return;
-      App.toast('Importando mapa…');
-      try { await sendMap({ image: await readImage(f, 1920, .85) }); fitted = false; App.toast('Mapa no lugar!'); }
-      catch (e) { App.toast('Não consegui importar esse mapa: ' + (e && e.message ? e.message : 'erro desconhecido')); }
-    });
+    on('hub-map-file', 'change', importMap);
     on('hub-map-clear', 'click', function () { sendMap({ image: null }).catch(function () {}); });
     on('hub-grid-visible', 'click', function () {
       sendMap({ grid: { visible: !grid().visible } }).catch(function () {});
@@ -5579,6 +5370,18 @@
         layer: isMaster() ? activeLayer : 'tokens',
         ownerId: isMaster() ? (($('#hub-token-owner') || {}).value || null) : me().id
       };
+      var hp = $('#hub-token-hp'), defesa = $('#hub-token-defense');
+      if (hp && hp.value) {
+        if (!hp.reportValidity()) return;
+        payload.hp = { current: +hp.value, max: +hp.value, visible: true };
+      }
+      if (defesa && defesa.value) {
+        if (!defesa.reportValidity()) return;
+        payload.defense = +defesa.value;
+      }
+      var btn = $('#hub-token-add');
+      if (btn.disabled) return;
+      btn.disabled = true;
       try {
         var criado = await App.api('token.add', payload);
         var criadoId = criado.tokenId || (criado.token && criado.token.id);
@@ -5589,6 +5392,7 @@
         App.toast(name + ' entrou no mapa' + (payload.layer === 'secret' ? ' (camada secreta)' : '') + '.');
         openDrawer(null);
       } catch (e) { App.toast(e.message || 'Não consegui pôr o token.'); }
+      finally { btn.disabled = false; }
     });
 
     $$('[data-asset-icone]').forEach(function (b) {
@@ -5942,6 +5746,8 @@
     }
     var longTimer = null, longPing = false;
     stage.addEventListener('pointerdown', function (ev) {
+      // Controles no palco precisam receber pointerup/click, sem captura do mapa.
+      if (ev.target.closest('#empty-map-actions') || ev.button !== 0) return;
       pararInercia();
       pointers[ev.pointerId] = { x: ev.clientX, y: ev.clientY };
       stage.setPointerCapture(ev.pointerId);
@@ -6175,6 +5981,7 @@
     ensureMapImage();
     renderTop();
     drawMap();
+    renderEmptyMap();
     renderTokens();
     renderProps();
     renderAreas();
@@ -6182,6 +5989,7 @@
     renderDoors();
     renderChat();
     renderCombatBar();
+    $('#quick-token').hidden = isSpectator();
     $('#quick-fx').hidden = !pluginOn('vfx') || isSpectator();
     renderIniCall();
     renderGroupCall();
@@ -6209,7 +6017,18 @@
     mounted = true;
     sizeWorld(world.w, world.h);
 
-    wireNavButton($('#nav-map'), function () { openDrawer(null); fitView(); });
+    wireNavButton($('#nav-map'), function () {
+      openDrawer(null);
+      if (drawOn || fogOn || pingOn || measureOn || tool !== 'move') {
+        if (drawOn) setDraw(false);
+        if (fogOn) setFog(false);
+        if (pingOn) setPing(false);
+        if (measureOn) setMeasure(false);
+        tool = 'move'; draft = null;
+        $('#stage').classList.remove('drawing'); drawMap();
+        App.toast('Mover tokens: arraste um token no mapa.');
+      } else fitView();
+    });
     wireNavButton($('#nav-sheet'), function () { openSheet(selectedId || undefined); });
     wireNavButton($('#nav-dice'), openDice);
     wireNavButton($('#nav-initiative'), function () { toggleDrawer('initiative'); });
@@ -6414,22 +6233,26 @@
       if (ev.key === 'Escape' && document.body.classList.contains('live-mode')) sairLive();
     });
     $('#combat-bar').addEventListener('click', function () { toggleDrawer('initiative'); });
-    $('#empty-grid').addEventListener('click', function () {
-      emptyDismissed = App.roomCode();
-      $('#empty-map').hidden = true;
-      App.toast('Grade vazia pronta. Põe tokens pelo Mais quando quiser.');
+    $('#empty-grid').addEventListener('click', async function (ev) {
+      var btn = ev.currentTarget;
+      if (!isMaster() || btn.disabled) return;
+      btn.disabled = true;
+      try {
+        await sendMap({ blank: true, grid: { visible: true } });
+        renderEmptyMap();
+        App.toast('Grade vazia pronta para todos na mesa.');
+      } catch (e) {} finally { btn.disabled = false; }
     });
-    $('#empty-token').addEventListener('click', function () {
-      hubGroup = ''; hubSearch = 'novo token';
+    function abrirNovoToken() {
+      if (isSpectator()) return;
+      hubGroup = 'Personagens'; hubSearch = '';
       openDrawer('more');
-      $('#more-scroll').scrollTop = 0;
-    });
-    $('#empty-import').addEventListener('click', function () {
-      hubGroup = 'Cena'; hubSearch = '';
-      openDrawer('more');
-      var f = document.getElementById('hub-map-file');
-      if (f) f.click();
-    });
+      var input = $('#hub-token-name');
+      if (input) input.focus();
+    }
+    on('empty-token', 'click', abrirNovoToken);
+    on('quick-token', 'click', abrirNovoToken);
+    on('empty-import', 'change', importMap);
     window.addEventListener('fvtt:camera', function (ev) {
       if (!followMaster || isMaster()) return;
       var cam = ev.detail && ev.detail.camera; if (!cam) return;

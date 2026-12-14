@@ -1972,7 +1972,7 @@ const ACOES_MESTRE = new Set([
   "weather", "music", "ambience", "calendar", "journal.summary", "public", "kick",
   "initiative.next", "initiative.clear", "initiative.call", "initiative.rollNpcs", "initiative.timer",
   "groupRoll.call", "groupRoll.rollNpcs", "groupRoll.close", "groupRoll.clear", "fog.set", "fog.paint", "fog.clear", "clock.add", "clock.set", "clock.remove",
-  "macro.confirm", "macro.reject", "shop.add", "shop.remove", "plugin.set", "ability.confirm", "ability.reject", "ambush.reveal", "bestiary.add", "bestiary.remove", "bestiary.spawn", "worldmap.set", "worldmap.region.add", "worldmap.region.remove", "worldmap.region.open", "campaign.export", "campaign.import",
+  "macro.confirm", "macro.reject", "shop.add", "shop.remove", "plugin.set", "plugin.enableAll", "ability.confirm", "ability.reject", "ambush.reveal", "bestiary.add", "bestiary.remove", "bestiary.spawn", "worldmap.set", "worldmap.region.add", "worldmap.region.remove", "worldmap.region.open", "campaign.export", "campaign.import",
 ]);
 
 function camadaDe(token) {
@@ -2126,9 +2126,14 @@ function aplicarAcao(room, member, type, payload) {
 
   switch (type) {
 
+    case "plugin.enableAll": {
+      room.plugins = Object.fromEntries(Object.keys(PLUGINS).map((k) => [k, true]));
+      return { resposta: { plugins: pluginsPara(member, room) }, evento: "plugins",
+        montar: (m) => ({ plugins: pluginsPara(m, room) }) };
+    }
     case "plugin.set": { // só mestre (ACOES_MESTRE)
       const plugin = semAcento(payload.plugin ?? payload.id ?? "");
-      if (!(plugin in PLUGINS)) throw bad("Plugin desconhecido.");
+      if (!Object.hasOwn(PLUGINS, plugin)) throw bad("Plugin desconhecido.");
       room.plugins = normalizarPlugins(room.plugins);
       const on = payload.on === true;
       if (on) room.plugins[plugin] = true; else delete room.plugins[plugin];
@@ -2534,6 +2539,7 @@ function aplicarAcao(room, member, type, payload) {
       }
       room.map = {
         image,
+        ...(image === null && (payload.blank ?? room.map?.blank) === true ? { blank: true } : {}),
         grid: {
           size: num(g.size) ?? 50,
           offsetX: num(g.offsetX) ?? 0,

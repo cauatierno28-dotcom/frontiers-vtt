@@ -234,6 +234,15 @@ body.dados-aberto { overflow: hidden; }
   white-space: nowrap;
   cursor: pointer;
 }
+.dados-favoritos { border-top-color: rgba(232, 193, 109, .22); }
+.dados-favorito { display: inline-flex; flex: 0 0 auto; }
+.dados-favorito .dados-historico-item:first-child { border-radius: 12px 0 0 12px; }
+.dados-favorito .dados-favorito-remover {
+  align-items: center; justify-content: center; width: 44px; color: #d7c6ff;
+  border-inline-start: 0; border-radius: 0 12px 12px 0;
+  font-size: 19px; line-height: 1;
+}
+.dados-favorito .dados-favorito-remover:hover { color: #ffd7dd; background: #5c2939; }
 .dados-historico-item:hover, .dados-historico-item:focus-visible {
   background: rgba(139, 92, 246, 0.2); color: #fff;
 }
@@ -486,5 +495,5 @@ body.dados-aberto { overflow: hidden; }
   .dados-bandeja{height:100dvh;overflow-y:auto}
   .dados-corpo{min-height:160px}
   .dados-topo{padding-block:2px;min-height:44px}
-  .dados-historico,.dados-favoritos{display:none}
+  .dados-historico:not(.dados-favoritos){display:none}
 }
