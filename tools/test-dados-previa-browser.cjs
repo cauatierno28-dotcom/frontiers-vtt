@@ -52,5 +52,19 @@ assert.ok(['localhost','127.0.0.1','[::1]'].includes(new URL(origin).hostname));
  }
  assert.ok(new Set(oficiais.slice(0,6).map(x=>x[1])).size>1);
  console.log('PASS. Resultados oficiais e face coincidiram:',oficiais);
+ await p.locator('.dados-limpar').tap();
+ await p.locator('.dados-skin-btn').tap();
+ await p.locator('[data-skin=cristal-arcano]').tap();
+ await p.locator('.dados-aviso-previa').waitFor();
+ let disparos=0;
+ p.on('request',r=>{if(r.method()==='POST'&&r.postDataJSON()?.type==='roll')disparos++;});
+ const baseHistorico=await p.evaluate(()=>App.state().rolls.length);
+ const area=await p.locator('.dados-canvas').first().boundingBox();
+ const x=area.x+area.width/2,y=area.y+area.height/2;
+ await p.mouse.move(x,y);await p.mouse.down();await p.mouse.move(x+Math.min(120,area.width*.36),y+44);await p.mouse.up();
+ await p.waitForTimeout(650);
+ assert.equal(disparos,0);
+ assert.equal(await p.evaluate(()=>App.state().rolls.length),baseHistorico);
+ console.log('PASS: arrastar a amostra de tema não repete a rolagem anterior.');
  }finally{await b.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

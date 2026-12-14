@@ -888,7 +888,7 @@
         var c = estado.corpos[i];
         if (Math.hypot(c.x - x, c.y - y) <= c.r * 1.15) { corpo = c; break; }
       }
-      if (!corpo) return;
+      if (!corpo || corpo.amostra) return;
       pouso = null;
       arrasto = { corpo: corpo, pointer: e.pointerId, dx: corpo.x - x, dy: corpo.y - y,
         ultimoX: x, ultimoY: y, ultimoT: performance.now(), vx: 0, vy: 0 };
@@ -1208,6 +1208,7 @@
       dropped: !!opcoes.dropped,
       coberto: !!opcoes.coberto,    // cega: pousa coberto, sem número
       previa: !!opcoes.previa,
+      amostra: !!opcoes.amostra,
       critico: !!opcoes.critico,
       falha: !!opcoes.falha,
       skinId: skinPorId(opcoes.skinId || estado.skin).id,
@@ -1250,7 +1251,7 @@
       else corpos.push({ sides: sides, rotulo: amostra ? '◇' : 'd' + sides });
     });
     estado.corpos = corpos.map(function (c) {
-      return novoCorpo(c.sides, c.rotulo, { previa: true, parte: c.parte, skinId: estado.skin });
+      return novoCorpo(c.sides, c.rotulo, { previa: true, amostra: amostra, parte: c.parte, skinId: estado.skin });
     });
     pouso = null;
     distribuir(estado.corpos, largura, altura);
