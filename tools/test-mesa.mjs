@@ -154,4 +154,14 @@ teste('calendário: chip discreto no topo, lua pelo dia, mestre avança', () => 
     js.includes("'calendar'"));
 });
 
+teste('diário duplo: resumo da mesa + pessoal privado', () => {
+  assert.ok(js.includes('function journalSectionHtml') &&
+    js.includes('Resumo da mesa') && js.includes('Meu diário pessoal'));
+  assert.ok(js.includes('hub-journal-save') && js.includes('hub-journal-add') &&
+    js.includes('data-journal-remove'));
+  assert.ok(js.includes("'journal.summary'") && js.includes("'journal.add'") &&
+    js.includes("'journal.remove'"));
+  assert.ok(css.includes('.journal-summary') && css.includes('.journal-entry'));
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');

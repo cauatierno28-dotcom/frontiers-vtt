@@ -114,6 +114,7 @@ function novaSala(name, pub) {
     music: null, // {url,playing,loop,startedAt}
     ambience: null, // som de ambiente do mestre {url,name,playing,loop,startedAt}
     calendar: null, // calendário da campanha {day, minutes} — lua deriva do dia (ciclo de 28)
+    journal: { summary: null, entries: [] }, // diário: resumo do mestre p/ mesa + notas pessoais privadas
     members: [], // {id,name,role,joinedAt,kicked}
     chat: [], // {id,kind,authorId,authorName,text,rollId?,spell?,createdAt,revision}
     rolls: [], // registro oficial único {id,authorId,mode,dice,modifier,total,...}
@@ -224,6 +225,7 @@ function carregar() {
       for (const t of room.tokens) if (isObj(t)) sincronizarVidaDoToken(room, t);
       room.map ??= null; room.weather ??= null; room.music ??= null; room.ambience ??= null;
       room.calendar = normalizarCalendario(room.calendar);
+      room.journal = normalizarDiario(room.journal);
       room.curtain = !!room.curtain; room.public = !!room.public;
       rooms.set(room.code, room);
     }
@@ -573,6 +575,33 @@ function normalizarNevoa(bruto) {
   return { on: !!bruto.on, cells };
 }
 
+// Diário duplo: resumo do mestre é da mesa; nota pessoal é só do autor —
+// o servidor filtra em state/SSE/resposta, ninguém lê o diário alheio.
+const MAX_DIARIO_POR_PESSOA = 200;
+function normalizarDiario(j) {
+  const out = { summary: null, entries: [] };
+  if (!isObj(j)) return out;
+  if (isObj(j.summary) && str(j.summary.text, 4000))
+    out.summary = { text: j.summary.text, authorName: str(j.summary.authorName, 40) || "Mestre",
+      updatedAt: typeof j.summary.updatedAt === "number" ? j.summary.updatedAt : null };
+  if (Array.isArray(j.entries))
+    for (const e of j.entries) {
+      if (!isObj(e) || !str(e.id, 80) || !str(e.authorId, 80) || !str(e.text, 2000)) continue;
+      out.entries.push({ id: e.id, authorId: e.authorId,
+        authorName: str(e.authorName, 40) || "Alguém", text: e.text,
+        createdAt: typeof e.createdAt === "number" ? e.createdAt : null });
+      if (out.entries.length >= MAX_DIARIO_POR_PESSOA * 30) break;
+    }
+  return out;
+}
+function diarioPara(member, room) {
+  const j = normalizarDiario(room.journal);
+  return {
+    summary: clone(j.summary),
+    entries: j.entries.filter((e) => e.authorId === member.id).map((e) => clone(e)),
+  };
+}
+
 function normalizarCalendario(cal) {
   if (!isObj(cal)) return null;
   const day = intIn(cal.day, 1, 99999), minutes = intIn(cal.minutes, 0, 1439);
@@ -772,6 +801,7 @@ function estadoPara(member, room) {
     music: clone(room.music),
     ambience: clone(room.ambience ?? null),
     calendar: clone(normalizarCalendario(room.calendar)),
+    journal: diarioPara(member, room),
     chat: room.chat.map((msg) => filtrarMensagem(member, room, msg)).filter(Boolean),
     rolls: room.rolls.map((r) => filtrarRolagem(member, r)).filter(Boolean),
     initiative: iniciativaPara(member, room),
@@ -892,7 +922,7 @@ function registrarRolagem(room, member, roll, textoChat) {
 
 const ACOES_MESTRE = new Set([
   "map.set", "curtain", "walls.set", "handout.add", "handout.reveal",
-  "handout.remove", "weather", "music", "ambience", "calendar", "public", "kick",
+  "handout.remove", "weather", "music", "ambience", "calendar", "journal.summary", "public", "kick",
   "initiative.next", "initiative.clear", "initiative.call", "initiative.rollNpcs", "initiative.timer",
   "groupRoll.call", "groupRoll.rollNpcs", "groupRoll.close", "groupRoll.clear", "fog.set", "fog.paint", "fog.clear", "clock.add", "clock.set", "clock.remove",
   "macro.confirm", "macro.reject", "shop.add", "shop.remove",
@@ -1604,6 +1634,55 @@ function aplicarAcao(room, member, type, payload) {
         resposta: { calendar: clone(room.calendar) },
         evento: type,
         montar: () => ({ calendar: clone(room.calendar) }),
+      };
+    }
+
+    case "journal.summary": { // só mestre; resumo visível para a mesa toda
+      const texto = typeof payload.text === "string" ? payload.text.trim() : "";
+      if (texto.length > 4000) throw bad("journal.summary.text passa de 4000 letras.");
+      room.journal = normalizarDiario(room.journal);
+      room.journal.summary = texto
+        ? { text: texto, authorName: member.name, updatedAt: Date.now() } : null;
+      return {
+        resposta: { journal: diarioPara(member, room) },
+        evento: type,
+        montar: (m) => ({ journal: diarioPara(m, room) }),
+      };
+    }
+
+    case "journal.add": { // nota pessoal: só o autor lê (servidor filtra)
+      if (member.role === "espectador")
+        throw forbidden("Espectador não escreve no diário.");
+      const texto = typeof payload.text === "string" ? payload.text.trim() : "";
+      if (!texto || texto.length > 2000)
+        throw bad("journal.add.text deve ter 1–2000 letras.");
+      room.journal = normalizarDiario(room.journal);
+      const minhas = room.journal.entries.filter((e) => e.authorId === member.id).length;
+      if (minhas >= MAX_DIARIO_POR_PESSOA)
+        throw new HttpError(422, "Seu diário pessoal está cheio. Apaga uma nota antiga.", "diario_cheio");
+      const nota = { id: uid(), authorId: member.id, authorName: member.name,
+        text: texto, createdAt: Date.now() };
+      room.journal.entries.push(nota);
+      return {
+        resposta: { journal: diarioPara(member, room), entryId: nota.id },
+        evento: type,
+        // terceiro recebe o resumo (público) e as PRÓPRIAS notas — nunca a nova
+        montar: (m) => ({ journal: diarioPara(m, room) }),
+      };
+    }
+
+    case "journal.remove": { // só apaga a própria nota; nem o mestre apaga a alheia
+      room.journal = normalizarDiario(room.journal);
+      const id = str(payload.id ?? payload.entryId, 80);
+      const nota = room.journal.entries.find((e) => e.id === id);
+      if (!nota) throw bad("journal.remove: nota não encontrada.");
+      if (nota.authorId !== member.id)
+        throw forbidden("Essa nota é de outra pessoa.");
+      room.journal.entries = room.journal.entries.filter((e) => e.id !== id);
+      return {
+        resposta: { journal: diarioPara(member, room) },
+        evento: type,
+        montar: (m) => ({ journal: diarioPara(m, room) }),
       };
     }
 

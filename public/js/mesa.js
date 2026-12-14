@@ -2601,6 +2601,53 @@
     return html + '</section>';
   }
 
+  /* ================= diário duplo =================
+     Resumo do mestre para a mesa toda + diário pessoal de cada jogador.
+     O pessoal já chega filtrado do servidor: aqui só aparecem as suas notas. */
+  function journalDate(ts) {
+    if (!ts) return '';
+    var d = new Date(ts);
+    return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ' ' +
+      d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  }
+  function journalSectionHtml() {
+    var j = S().journal || {}, master = isMaster(), spec = isSpectator();
+    var html = '<section class="hub-section"><h3>📖 Diário da campanha</h3>';
+    html += '<h4 class="journal-sub">Resumo da mesa</h4>';
+    if (j.summary && j.summary.text) {
+      html += '<div class="journal-summary">' + esc(j.summary.text).replace(/\n/g, '<br>') +
+        '<span class="journal-meta">— ' + esc(j.summary.authorName || 'Mestre') +
+        (j.summary.updatedAt ? ' · ' + journalDate(j.summary.updatedAt) : '') + '</span></div>';
+    } else {
+      html += '<p class="muted">' + (master
+        ? 'Nenhum resumo ainda. Escreve o que aconteceu na sessão pra mesa toda ler.'
+        : 'O mestre ainda não escreveu o resumo da mesa.') + '</p>';
+    }
+    if (master) {
+      html += '<label>Resumo do mestre<textarea id="hub-journal-summary" maxlength="4000" ' +
+        'placeholder="Ex.: O grupo entrou na cripta, achou a chave de osso e fugiu do guardião…">' +
+        esc(j.summary ? j.summary.text : '') + '</textarea></label>' +
+        '<div class="hub-row"><button type="button" class="btn primary" id="hub-journal-save">' +
+        'Salvar resumo</button></div>';
+    }
+    if (!spec) {
+      var notas = (j.entries || []).slice().reverse(); // mais nova primeiro
+      html += '<h4 class="journal-sub">Meu diário pessoal 🔒</h4>' +
+        '<p class="muted" style="margin:.2rem 0">Só você lê. Nem o mestre vê suas notas.</p>';
+      html += notas.length ? notas.map(function (e) {
+        return '<div class="journal-entry"><p>' + esc(e.text).replace(/\n/g, '<br>') + '</p>' +
+          '<span class="journal-meta">' + journalDate(e.createdAt) + '</span>' +
+          '<button type="button" class="btn small danger" data-journal-remove="' + esc(e.id) +
+          '">Apagar</button></div>';
+      }).join('') : '<p class="muted">Nenhuma nota sua ainda.</p>';
+      html += '<label>Nova nota<textarea id="hub-journal-note" maxlength="2000" ' +
+        'placeholder="Ex.: Desconfio do taverneiro. Guardar a poção pro chefe."></textarea></label>' +
+        '<div class="hub-row"><button type="button" class="btn primary" id="hub-journal-add">' +
+        'Guardar no meu diário</button></div>';
+    }
+    return html + '</section>';
+  }
+
   /* ================= hub "Mais" ================= */
   function switchRow(id, label, sub, on) {
     return '<div class="switch-row"><span class="lbl">' + esc(label) +
@@ -2622,7 +2669,7 @@
     var st = S(), master = isMaster();
     var sig = JSON.stringify([master, isSpectator(), members().map(function (m) { return m.id + m.role; }),
       (st.handouts || []).map(function (h) { return h.id + clueKind(h) + JSON.stringify(h.revealedTo || []); }),
-      st.curtain, normWeather(st.weather), weatherOn, JSON.stringify(st.calendar || null), st.public, grid(), activeLayer, tool, visionOn(),
+      st.curtain, normWeather(st.weather), weatherOn, JSON.stringify(st.calendar || null), JSON.stringify(st.journal || null), st.public, grid(), activeLayer, tool, visionOn(),
       !!(st.music && (st.music.url || st.music.src || typeof st.music === 'string')), JSON.stringify(st.shop || {}), meuDinheiro(), !!(st.ambience && st.ambience.url), st.ambience && st.ambience.name]);
     if (!force && sig === hubSig) return;
     var focused = document.activeElement;
@@ -2783,6 +2830,8 @@
         '<div class="hub-row"><button type="button" class="btn primary" id="hub-public-save">Salvar mesa pública</button></div></section>';
     }
 
+    html += journalSectionHtml();
+
     html += '<section class="hub-section"><h3>Quem está na mesa</h3>' +
       members().map(function (m) {
         return '<div class="member-row"><span class="who"><b>' + esc(m.name) +
@@ -2926,6 +2975,26 @@
       if (!confirm('Desligar o calendário da campanha?')) return;
       App.act('calendar', { off: true }, 'Não consegui desligar o calendário.')
         .catch(function () {});
+    });
+    on('hub-journal-save', 'click', function () {
+      var texto = (($('#hub-journal-summary') || {}).value || '').trim();
+      App.act('journal.summary', { text: texto }, 'Não consegui salvar o resumo.')
+        .then(function () { App.toast(texto ? 'Resumo da mesa salvo!' : 'Resumo apagado.'); })
+        .catch(function () {});
+    });
+    on('hub-journal-add', 'click', function () {
+      var texto = (($('#hub-journal-note') || {}).value || '').trim();
+      if (!texto) { App.toast('Escreve a nota primeiro.'); return; }
+      App.act('journal.add', { text: texto }, 'Não consegui guardar a nota.')
+        .then(function () { App.toast('Nota guardada no seu diário 🔒'); buildHub(true); })
+        .catch(function () {});
+    });
+    $$('[data-journal-remove]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        if (!confirm('Apagar essa nota do seu diário?')) return;
+        App.act('journal.remove', { id: b.getAttribute('data-journal-remove') },
+          'Não consegui apagar a nota.').catch(function () {});
+      });
     });
     segWire('hub-weather', function (v) {
       App.act('weather', { kind: v, weather: v }, 'Não consegui mudar o clima.').catch(function () {});

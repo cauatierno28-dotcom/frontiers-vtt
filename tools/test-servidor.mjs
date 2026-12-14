@@ -523,6 +523,32 @@ async function main() {
     await acao(base, code, mestre, "calendar", { off: true });
     st = await estado(base, code, ana.memberId);
     check("desligar o calendário limpa para todo mundo", st.calendar === null);
+    const resumoJogador = await acao(base, code, ana.memberId, "journal.summary",
+      { text: "eu mando aqui" });
+    check("jogador escrevendo o resumo da mesa é 403", resumoJogador.status === 403);
+    await acao(base, code, mestre, "journal.summary",
+      { text: "O grupo entrou na cripta e achou a chave de osso." });
+    st = await estado(base, code, ana.memberId);
+    check("resumo do mestre chega para a mesa toda",
+      st.journal?.summary?.text.includes("chave de osso"));
+    const nota = await acao(base, code, ana.memberId, "journal.add",
+      { text: "Desconfio do taverneiro." });
+    check("jogadora guarda nota pessoal", nota.status === 200 && !!nota.json.entryId);
+    st = await estado(base, code, ana.memberId);
+    check("nota pessoal aparece para a autora",
+      st.journal.entries.some((e) => e.text.includes("taverneiro")));
+    const stMestreJornal = await estado(base, code, mestre);
+    check("diário pessoal não vaza nem para o mestre",
+      !JSON.stringify(stMestreJornal.journal).includes("taverneiro") &&
+      stMestreJornal.journal.summary.text.includes("chave de osso"));
+    const apagarAlheia = await acao(base, code, mestre, "journal.remove",
+      { id: nota.json.entryId });
+    check("mestre apagando nota alheia é 403", apagarAlheia.status === 403);
+    const notaVazia = await acao(base, code, ana.memberId, "journal.add", { text: "  " });
+    check("nota pessoal vazia é 400", notaVazia.status === 400);
+    await acao(base, code, ana.memberId, "journal.remove", { id: nota.json.entryId });
+    st = await estado(base, code, ana.memberId);
+    check("autora apaga a própria nota", st.journal.entries.length === 0);
     const ambInvalido = await acao(base, code, mestre, "ambience",
       { url: "javascript:alert(1)", name: "X" });
     check("ambiente com URL inválida é 400", ambInvalido.status === 400);

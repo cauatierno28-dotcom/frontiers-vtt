@@ -573,3 +573,13 @@ input[type="range"]{width:100%;min-height:44px;accent-color:var(--purple)}
 .calendar-chip{flex:none;min-height:36px;padding:.2rem .7rem;font-size:.86rem;letter-spacing:.02em;
   color:var(--ink);white-space:nowrap}
 @media (max-width:560px){.calendar-chip{padding:.2rem .5rem;font-size:.8rem}}
+
+/* diário duplo: resumo da mesa + notas pessoais */
+.journal-sub{margin:.7rem 0 .35rem;font-size:.95rem;color:var(--purple2)}
+.journal-summary{background:rgba(26,16,48,.75);border:1px solid rgba(166,139,255,.45);
+  border-radius:14px;padding:.65rem .8rem;line-height:1.45;white-space:normal}
+.journal-entry{display:flex;align-items:flex-start;gap:.5rem;background:rgba(13,7,32,.7);
+  border:1px solid var(--line);border-radius:14px;padding:.55rem .7rem;margin:.4rem 0}
+.journal-entry p{flex:1;margin:0;line-height:1.45}
+.journal-meta{display:block;margin-top:.35rem;font-size:.78rem;color:var(--muted,#a99fd0)}
+.journal-entry .journal-meta{margin-top:.15rem;white-space:nowrap}
