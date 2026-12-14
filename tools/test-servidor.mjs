@@ -2082,6 +2082,19 @@ async function main() {
     check("NPC fala com nome/retrato pro balão",
       fala.status === 200 && fala.json.talk.text.includes("passarão"));
 
+    // --- gerador nome/loot (plugin) --------------------------------------
+    await acao(base, code, mestre, "plugin.set", { plugin: "generator", on: true });
+    const gerado = await acao(base, code, ana.memberId, "generator.roll", { kind: "ambos" });
+    check("gerador entrega nome e loot oficiais",
+      gerado.status === 200 && gerado.json.generated.name.length >= 3 &&
+      gerado.json.generated.loot.item.length >= 3 && gerado.json.generated.loot.gold >= 1);
+    const geradoSecreto = await acao(base, code, mestre, "generator.roll",
+      { kind: "loot", secret: true });
+    const stGerAna = await estado(base, code, ana.memberId);
+    check("loot secreto do mestre não vai pro chat",
+      !stGerAna.chat.some((m) => (m.text || "").includes(geradoSecreto.json.generated.loot.item) &&
+        m.createdAt >= geradoSecreto.json.generated.createdAt));
+
     // --- exportar/importar campanha (plugin) -------------------------------
     const expSem = await acao(base, code, mestre, "campaign.export", {});
     check("exportar sem plugin é recusado", expSem.status === 403);

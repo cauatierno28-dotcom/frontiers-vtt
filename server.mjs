@@ -1345,6 +1345,39 @@ function rotuloRep(rep) {
     : rep < 7 ? "amigáveis" : "aliados";
 }
 
+
+/* Gerador próprio: listas escritas pra casa, sorteio oficial no servidor. */
+const NOMES_INICIO = ["Ka", "Mi", "Tho", "Ra", "Lu", "Ze", "Ari", "Bel", "Cor", "Dra",
+  "El", "Fen", "Gal", "Hel", "Ivo", "Jor", "Kel", "Lor", "Mor", "Nin", "Or", "Pel",
+  "Quin", "Ryn", "Sel", "Tor", "Ul", "Val", "Wil", "Xan", "Yor", "Zar"];
+const NOMES_MEIO = ["a", "e", "i", "o", "an", "en", "il", "or", "ur", "ae", "ia", "on"];
+const NOMES_FIM = ["dor", "mir", "las", "nor", "ric", "son", "tha", "vik", "wen", "zor",
+  "belle", "ford", "grim", "hart", "is", "ka", "lyn", "mar", "nis", "ra", "tus", "va"];
+const SOBRENOMES = ["da Ponte", "do Vale", "Pedra Alta", "Rio Bravo", "da Névoa",
+  "Sete Ventos", "do Farol", "Mão Leve", "Olho Vivo", "da Floresta", "Três Torres",
+  "do Porto", "Coração Bravo", "da Estrada", "Lua Cheia", "do Mercado"];
+const LOOT_COMUM = ["moedas antigas", "corda de 15m", "tocha que não apaga no vento",
+  "chave enferrujada", "mapa rasgado", "frasco de óleo", "anzol de prata",
+  "sino pequeno", "dado viciado", "lenço bordado", "pedra de amolar", "vela perfumada"];
+const LOOT_RARO = ["anel que esquenta perto de magia", "botas silenciosas",
+  "frasco de cura menor", "lente que revela tinta invisível", "capa remendada da sorte",
+  "adaga de osso de dragão", "bússola que aponta pro perigo", "saco que nunca rasga"];
+const LOOT_LENDARIO = ["espada que sussurra o nome do dono", "coroa partida do rei sem nome",
+  "ovo morno de criatura desconhecida", "livro que escreve sozinho à meia-noite",
+  "chave que abre uma porta que ainda não existe"];
+function gerarNome() {
+  const pick = (lista) => lista[crypto.randomInt(lista.length)];
+  return pick(NOMES_INICIO) + pick(NOMES_MEIO) + pick(NOMES_FIM) +
+    (crypto.randomInt(3) === 0 ? " " + pick(SOBRENOMES) : "");
+}
+function gerarLoot() {
+  const roll = crypto.randomInt(100);
+  const pick = (lista) => lista[crypto.randomInt(lista.length)];
+  if (roll >= 95) return { rarity: "lendário", item: pick(LOOT_LENDARIO), gold: 100 + crypto.randomInt(400) };
+  if (roll >= 70) return { rarity: "raro", item: pick(LOOT_RARO), gold: 20 + crypto.randomInt(80) };
+  return { rarity: "comum", item: pick(LOOT_COMUM), gold: 1 + crypto.randomInt(20) };
+}
+
 function normalizarBestiario(lista) {
   if (!Array.isArray(lista)) return [];
   const out = [];
@@ -3657,6 +3690,30 @@ function aplicarAcao(room, member, type, payload) {
         text };
       return { resposta: { talk: fala }, evento: "npctalk",
         montar: (m) => tokenVisivel(m, room, token) ? { talk: fala } : null };
+    }
+
+    case "generator.roll": {
+      exigirPlugin(room, "generator");
+      const kind = ["nome", "loot", "ambos"].includes(payload.kind) ? payload.kind : "ambos";
+      const secreto = payload.secret === true && mestre;
+      const resultado = {};
+      if (kind !== "loot") resultado.name = gerarNome();
+      if (kind !== "nome") resultado.loot = gerarLoot();
+      const texto = [
+        resultado.name ? `🧑 Nome gerado: ${resultado.name}` : "",
+        resultado.loot ? `🎁 Loot ${resultado.loot.rarity}: ${resultado.loot.item} + ${resultado.loot.gold} ouro` : "",
+      ].filter(Boolean).join(" · ");
+      registrarHistorico(room, "gerador", texto,
+        secreto ? { onlyIds: [member.id], secret: true } : {});
+      if (!secreto) {
+        room.chat.push({ id: uid(), kind: "system", authorId: member.id,
+          authorName: member.name, text: texto, createdAt: now(), revision: room.revision });
+        if (room.chat.length > MAX_CHAT) room.chat.splice(0, room.chat.length - MAX_CHAT);
+      }
+      return { resposta: { generated: resultado, text: texto },
+        evento: "generator",
+        montar: (m) => secreto && m.id !== member.id ? null
+          : { generated: resultado, text: texto, history: historicoPara(m, room) } };
     }
 
     case "bestiary.add":

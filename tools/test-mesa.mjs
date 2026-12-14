@@ -352,4 +352,8 @@ teste('NPC balão atrás do plugin', () => {
   assert.ok(css.includes('.npc-bubble'));
 });
 
+teste('gerador atrás do plugin', () => {
+  assert.ok(js.includes("pluginOn('generator')") && js.includes('generatorSectionHtml'));
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');

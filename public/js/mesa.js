@@ -3519,7 +3519,8 @@
     ['backpack', '🎒 Mochila com peso', 'Carga dos equipamentos e sobrecarga'],
     ['survival', '🍖 Fome, sono e sanidade', 'Barrinhas que caem com o tempo'],
     ['factions', '🏳 Facções e reputação', 'Quem gosta e quem odeia a mesa'],
-    ['npctalk', '💬 NPC com retrato e balão', 'NPC fala com balão sobre o token']
+    ['npctalk', '💬 NPC com retrato e balão', 'NPC fala com balão sobre o token'],
+    ['generator', '🎰 Gerador de nome e loot', 'Nome de NPC e tesouro na hora']
   ];
   function pluginOn(id) { return !!((S().plugins || {})[id]); }
   function pluginsSectionHtml() {
@@ -4172,6 +4173,32 @@
     layer.appendChild(el);
     setTimeout(function () { el.remove(); }, reducedMotion() ? 5000 : 6500);
   }
+  var ultimoGerado = '';
+  function generatorSectionHtml() {
+    if (!pluginOn('generator')) return '';
+    return '<section class="hub-section"><h3>🎰 Gerador de nome e loot</h3>' +
+      '<p class="muted" style="margin:.2rem 0">Sorteio oficial do servidor, resultado no chat e no histórico.</p>' +
+      (ultimoGerado ? '<p class="generator-result">' + esc(ultimoGerado) + '</p>' : '') +
+      '<div class="hub-row"><button type="button" class="btn primary" data-generator="nome">🧑 Nome</button>' +
+      '<button type="button" class="btn primary" data-generator="loot">🎁 Loot</button>' +
+      '<button type="button" class="btn" data-generator="ambos">🎰 Os dois</button></div>' +
+      (isMaster() ? '<label class="check"><input type="checkbox" id="generator-secret"> Só pra mim (secreto)</label>' : '') +
+      '</section>';
+  }
+  function wireGenerator() {
+    document.querySelectorAll('[data-generator]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        App.act('generator.roll', {
+          kind: b.getAttribute('data-generator'),
+          secret: !!(($('#generator-secret') || {}).checked)
+        }, 'Não gerou.').then(function (r) {
+          ultimoGerado = r.text || '';
+          App.toast(ultimoGerado);
+          buildHub(true);
+        }).catch(function () {});
+      });
+    });
+  }
   function historySectionHtml() {
     if (!pluginOn('history')) return '';
     var lista = (S().history || []).slice().reverse();
@@ -4245,6 +4272,7 @@
         '<div class="hub-row"><button type="button" class="btn primary" id="hub-ambush">' +
         'Revelar emboscada</button></div></section>';
     }
+    html += generatorSectionHtml();
     html += npcTalkSectionHtml();
     html += factionsSectionHtml();
     html += survivalSectionHtml();
@@ -4606,6 +4634,7 @@
     wireSurvival();
     wireFactions();
     wireNpcTalk();
+    wireGenerator();
     on('hub-ambush', 'click', function () {
       App.act('ambush.reveal', {}, 'Não consegui revelar a emboscada.')
         .then(function (r) { App.toast('👁 ' + (r.revealed || 0) + ' token(s) revelados!'); buildHub(true); })
