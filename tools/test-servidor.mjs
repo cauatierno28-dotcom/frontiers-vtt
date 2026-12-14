@@ -507,6 +507,22 @@ async function main() {
     await acao(base, code, mestre, "weather", { kind: "none" });
     st = await estado(base, code, ana.memberId);
     check("weather limpo desliga para todo mundo", st.weather === null);
+    const calJogador = await acao(base, code, ana.memberId, "calendar", { advanceMinutes: 60 });
+    check("jogador avançando o calendário é 403", calJogador.status === 403);
+    await acao(base, code, mestre, "calendar", { day: 1, minutes: 480 });
+    await acao(base, code, mestre, "calendar", { advanceMinutes: 600 });
+    st = await estado(base, code, ana.memberId);
+    check("calendário avança e chega ao jogador",
+      st.calendar?.day === 1 && st.calendar?.minutes === 1080);
+    await acao(base, code, mestre, "calendar", { advanceMinutes: 420 });
+    st = await estado(base, code, ana.memberId);
+    check("calendário vira o dia ao passar da meia-noite",
+      st.calendar?.day === 2 && st.calendar?.minutes === 60);
+    const calRuim = await acao(base, code, mestre, "calendar", { day: 0 });
+    check("calendar.day inválido é 400", calRuim.status === 400);
+    await acao(base, code, mestre, "calendar", { off: true });
+    st = await estado(base, code, ana.memberId);
+    check("desligar o calendário limpa para todo mundo", st.calendar === null);
     const ambInvalido = await acao(base, code, mestre, "ambience",
       { url: "javascript:alert(1)", name: "X" });
     check("ambiente com URL inválida é 400", ambInvalido.status === 400);

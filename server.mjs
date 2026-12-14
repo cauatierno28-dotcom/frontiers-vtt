@@ -113,6 +113,7 @@ function novaSala(name, pub) {
     weather: null, // {kind}
     music: null, // {url,playing,loop,startedAt}
     ambience: null, // som de ambiente do mestre {url,name,playing,loop,startedAt}
+    calendar: null, // calendário da campanha {day, minutes} — lua deriva do dia (ciclo de 28)
     members: [], // {id,name,role,joinedAt,kicked}
     chat: [], // {id,kind,authorId,authorName,text,rollId?,spell?,createdAt,revision}
     rolls: [], // registro oficial único {id,authorId,mode,dice,modifier,total,...}
@@ -222,6 +223,7 @@ function carregar() {
       room.shop = normalizarLoja(room.shop);
       for (const t of room.tokens) if (isObj(t)) sincronizarVidaDoToken(room, t);
       room.map ??= null; room.weather ??= null; room.music ??= null; room.ambience ??= null;
+      room.calendar = normalizarCalendario(room.calendar);
       room.curtain = !!room.curtain; room.public = !!room.public;
       rooms.set(room.code, room);
     }
@@ -571,6 +573,12 @@ function normalizarNevoa(bruto) {
   return { on: !!bruto.on, cells };
 }
 
+function normalizarCalendario(cal) {
+  if (!isObj(cal)) return null;
+  const day = intIn(cal.day, 1, 99999), minutes = intIn(cal.minutes, 0, 1439);
+  return day === null || minutes === null ? null : { day, minutes };
+}
+
 function normalizarRelogios(lista) {
   if (!Array.isArray(lista)) return [];
   const out = [];
@@ -763,6 +771,7 @@ function estadoPara(member, room) {
     weather: clone(room.weather),
     music: clone(room.music),
     ambience: clone(room.ambience ?? null),
+    calendar: clone(normalizarCalendario(room.calendar)),
     chat: room.chat.map((msg) => filtrarMensagem(member, room, msg)).filter(Boolean),
     rolls: room.rolls.map((r) => filtrarRolagem(member, r)).filter(Boolean),
     initiative: iniciativaPara(member, room),
@@ -883,7 +892,7 @@ function registrarRolagem(room, member, roll, textoChat) {
 
 const ACOES_MESTRE = new Set([
   "map.set", "curtain", "walls.set", "handout.add", "handout.reveal",
-  "handout.remove", "weather", "music", "ambience", "public", "kick",
+  "handout.remove", "weather", "music", "ambience", "calendar", "public", "kick",
   "initiative.next", "initiative.clear", "initiative.call", "initiative.rollNpcs", "initiative.timer",
   "groupRoll.call", "groupRoll.rollNpcs", "groupRoll.close", "groupRoll.clear", "fog.set", "fog.paint", "fog.clear", "clock.add", "clock.set", "clock.remove",
   "macro.confirm", "macro.reject", "shop.add", "shop.remove",
@@ -1564,6 +1573,37 @@ function aplicarAcao(room, member, type, payload) {
         resposta: { weather: clone(room.weather) },
         evento: type,
         montar: () => ({ weather: clone(room.weather) }),
+      };
+    }
+
+    case "calendar": { // só mestre avança o tempo do mundo
+      if (payload.off === true || payload.calendar === null) {
+        room.calendar = null;
+      } else {
+        const atual = normalizarCalendario(room.calendar) || { day: 1, minutes: 480 };
+        let { day, minutes } = atual;
+        if (payload.day !== undefined) {
+          day = intIn(payload.day, 1, 99999);
+          if (day === null) throw bad("calendar.day deve ser 1–99999.");
+        }
+        if (payload.minutes !== undefined) {
+          minutes = intIn(payload.minutes, 0, 1439);
+          if (minutes === null) throw bad("calendar.minutes deve ser 0–1439.");
+        }
+        const avanco = (payload.advanceMinutes ?? 0) + (payload.advanceDays ?? 0) * 1440;
+        if (!Number.isInteger(avanco) || Math.abs(avanco) > 1440 * 366)
+          throw bad("calendar.advanceMinutes/advanceDays inválido.");
+        const total = (day - 1) * 1440 + minutes + avanco;
+        if (total < 0) throw bad("O tempo do mundo não volta antes do dia 1.");
+        day = Math.floor(total / 1440) + 1;
+        minutes = total % 1440;
+        if (day > 99999) throw bad("calendar.day deve ser 1–99999.");
+        room.calendar = { day, minutes };
+      }
+      return {
+        resposta: { calendar: clone(room.calendar) },
+        evento: type,
+        montar: () => ({ calendar: clone(room.calendar) }),
       };
     }
 

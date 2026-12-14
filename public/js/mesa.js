@@ -2540,6 +2540,67 @@
     return html + '</section>';
   }
 
+  /* ================= calendário da campanha =================
+     Dia + hora do mundo; a lua deriva do dia num ciclo de 28 dias.
+     Chip discreto no topo para todos; só o mestre avança o tempo. */
+  var MOON_CYCLE = 28;
+  var MOON_PHASES = [
+    ['🌑', 'Lua nova'], ['🌒', 'Lua crescente'], ['🌓', 'Quarto crescente'],
+    ['🌔', 'Gibosa crescente'], ['🌕', 'Lua cheia'], ['🌖', 'Gibosa minguante'],
+    ['🌗', 'Quarto minguante'], ['🌘', 'Lua minguante']
+  ];
+  function moonPhase(day) {
+    var frac = ((day - 1) % MOON_CYCLE) / MOON_CYCLE;
+    return MOON_PHASES[Math.round(frac * 8) % 8];
+  }
+  function clockLabel(minutes) {
+    var h = Math.floor(minutes / 60), m = minutes % 60;
+    return (h < 10 ? '0' : '') + h + ':' + (m < 10 ? '0' : '') + m;
+  }
+  function periodLabel(minutes) {
+    return minutes < 300 ? 'madrugada' : minutes < 720 ? 'manhã'
+      : minutes < 1080 ? 'tarde' : 'noite';
+  }
+  function renderCalendar() {
+    var chip = $('#calendar-chip'); if (!chip) return;
+    var cal = S().calendar;
+    if (!cal || !(cal.day >= 1)) { chip.hidden = true; return; }
+    var lua = moonPhase(cal.day);
+    chip.hidden = false;
+    chip.innerHTML = '<span aria-hidden="true">' + lua[0] + '</span><span>Dia ' +
+      cal.day + ' · ' + clockLabel(cal.minutes) + '</span>';
+    chip.title = 'Dia ' + cal.day + ', ' + clockLabel(cal.minutes) + ' (' +
+      periodLabel(cal.minutes) + ') · ' + lua[1];
+    chip.setAttribute('aria-label', chip.title);
+  }
+  function calendarSectionHtml() {
+    var cal = S().calendar;
+    var html = '<section class="hub-section"><h3>🗓 Calendário da campanha</h3>';
+    if (!cal) {
+      html += '<p class="muted">Sem calendário ainda. Começa no dia 1, de manhã, com lua nova — ' +
+        'a fase muda sozinha conforme os dias passam (ciclo de 28).</p>' +
+        '<div class="hub-row"><button type="button" class="btn primary" id="hub-cal-start">' +
+        'Começar o calendário</button></div>';
+    } else {
+      var lua = moonPhase(cal.day);
+      html += '<p class="muted" style="margin:.2rem 0">' + lua[0] + ' <b>Dia ' + cal.day +
+        ' · ' + clockLabel(cal.minutes) + '</b> (' + periodLabel(cal.minutes) + ') · ' + lua[1] + '</p>' +
+        '<div class="hub-row">' +
+        '<button type="button" class="btn small" data-cal-advance="10">+10 min</button>' +
+        '<button type="button" class="btn small" data-cal-advance="60">+1 hora</button>' +
+        '<button type="button" class="btn small" data-cal-advance="360">+6 horas</button>' +
+        '<button type="button" class="btn small" data-cal-advance="1440">+1 dia</button></div>' +
+        '<div class="hub-row">' +
+        '<button type="button" class="btn small" id="hub-cal-dawn">🌅 Amanhecer</button>' +
+        '<button type="button" class="btn small" id="hub-cal-dusk">🌙 Anoitecer</button></div>' +
+        '<label>Dia<input id="hub-cal-day" type="number" min="1" max="99999" value="' + cal.day + '"></label>' +
+        '<label>Hora<input id="hub-cal-time" type="time" value="' + clockLabel(cal.minutes) + '"></label>' +
+        '<div class="hub-row"><button type="button" class="btn primary" id="hub-cal-save">Salvar dia e hora</button>' +
+        '<button type="button" class="btn ghost" id="hub-cal-off">Desligar</button></div>';
+    }
+    return html + '</section>';
+  }
+
   /* ================= hub "Mais" ================= */
   function switchRow(id, label, sub, on) {
     return '<div class="switch-row"><span class="lbl">' + esc(label) +
@@ -2561,7 +2622,7 @@
     var st = S(), master = isMaster();
     var sig = JSON.stringify([master, isSpectator(), members().map(function (m) { return m.id + m.role; }),
       (st.handouts || []).map(function (h) { return h.id + clueKind(h) + JSON.stringify(h.revealedTo || []); }),
-      st.curtain, normWeather(st.weather), weatherOn, st.public, grid(), activeLayer, tool, visionOn(),
+      st.curtain, normWeather(st.weather), weatherOn, JSON.stringify(st.calendar || null), st.public, grid(), activeLayer, tool, visionOn(),
       !!(st.music && (st.music.url || st.music.src || typeof st.music === 'string')), JSON.stringify(st.shop || {}), meuDinheiro(), !!(st.ambience && st.ambience.url), st.ambience && st.ambience.name]);
     if (!force && sig === hubSig) return;
     var focused = document.activeElement;
@@ -2601,6 +2662,8 @@
       html += '<section class="hub-section"><h3>Clima</h3>' +
         segRow('hub-weather', [['none', 'Limpo'], ['rain', 'Chuva'], ['snow', 'Neve'], ['fog', 'Névoa'], ['night', 'Noite']],
           normWeather(st.weather)) + '</section>';
+
+      html += calendarSectionHtml();
     }
 
     if (!isSpectator()) {
@@ -2830,6 +2893,39 @@
     on('hub-walls-clear', 'click', function () {
       if (!confirm('Apagar todas as paredes e portas?')) return;
       sendWalls([], []).catch(function () {});
+    });
+    on('hub-cal-start', 'click', function () {
+      App.act('calendar', { day: 1, minutes: 480 }, 'Não consegui começar o calendário.')
+        .catch(function () {});
+    });
+    $$('[data-cal-advance]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        App.act('calendar', { advanceMinutes: +b.getAttribute('data-cal-advance') },
+          'Não consegui avançar o tempo.').catch(function () {});
+      });
+    });
+    on('hub-cal-dawn', 'click', function () { // 06:00, virando o dia se já passou
+      var cal = S().calendar || { minutes: 0 };
+      App.act('calendar', { minutes: 360, advanceDays: cal.minutes >= 360 ? 1 : 0 },
+        'Não consegui amanhecer.').catch(function () {});
+    });
+    on('hub-cal-dusk', 'click', function () { // 19:00, virando o dia se já passou
+      var cal = S().calendar || { minutes: 0 };
+      App.act('calendar', { minutes: 1140, advanceDays: cal.minutes >= 1140 ? 1 : 0 },
+        'Não consegui anoitecer.').catch(function () {});
+    });
+    on('hub-cal-save', 'click', function () {
+      var dia = Math.max(1, Math.min(99999, +($('#hub-cal-day') || {}).value || 1));
+      var hora = String(($('#hub-cal-time') || {}).value || '08:00').split(':');
+      var minutos = Math.max(0, Math.min(1439, (+hora[0] || 0) * 60 + (+hora[1] || 0)));
+      App.act('calendar', { day: dia, minutes: minutos }, 'Não consegui salvar o calendário.')
+        .then(function () { App.toast('Dia ' + dia + ', ' + clockLabel(minutos) + '.'); })
+        .catch(function () {});
+    });
+    on('hub-cal-off', 'click', function () {
+      if (!confirm('Desligar o calendário da campanha?')) return;
+      App.act('calendar', { off: true }, 'Não consegui desligar o calendário.')
+        .catch(function () {});
     });
     segWire('hub-weather', function (v) {
       App.act('weather', { kind: v, weather: v }, 'Não consegui mudar o clima.').catch(function () {});
@@ -3309,6 +3405,7 @@
     renderGroupCall();
     renderTurnTimer();
     renderClocks();
+    renderCalendar();
     var fogBtn = $('#fog-btn'); if (fogBtn) fogBtn.hidden = !isMaster();
     if (!isMaster() && fogOn) setFog(false);
     renderHandouts();

@@ -568,3 +568,8 @@ input[type="range"]{width:100%;min-height:44px;accent-color:var(--purple)}
   padding:.65rem;box-shadow:var(--shadow)}
 #npc-panel[hidden]{display:none}
 .npc-form{display:grid;gap:.55rem}
+
+/* calendário da campanha: chip discreto no topo */
+.calendar-chip{flex:none;min-height:36px;padding:.2rem .7rem;font-size:.86rem;letter-spacing:.02em;
+  color:var(--ink);white-space:nowrap}
+@media (max-width:560px){.calendar-chip{padding:.2rem .5rem;font-size:.8rem}}

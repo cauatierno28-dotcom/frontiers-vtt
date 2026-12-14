@@ -144,4 +144,14 @@ teste('clima: desligável por pessoa, leve e reduced-motion parado', () => {
   assert.ok(js.includes('Math.min(window.devicePixelRatio || 1, 1.5)'), 'DPR limitado');
 });
 
+teste('calendário: chip discreto no topo, lua pelo dia, mestre avança', () => {
+  assert.ok(html.includes('id="calendar-chip"'));
+  assert.ok(css.includes('.calendar-chip'));
+  assert.ok(js.includes('function moonPhase') && js.includes('MOON_CYCLE = 28') &&
+    js.includes('Lua cheia') && js.includes('function renderCalendar'));
+  assert.ok(js.includes('hub-cal-start') && js.includes('data-cal-advance') &&
+    js.includes('hub-cal-dawn') && js.includes('hub-cal-dusk') &&
+    js.includes("'calendar'"));
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');
