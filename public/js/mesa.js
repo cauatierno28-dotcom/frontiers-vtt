@@ -3520,7 +3520,7 @@
       (st.secrets || []).map(function (s) { return s.id + (s.revealed ? '1' : '0'); }),
       st.curtain, normWeather(st.weather), weatherOn, JSON.stringify(st.calendar || null), JSON.stringify(st.journal || null), st.public, grid(), activeLayer, tool, visionOn(),
       !!(st.music && (st.music.url || st.music.src || typeof st.music === 'string')), JSON.stringify(st.shop || {}), meuDinheiro(), !!(st.ambience && st.ambience.url), st.ambience && st.ambience.name, propStyle, selectedId, selectedPropId,
-      JSON.stringify(st.plugins || {}), JSON.stringify(st.bestiary || []), JSON.stringify(st.worldMap || null), JSON.stringify(st.history || []), JSON.stringify(st.abilities || []), JSON.stringify(st.abilityUses || []), JSON.stringify(st.equipment || []), JSON.stringify(st.sheets || {}),
+      JSON.stringify(st.plugins || {}), JSON.stringify(st.bestiary || []), JSON.stringify(st.worldMap || null), JSON.stringify(st.history || []), JSON.stringify(st.abilities || []), JSON.stringify(st.abilityUses || []), JSON.stringify(st.equipment || []), JSON.stringify(st.bestiary || []), JSON.stringify(st.sheets || {}),
       App.account ? (App.account() ? App.account().id + ':' + (App.account().library || []).map(function (i) { return i.id + i.name; }).join(',') : 'sem-conta') : 'sem-conta']);
     if (!force && sig === hubSig) return;
     var focused = document.activeElement;
@@ -3542,6 +3542,25 @@
     }
     html += vfxSectionHtml();
     html += abilitiesSectionHtml();
+    if (master && pluginOn('bestiary')) {
+      html += '<section class="hub-section"><h3>🐉 Bestiário</h3>' +
+        '<p class="muted" style="margin:.2rem 0">Monstros teus, privados. Um toque põe na mesa com vida e defesa.</p>' +
+        ((S().bestiary || []).length ? (S().bestiary || []).map(function (b) {
+          return '<div class="ini-row"><span class="who"><b>' + esc(b.name) + '</b><span>♥ ' +
+            esc(b.hpMax) + (b.defense != null ? ' · 🛡 ' + esc(b.defense) : '') +
+            (b.phrase ? ' · ' + esc(b.phrase) : '') + '</span></span>' +
+            '<button type="button" class="btn small primary" data-bestiary-spawn="' + esc(b.id) + '">Pôr na mesa</button>' +
+            '<button type="button" class="btn small" data-bestiary-spawn-secret="' + esc(b.id) + '">Escondido</button>' +
+            '<button type="button" class="icon-btn danger" data-bestiary-remove="' + esc(b.id) +
+            '" aria-label="Apagar ' + esc(b.name) + '" data-label="Apagar">✕</button></div>';
+        }).join('') : '<p class="muted">Nenhum monstro guardado ainda.</p>') +
+        '<label>Nome<input id="best-name" maxlength="80" placeholder="Ex.: Dragão jovem"></label>' +
+        '<div class="ini-form-row">' +
+        '<label>Vida<input id="best-hp" type="number" min="1" max="9999" value="30"></label>' +
+        '<label>Defesa<input id="best-defense" type="number" placeholder="Ex.: 15"></label></div>' +
+        '<label>Uma frase<input id="best-phrase" maxlength="140" placeholder="Ex.: cospe fogo em área"></label>' +
+        '<div class="hub-row"><button type="button" class="btn primary" id="best-add">Guardar no bestiário</button></div></section>';
+    }
     if (pluginOn('equipment') && !isSpectator()) {
       var meusEquip = (S().equipment || []).filter(function (e) { return e.ownerId === me().id; });
       html += '<section class="hub-section"><h3>🎒 Equipamento</h3>' +
@@ -3861,6 +3880,34 @@
     });
     wireVfx();
     wireAbilities();
+    on('best-add', 'click', function () {
+      var defesa = (($('#best-defense') || {}).value || '').trim();
+      App.act('bestiary.add', {
+        name: (($('#best-name') || {}).value || '').trim(),
+        hpMax: +($('#best-hp') || {}).value || 10,
+        defense: defesa === '' ? undefined : +defesa,
+        phrase: (($('#best-phrase') || {}).value || '').trim() || undefined
+      }, 'Não consegui guardar o monstro.')
+        .then(function () { App.toast('🐉 Guardado no bestiário!'); buildHub(true); }).catch(function () {});
+    });
+    $$('[data-bestiary-spawn],[data-bestiary-spawn-secret]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var secreto = b.hasAttribute('data-bestiary-spawn-secret');
+        var c = centerWorld();
+        App.act('bestiary.spawn', {
+          id: b.getAttribute(secreto ? 'data-bestiary-spawn-secret' : 'data-bestiary-spawn'),
+          x: Math.round(c.x), y: Math.round(c.y), secret: secreto
+        }, 'Não consegui pôr o monstro na mesa.')
+          .then(function () { App.toast(secreto ? '👁 Monstro escondido na mesa.' : '🐉 Monstro na mesa!'); openDrawer(null); })
+          .catch(function () {});
+      });
+    });
+    $$('[data-bestiary-remove]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        App.act('bestiary.remove', { id: b.getAttribute('data-bestiary-remove') },
+          'Não consegui apagar.').then(function () { buildHub(true); }).catch(function () {});
+      });
+    });
     on('equip-add', 'click', function () {
       App.act('equipment.add', {
         name: (($('#equip-name') || {}).value || '').trim(),

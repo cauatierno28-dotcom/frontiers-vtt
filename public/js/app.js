@@ -280,6 +280,15 @@
         listeners.slice().forEach(function (fn) { try { fn(state, 'ambush'); } catch (e) {} });
       } catch (e) {}
     });
+    es.addEventListener('bestiary', function (ev) {
+      try {
+        var d = JSON.parse(ev.data);
+        if (!state || !d || !Array.isArray(d.bestiary)) return;
+        state = Object.assign({}, state, { bestiary: d.bestiary,
+          revision: d.revision != null ? d.revision : state.revision });
+        listeners.slice().forEach(function (fn) { try { fn(state, 'bestiary'); } catch (e) {} });
+      } catch (e) {}
+    });
     es.addEventListener('equipment', function (ev) {
       try {
         var d = JSON.parse(ev.data);

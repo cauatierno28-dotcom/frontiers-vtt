@@ -275,4 +275,9 @@ teste('equipamento soma bônus e desequipar desconta', () => {
   assert.ok(js.includes('Equipado soma sozinho'));
 });
 
+teste('bestiário privado do mestre atrás do plugin', () => {
+  assert.ok(js.includes("pluginOn('bestiary')") && js.includes('bestiary.spawn'));
+  assert.ok(js.includes('Monstros teus, privados'));
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');

@@ -1802,6 +1802,27 @@ async function main() {
     const equipAlheio = await acao(base, code, beto.memberId, "equipment.toggle", { id: equipId });
     check("jogador não mexe em equipamento alheio", equipAlheio.status === 403);
 
+
+    // --- bestiário do mestre (plugin) ---------------------------------------
+    const bestSem = await acao(base, code, mestre, "bestiary.add", { name: "Dragão", hpMax: 50 });
+    check("bestiário sem plugin é recusado", bestSem.status === 403);
+    await acao(base, code, mestre, "plugin.set", { plugin: "bestiary", on: true });
+    const best = await acao(base, code, mestre, "bestiary.add",
+      { name: "Dragão jovem", hpMax: 50, defense: 15, phrase: "cospe fogo" });
+    check("mestre guarda monstro no bestiário", best.status === 200);
+    st = await estado(base, code, ana.memberId);
+    check("bestiário é privado do mestre", !(st.bestiary || []).length &&
+      !JSON.stringify(st).includes("Dragão jovem"));
+    const bestJogador = await acao(base, code, ana.memberId, "bestiary.add",
+      { name: "Slime", hpMax: 5 });
+    check("jogador não mexe no bestiário (403)", bestJogador.status === 403);
+    const spawn = await acao(base, code, mestre, "bestiary.spawn",
+      { id: best.json.monster.id, x: 500, y: 400 });
+    st = await estado(base, code, ana.memberId);
+    check("spawn põe monstro na mesa com vida e defesa",
+      spawn.status === 200 && st.tokens.some((t) => t.name === "Dragão jovem" &&
+        t.hp.current === 50 && t.defense === 15));
+
     // --- persistência: reiniciar o processo ------------------------------------
     for (const sse of sses) sse.fechar();
     await derrubar(servidor.proc);

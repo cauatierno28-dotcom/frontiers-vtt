@@ -2889,6 +2889,44 @@ function aplicarAcao(room, member, type, payload) {
     }
 
 
+
+    case "bestiary.add":
+    case "bestiary.remove":
+    case "bestiary.spawn": { // só mestre (ACOES_MESTRE), plugin
+      exigirPlugin(room, "bestiary");
+      room.bestiary = normalizarBestiario(room.bestiary);
+      const respostaBest = (extra = {}) => ({
+        resposta: { bestiary: clone(room.bestiary), ...extra },
+        evento: "bestiary",
+        montar: (m) => ehMestre(m) ? { bestiary: clone(room.bestiary) } : null,
+      });
+      if (type === "bestiary.add") {
+        if (room.bestiary.length >= 200) throw bad("Bestiário cheio (máx. 200).");
+        const monstro = normalizarBestiario([{ ...payload, id: uid(), createdAt: now() }])[0];
+        if (!monstro) throw bad("Monstro precisa de nome e vida válida.");
+        room.bestiary.push(monstro);
+        return respostaBest({ monster: clone(monstro), monsterId: monstro.id });
+      }
+      const id = str(payload.id ?? payload.monsterId, 80);
+      const monstro = room.bestiary.find((b) => b.id === id);
+      if (!monstro) throw notFound("Monstro não encontrado no bestiário.");
+      if (type === "bestiary.remove") {
+        room.bestiary = room.bestiary.filter((b) => b.id !== id);
+        return respostaBest({ monsterId: id });
+      }
+      const x = num(payload.x) ?? 400, y = num(payload.y) ?? 300;
+      const token = { id: uid(), name: monstro.name, x, y, size: monstro.size,
+        ownerId: null, layer: payload.secret === true ? "secreta" : "publica",
+        image: monstro.image, defense: monstro.defense,
+        npcPhrase: monstro.phrase, npcPhraseVisible: false,
+        conditions: [], light: null,
+        hp: { current: monstro.hpMax, max: monstro.hpMax, visible: true } };
+      room.tokens.push(token);
+      return { resposta: { bestiary: clone(room.bestiary), token: tokenPara(member, token), tokenId: token.id },
+        evento: "token.add",
+        montar: (m) => tokenVisivel(m, room, token) ? { token: tokenPara(m, token) } : null };
+    }
+
     case "equipment.add":
     case "equipment.remove":
     case "equipment.toggle": {
