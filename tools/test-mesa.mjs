@@ -280,4 +280,10 @@ teste('bestiário privado do mestre atrás do plugin', () => {
   assert.ok(js.includes('Monstros teus, privados'));
 });
 
+teste('mapa-múndi clicável atrás do plugin', () => {
+  assert.ok(js.includes("pluginOn('worldmap')") && js.includes('worldmap.region.open'));
+  assert.ok(js.includes('data-world-region') && css.includes('.worldmap-pin'));
+  assert.ok(js.includes('spoiler'));
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');

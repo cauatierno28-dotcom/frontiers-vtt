@@ -660,3 +660,11 @@ input[type="range"]{width:100%;min-height:44px;accent-color:var(--purple)}
 .token.fx-glow-cura .token-body{box-shadow:0 0 0 3px #62e39a,0 0 26px #2ecc71}
 .token.fx-glow-dano .token-body{box-shadow:0 0 0 3px #ff7b72,0 0 26px #e74c3c}
 @media (prefers-reduced-motion:reduce){.float-num{animation:none;opacity:1}}
+
+/* mapa-múndi (plugin): imagem do mundo com pinos de região */
+.worldmap-box{position:relative;border:1px solid rgba(166,139,255,.5);border-radius:14px;overflow:hidden;margin:.45rem 0;background:#120826}
+.worldmap-box img{display:block;width:100%;max-height:340px;object-fit:contain}
+.worldmap-pin{position:absolute;transform:translate(-50%,-100%);background:rgba(18,8,38,.88);color:var(--ink);
+  border:1px solid rgba(166,139,255,.75);border-radius:999px;padding:.12rem .5rem;font-size:.78rem;cursor:pointer;white-space:nowrap}
+.worldmap-pin span{font-weight:700}
+.worldmap-pin:hover,.worldmap-pin:focus-visible{background:rgba(80,50,160,.95)}

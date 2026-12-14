@@ -280,6 +280,18 @@
         listeners.slice().forEach(function (fn) { try { fn(state, 'ambush'); } catch (e) {} });
       } catch (e) {}
     });
+    es.addEventListener('worldmap', function (ev) {
+      try {
+        var d = JSON.parse(ev.data);
+        if (!state || !d || !('worldMap' in d)) return;
+        var patch = { worldMap: d.worldMap,
+          revision: d.revision != null ? d.revision : state.revision };
+        if ('map' in d) patch.map = d.map;
+        if (Array.isArray(d.handouts)) patch.handouts = d.handouts;
+        state = Object.assign({}, state, patch);
+        listeners.slice().forEach(function (fn) { try { fn(state, 'worldmap'); } catch (e) {} });
+      } catch (e) {}
+    });
     es.addEventListener('bestiary', function (ev) {
       try {
         var d = JSON.parse(ev.data);

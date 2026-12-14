@@ -1162,6 +1162,16 @@ function normalizarMapaMundi(bruto) {
   }
   return image || regions.length ? { image, regions } : null;
 }
+function mapaMundiPara(member, room) {
+  if (!normalizarPlugins(room.plugins).worldmap || (room.curtain && !ehMestre(member))) return null;
+  const wm = normalizarMapaMundi(room.worldMap);
+  if (!wm) return null;
+  if (ehMestre(member)) return clone(wm);
+  // Jogador vê o mundo e as regiões; o mapa interno é spoiler até o mestre abrir.
+  return { image: wm.image, regions: wm.regions.map((r) => ({
+    id: r.id, name: r.name, x: r.x, y: r.y, note: r.note,
+    handoutId: r.handoutId, mapImage: null, hasMap: !!r.mapImage })) };
+}
 function normalizarHistorico(lista) {
   if (!Array.isArray(lista)) return [];
   return lista.filter((h) => isObj(h) && str(h.id, 80) && str(h.text, 500))
@@ -1355,7 +1365,7 @@ function estadoPara(member, room) {
     props: propsPara(member, room),
     plugins: pluginsPara(member, room),
     bestiary: mestre && normalizarPlugins(room.plugins).bestiary ? clone(normalizarBestiario(room.bestiary)) : [],
-    worldMap: normalizarPlugins(room.plugins).worldmap && !cortina ? clone(normalizarMapaMundi(room.worldMap)) : null,
+    worldMap: mapaMundiPara(member, room),
     history: historicoPara(member, room),
     abilities: habilidadesPara(member, room),
     abilityUses: usosHabilidadePara(member, room),
@@ -1473,7 +1483,7 @@ const ACOES_MESTRE = new Set([
   "weather", "music", "ambience", "calendar", "journal.summary", "public", "kick",
   "initiative.next", "initiative.clear", "initiative.call", "initiative.rollNpcs", "initiative.timer",
   "groupRoll.call", "groupRoll.rollNpcs", "groupRoll.close", "groupRoll.clear", "fog.set", "fog.paint", "fog.clear", "clock.add", "clock.set", "clock.remove",
-  "macro.confirm", "macro.reject", "shop.add", "shop.remove", "plugin.set", "ability.confirm", "ability.reject", "ambush.reveal", "bestiary.add", "bestiary.remove", "bestiary.spawn", "worldmap.set", "campaign.import",
+  "macro.confirm", "macro.reject", "shop.add", "shop.remove", "plugin.set", "ability.confirm", "ability.reject", "ambush.reveal", "bestiary.add", "bestiary.remove", "bestiary.spawn", "worldmap.set", "worldmap.region.add", "worldmap.region.remove", "worldmap.region.open", "campaign.import",
 ]);
 
 function camadaDe(token) {
@@ -2925,6 +2935,61 @@ function aplicarAcao(room, member, type, payload) {
       return { resposta: { bestiary: clone(room.bestiary), token: tokenPara(member, token), tokenId: token.id },
         evento: "token.add",
         montar: (m) => tokenVisivel(m, room, token) ? { token: tokenPara(m, token) } : null };
+    }
+
+    case "worldmap.set":
+    case "worldmap.region.add":
+    case "worldmap.region.remove":
+    case "worldmap.region.open": { // só mestre (ACOES_MESTRE), plugin
+      exigirPlugin(room, "worldmap");
+      room.worldMap = normalizarMapaMundi(room.worldMap) || { image: null, regions: [] };
+      const respostaMundo = (extra = {}) => ({
+        resposta: { worldMap: mapaMundiPara(member, room), ...extra },
+        evento: "worldmap",
+        montar: (m) => ({ worldMap: mapaMundiPara(m, room),
+          ...(extra.map !== undefined && !(room.curtain && !ehMestre(m)) ? { map: clone(room.map) } : {}),
+          ...(extra.handouts ? { handouts: room.handouts.filter((h) => handoutVisivel(m, room, h)).map(handoutPara) } : {}) }),
+      });
+      if (type === "worldmap.set") {
+        const image = payload.image === null ? null : payload.image;
+        const candidato = normalizarMapaMundi({ image, regions: room.worldMap.regions });
+        if (image && !candidato?.image) throw bad("Imagem do mapa-múndi inválida ou grande demais.");
+        room.worldMap = candidato || { image: null, regions: room.worldMap.regions };
+        return respostaMundo();
+      }
+      if (type === "worldmap.region.add") {
+        if (room.worldMap.regions.length >= 100) throw bad("Regiões demais (máx. 100).");
+        const regiao = normalizarMapaMundi({ image: room.worldMap.image,
+          regions: [{ ...payload, id: uid() }] })?.regions[0];
+        if (!regiao) throw bad("Região precisa de nome e posição x/y de 0 a 100.");
+        if (regiao.handoutId && !room.handouts.some((h) => h.id === regiao.handoutId))
+          throw bad("Pista ligada à região não existe.");
+        room.worldMap.regions.push(regiao);
+        return respostaMundo({ region: clone(regiao), regionId: regiao.id });
+      }
+      const id = str(payload.id ?? payload.regionId, 80);
+      const regiao = room.worldMap.regions.find((r) => r.id === id);
+      if (!regiao) throw notFound("Região não encontrada.");
+      if (type === "worldmap.region.remove") {
+        room.worldMap.regions = room.worldMap.regions.filter((r) => r.id !== id);
+        return respostaMundo({ regionId: id });
+      }
+      // Abrir: troca o mapa da cena e/ou revela a pista ligada para todos.
+      let abriu = false;
+      if (regiao.mapImage) {
+        room.map = { ...(isObj(room.map) ? room.map : {}), image: regiao.mapImage,
+          grid: isObj(room.map?.grid) ? room.map.grid : { size: 64, offsetX: 0, offsetY: 0, visible: true, metersPerCell: 1.5 } };
+        abriu = true;
+      }
+      let handouts;
+      if (regiao.handoutId) {
+        const pista = room.handouts.find((h) => h.id === regiao.handoutId);
+        if (pista) { pista.revealedTo = "todos"; pista.revealedRevision = room.revision; handouts = true; abriu = true; }
+      }
+      registrarHistorico(room, "mapa-mundi", `🌍 Região aberta: ${regiao.name}.`);
+      return respostaMundo({ regionId: id, opened: abriu,
+        ...(regiao.mapImage ? { map: clone(room.map) } : {}),
+        ...(handouts ? { handouts: true } : {}) });
     }
 
     case "equipment.add":

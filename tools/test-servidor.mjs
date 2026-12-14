@@ -1823,6 +1823,31 @@ async function main() {
       spawn.status === 200 && st.tokens.some((t) => t.name === "Dragão jovem" &&
         t.hp.current === 50 && t.defense === 15));
 
+    // --- mapa-múndi clicável (plugin) --------------------------------------
+    const mundoSem = await acao(base, code, mestre, "worldmap.set", { image: "https://exemplo.test/mundo.png" });
+    check("mapa-múndi sem plugin é recusado", mundoSem.status === 403);
+    await acao(base, code, mestre, "plugin.set", { plugin: "worldmap", on: true });
+    const pistaMundo = await acao(base, code, mestre, "handout.add",
+      { kind: "documento", title: "Segredo do porto", body: "o farol mente", revealedTo: [] });
+    await acao(base, code, mestre, "worldmap.set", { image: "https://exemplo.test/mundo.png" });
+    const regiao = await acao(base, code, mestre, "worldmap.region.add",
+      { name: "Porto das Brumas", x: 30, y: 40, note: "cheira a sal",
+        handoutId: pistaMundo.json.handout.id, mapImage: "https://exemplo.test/porto-secreto.png" });
+    check("mestre marca região no mapa-múndi", regiao.status === 200);
+    st = await estado(base, code, ana.memberId);
+    check("jogador vê região mas não o mapa interno (spoiler)",
+      st.worldMap.regions[0].name === "Porto das Brumas" &&
+      st.worldMap.regions[0].mapImage === null && st.worldMap.regions[0].hasMap === true &&
+      !JSON.stringify(st).includes("porto-secreto") && !JSON.stringify(st).includes("o farol mente"));
+    const mundoJogador = await acao(base, code, ana.memberId, "worldmap.region.open",
+      { id: regiao.json.region.id });
+    check("jogador não abre região (403)", mundoJogador.status === 403);
+    const abrir = await acao(base, code, mestre, "worldmap.region.open", { id: regiao.json.region.id });
+    st = await estado(base, code, ana.memberId);
+    check("abrir região troca o mapa e revela a pista ligada",
+      abrir.status === 200 && st.map.image.includes("porto-secreto") &&
+      st.handouts.some((h) => h.title === "Segredo do porto"));
+
     // --- persistência: reiniciar o processo ------------------------------------
     for (const sse of sses) sse.fechar();
     await derrubar(servidor.proc);

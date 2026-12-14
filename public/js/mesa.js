@@ -3513,6 +3513,101 @@
       });
     });
   }
+  var pendingWorldImage = null, pendingRegionMap = null;
+  function worldMapSectionHtml() {
+    if (!pluginOn('worldmap')) return '';
+    var wm = S().worldMap || { image: null, regions: [] };
+    var master = isMaster();
+    var html = '<section class="hub-section"><h3>🌍 Mapa-múndi</h3>';
+    if (wm.image) {
+      html += '<div class="worldmap-box"><img src="' + esc(wm.image) + '" alt="Mapa-múndi">' +
+        (wm.regions || []).map(function (r) {
+          return '<button type="button" class="worldmap-pin" data-world-region="' + esc(r.id) +
+            '" style="left:' + (+r.x) + '%;top:' + (+r.y) + '%" aria-label="Região ' +
+            esc(r.name) + '" data-label="' + esc(r.name) + '">📍<span>' + esc(r.name) + '</span></button>';
+        }).join('') + '</div>';
+    } else html += '<p class="muted">Nenhuma imagem do mundo ainda.' +
+      (master ? ' Importa uma abaixo.' : '') + '</p>';
+    if ((wm.regions || []).length) {
+      html += (wm.regions || []).map(function (r) {
+        return '<div class="ini-row"><span class="who"><b>📍 ' + esc(r.name) + '</b><span>' +
+          esc(r.note || (r.hasMap || r.mapImage ? 'tem mapa ligado' : 'região do mundo')) + '</span></span>' +
+          '<button type="button" class="btn small" data-world-region="' + esc(r.id) + '">Ver</button>' +
+          (master ? '<button type="button" class="btn small primary" data-world-open="' + esc(r.id) + '">Abrir</button>' +
+            '<button type="button" class="icon-btn danger" data-world-remove="' + esc(r.id) +
+            '" aria-label="Apagar região ' + esc(r.name) + '" data-label="Apagar">✕</button>' : '') + '</div>';
+      }).join('');
+    }
+    if (master) {
+      html += '<div class="hub-row">' + fileBtn('world-image-file', 'Imagem do mundo', 'image/*') +
+        (wm.image ? '<button type="button" class="btn ghost" id="world-image-clear">Tirar imagem</button>' : '') + '</div>' +
+        '<label>Nome da região<input id="world-region-name" maxlength="80" placeholder="Ex.: Porto das Brumas"></label>' +
+        '<div class="ini-form-row"><label>X %<input id="world-region-x" type="number" min="0" max="100" value="50"></label>' +
+        '<label>Y %<input id="world-region-y" type="number" min="0" max="100" value="50"></label></div>' +
+        '<label>Nota curta<input id="world-region-note" maxlength="300" placeholder="O que se sabe daqui…"></label>' +
+        '<label>Pista ligada<select id="world-region-handout"><option value="">Nenhuma</option>' +
+        (S().handouts || []).map(function (h) {
+          return '<option value="' + esc(h.id) + '">' + esc(h.title || 'Pista') + '</option>';
+        }).join('') + '</select></label>' +
+        '<div class="hub-row">' + fileBtn('world-region-map-file', 'Mapa da região (opcional)', 'image/*') +
+        '<button type="button" class="btn primary" id="world-region-add">Marcar região</button></div>' +
+        '<p class="muted" style="margin:.2rem 0">Abrir troca o mapa da cena e revela a pista ligada. O mapa da região é spoiler: jogador só vê depois de abrir.</p>';
+    }
+    return html + '</section>';
+  }
+  function wireWorldMap() {
+    $$('[data-world-region]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var r = ((S().worldMap || {}).regions || []).filter(function (x) {
+          return x.id === b.getAttribute('data-world-region'); })[0];
+        if (!r) return;
+        var pista = (S().handouts || []).filter(function (h) { return h.id === r.handoutId; })[0];
+        if (pista) { $('#handout-pop-body').innerHTML = handoutCard(pista); $('#handout-pop').hidden = false; }
+        else App.toast('📍 ' + r.name + (r.note ? ' — ' + r.note : ''));
+      });
+    });
+    $$('[data-world-open]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        App.act('worldmap.region.open', { id: b.getAttribute('data-world-open') },
+          'Não consegui abrir a região.')
+          .then(function () { App.toast('🌍 Região aberta!'); openDrawer(null); }).catch(function () {});
+      });
+    });
+    $$('[data-world-remove]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        App.act('worldmap.region.remove', { id: b.getAttribute('data-world-remove') },
+          'Não consegui apagar a região.').then(function () { buildHub(true); }).catch(function () {});
+      });
+    });
+    on('world-image-file', 'change', async function (ev) {
+      var f = ev.target.files[0]; if (!f) return;
+      try {
+        pendingWorldImage = await readImage(f, 1920, .85);
+        await App.act('worldmap.set', { image: pendingWorldImage }, 'Não consegui salvar o mapa-múndi.');
+        App.toast('🌍 Mapa-múndi no lugar!'); buildHub(true);
+      } catch (e) { App.toast('Não consegui importar essa imagem.'); }
+    });
+    on('world-image-clear', 'click', function () {
+      App.act('worldmap.set', { image: null }, 'Não consegui tirar a imagem.')
+        .then(function () { buildHub(true); }).catch(function () {});
+    });
+    on('world-region-map-file', 'change', async function (ev) {
+      var f = ev.target.files[0]; if (!f) return;
+      try { pendingRegionMap = await readImage(f, 1920, .85); App.toast('Mapa da região pronto pra marcar.'); }
+      catch (e) { App.toast('Não consegui importar esse mapa.'); }
+    });
+    on('world-region-add', 'click', function () {
+      App.act('worldmap.region.add', {
+        name: (($('#world-region-name') || {}).value || '').trim(),
+        x: +($('#world-region-x') || {}).value, y: +($('#world-region-y') || {}).value,
+        note: (($('#world-region-note') || {}).value || '').trim() || undefined,
+        handoutId: (($('#world-region-handout') || {}).value || '') || undefined,
+        mapImage: pendingRegionMap || undefined
+      }, 'Não consegui marcar a região.')
+        .then(function () { pendingRegionMap = null; App.toast('📍 Região marcada!'); buildHub(true); })
+        .catch(function () {});
+    });
+  }
   function buildHub(force) {
     var st = S(), master = isMaster();
     var sig = JSON.stringify([master, isSpectator(), members().map(function (m) { return m.id + m.role; }),
@@ -3540,6 +3635,7 @@
         '<div class="hub-row"><button type="button" class="btn primary" id="hub-ambush">' +
         'Revelar emboscada</button></div></section>';
     }
+    html += worldMapSectionHtml();
     html += vfxSectionHtml();
     html += abilitiesSectionHtml();
     if (master && pluginOn('bestiary')) {
@@ -3873,6 +3969,7 @@
   var pendingTokenPhoto = null, pendingHandoutImage = null;
   function wireHub() {
     wirePlugins();
+    wireWorldMap();
     on('hub-ambush', 'click', function () {
       App.act('ambush.reveal', {}, 'Não consegui revelar a emboscada.')
         .then(function (r) { App.toast('👁 ' + (r.revealed || 0) + ' token(s) revelados!'); buildHub(true); })
