@@ -3520,7 +3520,8 @@
     ['survival', '🍖 Fome, sono e sanidade', 'Barrinhas que caem com o tempo'],
     ['factions', '🏳 Facções e reputação', 'Quem gosta e quem odeia a mesa'],
     ['npctalk', '💬 NPC com retrato e balão', 'NPC fala com balão sobre o token'],
-    ['generator', '🎰 Gerador de nome e loot', 'Nome de NPC e tesouro na hora']
+    ['generator', '🎰 Gerador de nome e loot', 'Nome de NPC e tesouro na hora'],
+    ['poll', '📊 Enquete rápida', 'Voto da mesa em segundos']
   ];
   function pluginOn(id) { return !!((S().plugins || {})[id]); }
   function pluginsSectionHtml() {
@@ -3621,7 +3622,7 @@
     on('world-region-map-file', 'change', async function (ev) {
       var f = ev.target.files[0]; if (!f) return;
       try { pendingRegionMap = await readImage(f, 1920, .85); App.toast('Mapa da região pronto pra marcar.'); }
-      catch (e) { App.toast('Não consegui importar esse mapa.'); }
+      catch (e) { App.toast('Não consegui importar esse mapa: ' + (e && e.message ? e.message : 'erro desconhecido')); }
     });
     on('world-region-add', 'click', function () {
       App.act('worldmap.region.add', {
@@ -4199,6 +4200,57 @@
       });
     });
   }
+  function pollSectionHtml() {
+    if (!pluginOn('poll')) return '';
+    var poll = S().poll;
+    var html = '<section class="hub-section"><h3>📊 Enquete rápida</h3>';
+    if (poll) {
+      html += '<p><b>' + esc(poll.question) + '</b>' + (poll.closed ? ' (encerrada)' : '') + '</p>';
+      html += poll.options.map(function (opcao, i) {
+        var votos = poll.counts[i] || 0;
+        var pct = poll.totalVotes ? Math.round(votos / poll.totalVotes * 100) : 0;
+        return '<div class="backpack-row"><span>' + (poll.myVote === i ? '✅ ' : '') + esc(opcao) +
+          ' · ' + votos + ' voto(s) (' + pct + '%)</span>' +
+          '<div class="backpack-bar"><div class="backpack-fill" style="width:' + pct + '%"></div></div>' +
+          (!poll.closed ? '<button type="button" class="btn small' +
+            (poll.myVote === i ? ' primary' : '') + '" data-poll-vote="' + i + '">Votar</button>' : '') +
+          '</div>';
+      }).join('');
+      if (isMaster()) {
+        html += '<div class="hub-row">' +
+          (!poll.closed ? '<button type="button" class="btn primary" id="poll-close">Encerrar e anunciar</button>' : '') +
+          '<button type="button" class="btn" id="poll-clear">Apagar</button></div>';
+      }
+    } else if (!isMaster()) {
+      html += '<p class="muted">Nenhuma enquete agora.</p>';
+    }
+    if (isMaster()) {
+      html += '<div class="hub-form"><input id="poll-question" maxlength="200" placeholder="Pergunta (ex.: Entrar na caverna?)">' +
+        '<input id="poll-options" maxlength="300" placeholder="Opções separadas por vírgula">' +
+        '<button type="button" class="btn primary" id="poll-create">📊 Abrir enquete</button></div>';
+    }
+    return html + '</section>';
+  }
+  function wirePoll() {
+    document.querySelectorAll('[data-poll-vote]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        App.act('poll.vote', { option: Number(b.getAttribute('data-poll-vote')) }, 'Não votou.')
+          .then(function () { buildHub(true); }).catch(function () {});
+      });
+    });
+    on('poll-create', 'click', function () {
+      App.act('poll.create', {
+        question: (($('#poll-question') || {}).value || '').trim(),
+        options: (($('#poll-options') || {}).value || '').split(',').map(function (o) { return o.trim(); })
+      }, 'Não criou.').then(function () { buildHub(true); }).catch(function () {});
+    });
+    on('poll-close', 'click', function () {
+      App.act('poll.close', {}, 'Não encerrou.').then(function () { buildHub(true); }).catch(function () {});
+    });
+    on('poll-clear', 'click', function () {
+      App.act('poll.clear', {}, 'Não apagou.').then(function () { buildHub(true); }).catch(function () {});
+    });
+  }
   function historySectionHtml() {
     if (!pluginOn('history')) return '';
     var lista = (S().history || []).slice().reverse();
@@ -4272,6 +4324,7 @@
         '<div class="hub-row"><button type="button" class="btn primary" id="hub-ambush">' +
         'Revelar emboscada</button></div></section>';
     }
+    html += pollSectionHtml();
     html += generatorSectionHtml();
     html += npcTalkSectionHtml();
     html += factionsSectionHtml();
@@ -4591,16 +4644,34 @@
   }
   function readImage(file, maxSide, quality) {
     return new Promise(function (resolve, reject) {
+      if (!file) { reject(new Error('nenhum arquivo')); return; }
+      if (/heic|heif/i.test(file.type || file.name || '')) {
+        reject(new Error('foto HEIC do iPhone não abre aqui — exporta como JPG/PNG e tenta de novo'));
+        return;
+      }
       var img = new Image(), url = URL.createObjectURL(file);
       img.onload = function () {
         URL.revokeObjectURL(url);
-        var scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
-        var c = document.createElement('canvas');
-        c.width = Math.round(img.naturalWidth * scale); c.height = Math.round(img.naturalHeight * scale);
-        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-        resolve(c.toDataURL('image/jpeg', quality || .85));
+        try {
+          var lado = maxSide || 1920, q = quality || .85, saida = '';
+          for (var tentativa = 0; tentativa < 6; tentativa++) {
+            var scale = Math.min(1, lado / Math.max(img.naturalWidth, img.naturalHeight));
+            var c = document.createElement('canvas');
+            c.width = Math.max(1, Math.round(img.naturalWidth * scale));
+            c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+            c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+            saida = c.toDataURL('image/jpeg', q);
+            if (saida.length < 5 * 1024 * 1024) break; // cabe no save sem pesar
+            lado = Math.round(lado * 0.75); q = Math.max(0.55, q - 0.1);
+          }
+          if (!saida || saida.length < 100) throw new Error('imagem vazia');
+          resolve(saida);
+        } catch (e) { reject(e); }
       };
-      img.onerror = reject;
+      img.onerror = function () {
+        URL.revokeObjectURL(url);
+        reject(new Error('não consegui ler essa imagem — tenta PNG ou JPG'));
+      };
       img.src = url;
     });
   }
@@ -4635,6 +4706,7 @@
     wireFactions();
     wireNpcTalk();
     wireGenerator();
+    wirePoll();
     on('hub-ambush', 'click', function () {
       App.act('ambush.reveal', {}, 'Não consegui revelar a emboscada.')
         .then(function (r) { App.toast('👁 ' + (r.revealed || 0) + ' token(s) revelados!'); buildHub(true); })
@@ -4724,7 +4796,7 @@
       var f = ev.target.files[0]; if (!f) return;
       App.toast('Importando mapa…');
       try { await sendMap({ image: await readImage(f, 1920, .85) }); fitted = false; App.toast('Mapa no lugar!'); }
-      catch (e) { App.toast('Não consegui importar esse mapa.'); }
+      catch (e) { App.toast('Não consegui importar esse mapa: ' + (e && e.message ? e.message : 'erro desconhecido')); }
     });
     on('hub-map-clear', 'click', function () { sendMap({ image: null }).catch(function () {}); });
     on('hub-grid-visible', 'click', function () {

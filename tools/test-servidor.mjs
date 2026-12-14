@@ -2095,6 +2095,20 @@ async function main() {
       !stGerAna.chat.some((m) => (m.text || "").includes(geradoSecreto.json.generated.loot.item) &&
         m.createdAt >= geradoSecreto.json.generated.createdAt));
 
+    // --- enquete rápida (plugin) -----------------------------------------
+    await acao(base, code, mestre, "plugin.set", { plugin: "poll", on: true });
+    await acao(base, code, mestre, "poll.create",
+      { question: "Entrar na caverna?", options: ["Sim", "Não", "Esperar"] });
+    await acao(base, code, ana.memberId, "poll.vote", { option: 0 });
+    await acao(base, code, ana.memberId, "poll.vote", { option: 1 }); // troca, não soma
+    await acao(base, code, beto.memberId, "poll.vote", { option: 1 });
+    const stPoll = await estado(base, code, ana.memberId);
+    check("um voto por pessoa, contagem certa",
+      stPoll.poll.counts[1] === 2 && stPoll.poll.totalVotes === 2 && stPoll.poll.myVote === 1);
+    await acao(base, code, mestre, "poll.close", {});
+    const votoTarde = await acao(base, code, ana.memberId, "poll.vote", { option: 0 });
+    check("enquete encerrada não aceita voto", votoTarde.status === 400);
+
     // --- exportar/importar campanha (plugin) -------------------------------
     const expSem = await acao(base, code, mestre, "campaign.export", {});
     check("exportar sem plugin é recusado", expSem.status === 403);
@@ -2122,6 +2136,11 @@ async function main() {
       st.tokens.some((t) => t.id === "tok-ana"));
 
     // --- persistência: reiniciar o processo ------------------------------------
+    // Mapa importado de fora (dataURL grande) + sala vazia: tudo tem que voltar.
+    const mapaImportado = "data:image/jpeg;base64," + "A".repeat(300000);
+    const mapSet = await acao(base, code, mestre, "map.set",
+      { image: mapaImportado, grid: { size: 64 } });
+    check("importar mapa de fora (dataURL) é aceito", mapSet.status === 200);
     for (const sse of sses) sse.fechar();
     await derrubar(servidor.proc);
     check("arquivo de persistência existe no DATA_DIR",
@@ -2130,7 +2149,12 @@ async function main() {
     servidor = await subirServidor(dataDir, publicDir);
     base = servidor.base;
     const health2 = await req(base, "GET", "/api/health");
-    check("após reiniciar, a sala continua lá", health2.json.rooms === 1);
+    check("após reiniciar, a sala continua lá (mesmo vazia, sem expiração)",
+      health2.json.rooms === 1 && health2.json.persistence.roomsLoaded === 1 &&
+      health2.json.persistence.fileExists && !health2.json.persistence.loadError);
+    const stMapaRestart = await estado(base, code, ana.memberId);
+    check("mapa importado sobrevive ao reinício e outro jogador vê",
+      stMapaRestart.map?.image === mapaImportado);
 
     st = await estado(base, code, beto.memberId);
     check("chat dos 6 membros sobrevive a salvar + reiniciar",

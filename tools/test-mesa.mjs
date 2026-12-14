@@ -365,4 +365,8 @@ teste('desfazer é Ctrl+Z/Cmd+Z, não Alt+Z; botão Voltar segue', () => {
   assert.ok(!html.includes('Alt+Z'));
 });
 
+teste('enquete atrás do plugin', () => {
+  assert.ok(js.includes("pluginOn('poll')") && js.includes('pollSectionHtml'));
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');

@@ -399,6 +399,16 @@
         if (d && d.talk) window.dispatchEvent(new CustomEvent('frontiers:npctalk', { detail: d.talk }));
       } catch (e) {}
     });
+    es.addEventListener('poll', function (ev) {
+      try {
+        var d = JSON.parse(ev.data);
+        if (!state || !d || !('poll' in d)) return;
+        state = Object.assign({}, state, { poll: d.poll,
+          history: d.history || state.history || [],
+          revision: d.revision != null ? d.revision : state.revision });
+        listeners.slice().forEach(function (fn) { try { fn(state, 'poll'); } catch (e) {} });
+      } catch (e) {}
+    });
     es.addEventListener('campaign', function (ev) {
       try {
         var d = JSON.parse(ev.data);

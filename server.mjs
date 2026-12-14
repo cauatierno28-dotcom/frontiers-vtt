@@ -25,9 +25,19 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = process.env.PUBLIC_DIR
   ? path.resolve(process.env.PUBLIC_DIR)
   : path.join(ROOT, "public");
+// Persistência: DATA_DIR explícito vence; sem ele, volume da Railway
+// montado em /data é usado automaticamente (sala NÃO pode sumir em
+// deploy/reinício); por último, ./data local.
 const DATA_DIR = process.env.DATA_DIR
   ? path.resolve(process.env.DATA_DIR)
-  : path.join(ROOT, "data");
+  : fs.existsSync("/data")
+    ? "/data"
+    : path.join(ROOT, "data");
+const DATA_DIR_ORIGEM = process.env.DATA_DIR ? "env"
+  : DATA_DIR === "/data" ? "volume /data" : "local ./data";
+let loadError = null;   // diagnóstico: arquivo ilegível vira backup, nunca some
+let roomsLoaded = 0;
+let lastSavedAt = null;
 const DATA_FILE = path.join(DATA_DIR, "frontiers-v2.json");
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
@@ -180,6 +190,7 @@ function persistir() {
       try { await dh.sync(); } finally { await dh.close(); }
     } catch { /* segue */ }
     dirty = false;
+    lastSavedAt = now();
   });
   // A fila continua viva mesmo se uma escrita falhar.
   filaEscrita = tarefa.catch(() => {});
@@ -210,8 +221,7 @@ function carregar() {
   try {
     const dados = JSON.parse(bruto);
     if (!isObj(dados) || dados.format !== FORMAT || !Array.isArray(dados.rooms)) {
-      console.warn("[frontiers] arquivo de dados em formato desconhecido; começando limpo.");
-      return;
+      throw new Error("formato desconhecido");
     }
     for (const conta of Array.isArray(dados.accounts) ? dados.accounts : []) {
       const normalizada = normalizarConta(conta);
@@ -258,8 +268,18 @@ function carregar() {
       room.curtain = !!room.curtain; room.public = !!room.public;
       rooms.set(room.code, room);
     }
-  } catch {
-    console.warn("[frontiers] arquivo de dados ilegível; começando limpo.");
+    roomsLoaded = rooms.size;
+  } catch (err) {
+    // NUNCA sobrescrever arquivo ilegível: guarda backup com carimbo e
+    // avisa no health/log. Sala salva não some em silêncio.
+    loadError = String(err && err.message || err);
+    try {
+      const backup = `${DATA_FILE}.bak-${Date.now()}`;
+      fs.renameSync(DATA_FILE, backup);
+      console.error(`[frontiers] dados ilegíveis (${loadError}); backup em ${backup}`);
+    } catch (e2) {
+      console.error(`[frontiers] dados ilegíveis (${loadError}) e backup falhou: ${e2.message}`);
+    }
   }
 }
 
@@ -1378,6 +1398,30 @@ function gerarLoot() {
   return { rarity: "comum", item: pick(LOOT_COMUM), gold: 1 + crypto.randomInt(20) };
 }
 
+
+function normalizarPoll(bruto) {
+  if (!isObj(bruto) || !str(bruto.id, 80) || !str(bruto.question, 200)) return null;
+  const options = (Array.isArray(bruto.options) ? bruto.options : [])
+    .map((o) => str(o, 80)).filter(Boolean).slice(0, 6);
+  if (options.length < 2) return null;
+  const votes = {};
+  if (isObj(bruto.votes)) for (const [mid, idx] of Object.entries(bruto.votes)) {
+    const i = intIn(idx, 0, options.length - 1);
+    if (i !== null) votes[mid] = i;
+  }
+  return { id: bruto.id, question: str(bruto.question, 200), options, votes,
+    closed: bruto.closed === true, createdAt: bruto.createdAt || now() };
+}
+function pollPara(member, room) {
+  if (!normalizarPlugins(room.plugins).poll) return null;
+  const poll = normalizarPoll(room.poll);
+  if (!poll) return null;
+  const counts = poll.options.map((_, i) =>
+    Object.values(poll.votes).filter((v) => v === i).length);
+  return { ...poll, counts, myVote: poll.votes[member.id] ?? null,
+    totalVotes: Object.keys(poll.votes).length };
+}
+
 function normalizarBestiario(lista) {
   if (!Array.isArray(lista)) return [];
   const out = [];
@@ -1753,6 +1797,7 @@ function estadoPara(member, room) {
     backpack: backpackPara(member, room),
     survival: survivalPara(member, room),
     factions: factionsPara(member, room),
+    poll: pollPara(member, room),
     history: historicoPara(member, room),
     abilities: habilidadesPara(member, room),
     abilityUses: usosHabilidadePara(member, room),
@@ -3716,6 +3761,51 @@ function aplicarAcao(room, member, type, payload) {
           : { generated: resultado, text: texto, history: historicoPara(m, room) } };
     }
 
+    case "poll.create":
+    case "poll.vote":
+    case "poll.close":
+    case "poll.clear": {
+      exigirPlugin(room, "poll");
+      const respostaPoll = (extra = {}) => ({
+        resposta: { poll: pollPara(member, room), ...extra },
+        evento: "poll",
+        montar: (m) => ({ poll: pollPara(m, room), history: historicoPara(m, room) }),
+      });
+      if (type === "poll.create") {
+        if (!mestre) throw forbidden("Só o mestre cria enquete.");
+        const question = str(payload.question, 200);
+        const options = (Array.isArray(payload.options) ? payload.options : [])
+          .map((o) => str(o, 80)).filter(Boolean).slice(0, 6);
+        if (!question || options.length < 2)
+          throw bad("Enquete precisa de pergunta e 2–6 opções.");
+        room.poll = { id: uid(), question, options, votes: {}, closed: false, createdAt: now() };
+        registrarHistorico(room, "enquete", `📊 Enquete: ${question}`);
+        return respostaPoll();
+      }
+      room.poll = normalizarPoll(room.poll);
+      if (!room.poll) throw notFound("Nenhuma enquete aberta.");
+      if (type === "poll.vote") {
+        if (room.poll.closed) throw bad("Enquete encerrada.");
+        if (member.role === "espectador") throw forbidden("Espectador não vota.");
+        const idx = intIn(payload.option ?? payload.index, 0, room.poll.options.length - 1);
+        if (idx === null) throw bad("Opção inválida.");
+        room.poll.votes[member.id] = idx; // um voto por pessoa, pode trocar
+        return respostaPoll();
+      }
+      if (!mestre) throw forbidden("Só o mestre encerra a enquete.");
+      if (type === "poll.close") {
+        room.poll.closed = true;
+        const counts = room.poll.options.map((_, i) =>
+          Object.values(room.poll.votes).filter((v) => v === i).length);
+        const vencedora = counts.indexOf(Math.max(...counts));
+        registrarHistorico(room, "enquete",
+          `📊 Enquete encerrada: ${room.poll.question} — venceu "${room.poll.options[vencedora]}" (${counts[vencedora]} voto(s)).`);
+        return respostaPoll();
+      }
+      room.poll = null;
+      return respostaPoll();
+    }
+
     case "bestiary.add":
     case "bestiary.remove":
     case "bestiary.spawn": { // só mestre (ACOES_MESTRE), plugin
@@ -4673,6 +4763,11 @@ async function rotaApi(req, res, url, partes) {
   if (partes.length === 2 && partes[1] === "health" && req.method === "GET") {
     return responderJson(res, 200, {
       ok: true, service: "frontiers-vtt", version: VERSION, rooms: rooms.size,
+      persistence: {
+        dataDir: DATA_DIR, origin: DATA_DIR_ORIGEM,
+        fileExists: fs.existsSync(DATA_FILE),
+        roomsLoaded, loadError, lastSavedAt, dirty,
+      },
     });
   }
 
@@ -5082,7 +5177,7 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, HOST, () => {
   const porta = server.address().port;
-  console.log(`[frontiers] frontiers-vtt ${VERSION} ouvindo em http://${HOST}:${porta} (salas: ${rooms.size})`);
+  console.log(`[frontiers] frontiers-vtt ${VERSION} ouvindo em http://${HOST}:${porta} (salas: ${rooms.size}, dados: ${DATA_DIR} via ${DATA_DIR_ORIGEM}${loadError ? `, ERRO ao carregar: ${loadError}` : ""})`);
 });
 
 for (const sinal of ["SIGTERM", "SIGINT"]) {
