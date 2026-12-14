@@ -50,6 +50,7 @@
   var drawDraft = null, textDrag = null, erasing = false, textPoint = null;
   var pingEls = {};                             // authorId -> marcador
   try { snap = localStorage.getItem('fvtt:snap') === '1'; } catch (e) {}
+  var followMaster = false, hubSearch = '';
   var breathing = true; // preferência da pessoa (Mais > Mesa); padrão ligado, bem sutil
   try { breathing = localStorage.getItem('fvtt:breathing') !== '0'; } catch (e) {}
   var weatherOn = true; // clima na tela é de cada pessoa (Mais > Mesa)
@@ -223,7 +224,14 @@
     var el = tokenEls[t.id];
     return el && el._pos ? el._pos : { x: t.x, y: t.y };
   }
+  var cameraTimer = 0;
   function applyView() {
+    if (isMaster() && App && App.api) {
+      clearTimeout(cameraTimer);
+      cameraTimer = setTimeout(function () {
+        App.api('camera.share', { x: view.x, y: view.y, scale: view.scale }).catch(function () {});
+      }, 350);
+    }
     $('#world').style.transform =
       'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.scale + ')';
     drawFog();
@@ -341,8 +349,9 @@
     var empty = $('#empty-map');
     empty.hidden = !!(mapImg || (S().tokens || []).length || (S().props || []).length);
     if (!empty.hidden) $('#empty-map-text').textContent = isMaster()
-      ? 'Mapa vazio. Em “Mais” você importa um mapa, põe tokens e desenha paredes.'
+      ? 'Por onde quer começar?'
       : 'O mestre ainda está montando o mapa…';
+    var ea = $('#empty-map-actions'); if (ea) ea.hidden = empty.hidden || !isMaster();
   }
 
   /* ================= névoa / visão dinâmica (raycast leve) ================= */
@@ -1690,6 +1699,7 @@
     if (which === 'chat') {
       chatSeen = (S().chat || []).length; updateBadge();
       renderChat();
+    renderCombatBar();
       if (window.innerWidth > 700) $('#chat-input').focus();
     }
     if (which === 'more') buildHub(true);
@@ -4340,6 +4350,24 @@
       } catch (e) { App.toast('Arquivo de campanha inválido.'); }
     });
   }
+  function renderCombatBar() {
+    var bar = $('#combat-bar'); if (!bar) return;
+    var ini = S().initiative || {}, entries = (ini.entries || []).slice()
+      .sort(function (a, b) { return (b.value || 0) - (a.value || 0); });
+    if (!entries.length || !ini.turnId) { bar.hidden = true; return; }
+    var i = entries.findIndex(function (e) { return e.id === ini.turnId || e.tokenId === ini.turnId; });
+    if (i < 0) { bar.hidden = true; return; }
+    var cur = entries[i], next = entries[(i + 1) % entries.length];
+    bar.hidden = false;
+    bar.textContent = '⚔ Rodada ' + (ini.round || 1) + ' · Vez de ' + (cur.name || '—') +
+      (next && next !== cur ? ' · próximo: ' + (next.name || '—') : '');
+  }
+  function liveSectionHtml() {
+    if (!pluginOn('livemode')) return '';
+    return '<section class="hub-section"><h3>📺 Live — tela limpa</h3>' +
+      '<p class="muted" style="margin:.2rem 0">Esconde toda a interface nesta tela, sem mostrar código nem controles. Esc sai.</p>' +
+      '<div class="hub-row"><button type="button" class="btn primary" id="hub-live-on">Entrar na tela limpa</button></div></section>';
+  }
   function buildHub(force) {
     var st = S(), master = isMaster();
     var sig = JSON.stringify([master, isSpectator(), members().map(function (m) { return m.id + m.role; }),
@@ -4367,6 +4395,7 @@
         '<div class="hub-row"><button type="button" class="btn primary" id="hub-ambush">' +
         'Revelar emboscada</button></div></section>';
     }
+    html += liveSectionHtml();
     html += presenceSectionHtml();
     html += pollSectionHtml();
     html += generatorSectionHtml();
@@ -4671,11 +4700,17 @@
         Math.round(musicVolume * 100) + '"></label>' +
       '<label>Volume do ambiente<input id="hub-ambience-volume" type="range" min="0" max="100" value="' +
         Math.round(ambienceVolume * 100) + '"></label>' +
+      '<div class="hub-row"><button type="button" class="btn" id="hub-fit">⛶ Enquadrar mapa</button>' +
+      '<button type="button" class="btn" id="hub-center-me">◎ Centralizar meu personagem</button></div>' +
+      '<div class="hub-row"><button type="button" class="btn" id="hub-follow">' +
+      (followMaster ? '👁 Seguindo o mestre (tocar p/ parar)' : '👁 Seguir mestre') + '</button>' +
+      '<button type="button" class="btn ghost" id="hub-resync">↻ Ressincronizar</button></div>' +
       '<div class="hub-row"><button type="button" class="btn" id="hub-copy-link">Copiar link da sala</button>' +
       '<button type="button" class="btn ghost" id="hub-copy-code">Copiar código</button></div>' +
       '<div class="hub-row"><a class="btn ghost" href="/" style="text-decoration:none">Sair para o início</a></div></section>';
 
     $('#more-scroll').innerHTML = html;
+    decorateHub();
     wireHub();
   }
 
@@ -4734,7 +4769,82 @@
   }
 
   var pendingTokenPhoto = null, pendingHandoutImage = null;
+  var HUB_GROUPS = [
+    ['Cena', /mapa|mestre|cortina|névoa|terreno|clima|calendário|pista|segredo|emboscada|live|grade|parede/i],
+    ['Personagens', /ficha|equipamento|mochila|fome|nível|habilidade|árvore|npc|bestiário|token|condi/i],
+    ['Combate', /iniciativa|combate|reação|movimento|crítico|dado|macro/i],
+    ['Efeitos', /vfx|efeito|gerador|enquete/i],
+    ['Áudio', /música|ambiente|som|áudio/i],
+    ['Campanha', /miss|facç|loja|diário|histórico|busca|exportar|biblioteca|convite|qr|presença|quem está/i],
+    ['Configurações', /plugin|mesa pública|^mesa$|configura/i]
+  ];
+  function decorateHub() {
+    var box = $('#more-scroll'); if (!box) return;
+    var busca = document.createElement('input');
+    busca.className = 'hub-search'; busca.type = 'search';
+    busca.placeholder = '🔎 Buscar no Mais…'; busca.value = hubSearch;
+    busca.setAttribute('aria-label', 'Buscar no menu Mais');
+    box.insertBefore(busca, box.firstChild);
+    var sections = $$('.hub-section', box);
+    function grupoDe(sec) {
+      var h = sec.querySelector('h3'); var t = h ? h.textContent : '';
+      for (var i = 0; i < HUB_GROUPS.length; i++) if (HUB_GROUPS[i][1].test(t)) return i;
+      return HUB_GROUPS.length;
+    }
+    sections.sort(function (a, b) { return grupoDe(a) - grupoDe(b); })
+      .forEach(function (sec) { box.appendChild(sec); });
+    var ultimo = -1;
+    sections.forEach(function (sec) {
+      var g = grupoDe(sec);
+      if (g !== ultimo) {
+        ultimo = g;
+        var head = document.createElement('div');
+        head.className = 'hub-group';
+        head.textContent = g < HUB_GROUPS.length ? HUB_GROUPS[g][0] : 'Outros';
+        box.insertBefore(head, sec);
+      }
+    });
+    function filtrar() {
+      var q = hubSearch.trim().toLowerCase();
+      $$('.hub-section', box).forEach(function (sec) {
+        sec.hidden = !!q && sec.textContent.toLowerCase().indexOf(q) < 0;
+      });
+      $$('.hub-group', box).forEach(function (head) {
+        var n = head.nextElementSibling, algum = false;
+        while (n && !n.classList.contains('hub-group')) {
+          if (n.classList.contains('hub-section') && !n.hidden) algum = true;
+          n = n.nextElementSibling;
+        }
+        head.hidden = !algum;
+      });
+    }
+    busca.addEventListener('input', function () { hubSearch = busca.value; filtrar(); });
+    filtrar();
+  }
   function wireHub() {
+    on('hub-live-on', 'click', function () {
+      document.body.classList.add('live-mode');
+      $('#live-exit').hidden = false;
+    });
+    on('hub-fit', 'click', function () { fitView(); });
+    on('hub-center-me', 'click', function () {
+      var meu = (S().tokens || []).filter(function (t) { return t.ownerId === me().id; })[0] ||
+        (S().tokens || []).filter(function (t) { return t.id === selectedId; })[0];
+      if (!meu) { App.toast('Nenhum token teu na mesa ainda.'); return; }
+      var r = $('#stage').getBoundingClientRect();
+      view.x = r.width / 2 - meu.x * view.scale;
+      view.y = r.height / 2 - meu.y * view.scale;
+      applyView();
+    });
+    on('hub-follow', 'click', function () {
+      followMaster = !followMaster;
+      App.toast(followMaster ? 'Seguindo a câmera do mestre.' : 'Parou de seguir.');
+      buildHub(true);
+    });
+    on('hub-resync', 'click', function () {
+      App.refresh().then(function () { App.toast('Mesa ressincronizada.'); })
+        .catch(function () { App.toast('Não consegui ressincronizar. Tenta de novo.'); });
+    });
     wirePlugins();
     wireWorldMap();
     wireSearch();
@@ -5784,6 +5894,37 @@
     atualizarUndo();
     window.addEventListener('fvtt:roll-revealed', function () { chatSig = ''; renderChat(); });
     App.onState(render);
+    var sairLive = function () {
+      document.body.classList.remove('live-mode');
+      $('#live-exit').hidden = true;
+    };
+    $('#live-exit').addEventListener('click', sairLive);
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape' && document.body.classList.contains('live-mode')) sairLive();
+    });
+    $('#combat-bar').addEventListener('click', function () { toggleDrawer('initiative'); });
+    $('#empty-grid').addEventListener('click', function () {
+      $('#empty-map').hidden = true;
+      App.toast('Grade vazia pronta. Põe tokens pelo Mais quando quiser.');
+    });
+    $('#empty-token').addEventListener('click', function () {
+      toggleDrawer('more');
+      setTimeout(function () { hubSearch = 'token'; buildHub(true);
+        var b = $('.hub-search'); if (b) b.focus(); }, 60);
+    });
+    $('#empty-import').addEventListener('click', function () {
+      toggleDrawer('more');
+      setTimeout(function () {
+        var f = document.getElementById('hub-map-file');
+        if (f) f.click(); else App.toast('Abre o Mais e importa o mapa por lá.');
+      }, 60);
+    });
+    window.addEventListener('fvtt:camera', function (ev) {
+      if (!followMaster || isMaster()) return;
+      var cam = ev.detail && ev.detail.camera; if (!cam) return;
+      view.x = cam.x; view.y = cam.y; view.scale = cam.scale;
+      applyView();
+    });
     if (App.onAccount) App.onAccount(function () {
       if (!$('#drawer-more').hidden) buildHub(true);
     });

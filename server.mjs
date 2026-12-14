@@ -3806,6 +3806,13 @@ function aplicarAcao(room, member, type, payload) {
       return respostaPoll();
     }
 
+    case "camera.share": { // efêmero: seguir o mestre, sem persistir
+      if (!ehMestre(member)) throw forbidden("Só o mestre compartilha a câmera.");
+      const cam = { x: Number(payload.x) || 0, y: Number(payload.y) || 0,
+        scale: Math.max(0.06, Math.min(3.5, Number(payload.scale) || 0.6)) };
+      return { resposta: { camera: cam }, evento: "camera",
+        montar: (m) => (m.id === member.id ? null : { camera: cam, fromId: member.id }) };
+    }
     case "presence.typing": {
       exigirPlugin(room, "presence");
       const para = str(payload.toId, 80) || null;
@@ -5033,7 +5040,7 @@ async function rotaApi(req, res, url, partes) {
         broadcast(room, resultadoReacao.evento, resultadoReacao.montar);
         return responderJson(res, 200, { ok: true, type, ...resultadoReacao.resposta });
       }
-      if (type === "vfx.play" || type === "effect.play" || type === "presence.typing") {
+      if (type === "vfx.play" || type === "effect.play" || type === "presence.typing" || type === "camera.share") {
         const resultadoVfx = aplicarAcao(room, member, type, payload); // efêmero, sem revisão
         broadcast(room, resultadoVfx.evento, resultadoVfx.montar);
         return responderJson(res, 200, { ok: true, type, ...resultadoVfx.resposta });

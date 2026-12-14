@@ -2121,6 +2121,11 @@ async function main() {
     const revDepois = (await estado(base, code, ana.memberId)).revision;
     check("digitando é efêmero: não consome revisão nem grava",
       digitando.status === 200 && revDepois === revAntes);
+    const camJogador = await acao(base, code, ana.memberId, "camera.share", { x: 1, y: 2, scale: 1 });
+    const camMestre = await acao(base, code, mestre, "camera.share", { x: 10, y: 20, scale: 0.8 });
+    check("camera.share: só mestre, efêmero",
+      camJogador.status === 403 && camMestre.status === 200 &&
+      (await estado(base, code, ana.memberId)).revision === revAntes);
 
     // --- exportar/importar campanha (plugin) -------------------------------
     const expSem = await acao(base, code, mestre, "campaign.export", {});

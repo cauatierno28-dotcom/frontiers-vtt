@@ -677,6 +677,9 @@
         listeners.slice().forEach(function (fn) { try { fn(state, 'sheet'); } catch (e) {} });
       } catch (e) {}
     });
+    es.addEventListener('camera', function (ev) {
+      try { window.dispatchEvent(new CustomEvent('fvtt:camera', { detail: JSON.parse(ev.data) })); } catch (e) {}
+    });
     es.addEventListener('message', function (ev) { // tolerância: estado sem nome de evento
       try { var d = JSON.parse(ev.data); if (d && (d.tokens || d.members || d.code)) setState(d, 'sse'); } catch (e) {}
     });
