@@ -3392,6 +3392,26 @@ function aplicarAcao(room, member, type, payload) {
       return respostaProps({ prop: clone(existente), propId: id });
     }
 
+    case "effect.play": {
+      exigirPlugin(room, "effects");
+      if (member.role === "espectador") throw forbidden("Espectador só assiste.");
+      const kindRaw = semAcento(payload.kind ?? payload.tipo ?? "");
+      const kind = { buff: "buff", debuff: "debuff", escudo: "escudo", shield: "escudo",
+        cura: "cura", heal: "cura", dano: "dano", damage: "dano" }[kindRaw];
+      if (!kind) throw bad("Efeito deve ser buff, debuff, escudo, cura ou dano.");
+      const token = room.tokens.find((t) => t.id === str(payload.tokenId, 80));
+      if (!token) throw notFound("Token não encontrado.");
+      if (!tokenVisivel(member, room, token)) throw forbidden("Esse token não está visível para você.");
+      if (!mestre && token.ownerId !== member.id)
+        throw forbidden("Só o dono e o mestre soltam efeito no token.");
+      const amount = payload.amount === undefined ? null : intIn(payload.amount, -9999, 9999);
+      if (amount === null && payload.amount !== undefined) throw bad("Valor do efeito inválido.");
+      const effect = { id: uid(), kind, tokenId: token.id, x: token.x, y: token.y,
+        amount, authorId: member.id, secret: token.layer === "secreta", createdAt: now() };
+      return { resposta: { effect }, evento: "effect",
+        montar: (m) => (effect.secret && !ehMestre(m)) || cortinaPara(m) ? null : { effect } };
+    }
+
     case "vfx.play": {
       exigirPlugin(room, "vfx");
       if (member.role === "espectador") throw forbidden("Espectador só assiste.");
@@ -3805,8 +3825,8 @@ async function rotaApi(req, res, url, partes) {
         broadcast(room, resultadoReacao.evento, resultadoReacao.montar);
         return responderJson(res, 200, { ok: true, type, ...resultadoReacao.resposta });
       }
-      if (type === "vfx.play") {
-        const resultadoVfx = aplicarAcao(room, member, type, payload);
+      if (type === "vfx.play" || type === "effect.play") {
+        const resultadoVfx = aplicarAcao(room, member, type, payload); // efêmero, sem revisão
         broadcast(room, resultadoVfx.evento, resultadoVfx.montar);
         return responderJson(res, 200, { ok: true, type, ...resultadoVfx.resposta });
       }

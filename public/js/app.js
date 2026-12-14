@@ -383,6 +383,12 @@
         listeners.slice().forEach(function (fn) { try { fn(state, 'areas'); } catch (e) {} });
       } catch (e) {}
     });
+    es.addEventListener('effect', function (ev) {
+      try {
+        var d = JSON.parse(ev.data);
+        if (d && d.effect) window.dispatchEvent(new CustomEvent('frontiers:effect', { detail: d.effect }));
+      } catch (e) {}
+    });
     es.addEventListener('vfx', function (ev) {
       try {
         var d = JSON.parse(ev.data);

@@ -774,6 +774,30 @@
   }
 
   /* ================= tokens ================= */
+  var hpVisto = {};
+  function mostrarEfeito(effect) {
+    if (!pluginOn('effects') || !effect) return;
+    var tok = effect.tokenId ? currentToken(effect.tokenId) : null;
+    var x = tok ? tok.x : +effect.x || 0, y = tok ? tok.y : +effect.y || 0;
+    var layer = $('#float-layer'); if (!layer) return;
+    var el = document.createElement('div');
+    var rotulos = { buff: '✨ Buff', debuff: '💀 Debuff', escudo: '🛡 Escudo',
+      cura: '💚', dano: '💥' };
+    el.className = 'float-num fx-' + effect.kind;
+    el.textContent = (rotulos[effect.kind] || '✨') +
+      (effect.amount != null ? ' ' + (effect.amount > 0 && effect.kind === 'cura' ? '+' : '') + effect.amount : '');
+    el.style.left = (view.x + x * view.scale) + 'px';
+    el.style.top = (view.y + y * view.scale - 34) + 'px';
+    layer.appendChild(el);
+    setTimeout(function () { el.remove(); }, reducedMotion() ? 900 : 1600);
+    var tokEl = effect.tokenId ? tokenEls[effect.tokenId] : null;
+    if (tokEl) {
+      tokEl.classList.remove('fx-glow-buff', 'fx-glow-debuff', 'fx-glow-escudo', 'fx-glow-cura', 'fx-glow-dano');
+      void tokEl.offsetWidth;
+      tokEl.classList.add('fx-glow-' + effect.kind);
+      setTimeout(function () { tokEl.classList.remove('fx-glow-' + effect.kind); }, 1300);
+    }
+  }
   function renderTokens() {
     var layer = $('#token-layer');
     var toks = (S().tokens || []).filter(function (t) {
@@ -798,6 +822,14 @@
       el.style.opacity = (t.layer === 'secret' && activeLayer !== 'secret') ? .55 : 1;
       var conds = conditionsOf(t);
       var hp = hpOf(t);
+      if (hp && hpVisto[t.id] != null && hp.current !== hpVisto[t.id] && pluginOn('effects')) {
+        var deltaHp = hp.current - hpVisto[t.id];
+        setTimeout(function () {
+          mostrarEfeito({ kind: deltaHp > 0 ? 'cura' : 'dano', tokenId: t.id,
+            x: t.x, y: t.y, amount: deltaHp });
+        }, 30);
+      }
+      if (hp) hpVisto[t.id] = hp.current;
       el.classList.toggle('has-hp', !!(hp && hp.visible));
       var caido = !!(hp && hp.current <= 0) ||
         conds.some(function (c) { return c.id === 'caido'; });
@@ -3502,6 +3534,15 @@
     html += pluginsSectionHtml();
     html += vfxSectionHtml();
     html += abilitiesSectionHtml();
+    if (pluginOn('effects') && !isSpectator()) {
+      html += '<section class="hub-section"><h3>✨ Efeitos no token</h3>' +
+        '<p class="muted" style="margin:.2rem 0">Seleciona um token e solta o brilho. Dano e cura também sobem sozinhos como número flutuante.</p>' +
+        '<div class="hub-row">' +
+        [['buff','✨ Buff'],['debuff','💀 Debuff'],['escudo','🛡 Escudo'],['cura','💚 Cura']]
+          .map(function (e) {
+            return '<button type="button" class="btn small" data-effect-play="' + e[0] + '">' + e[1] + '</button>';
+          }).join('') + '</div></section>';
+    }
     if (master) {
       html += '<section class="hub-section"><h3>Mestre</h3>' +
         switchRow('hub-curtain', 'Cortina', 'Esconde a cena dos jogadores enquanto você prepara', !!st.curtain) +
@@ -3767,6 +3808,13 @@
     wirePlugins();
     wireVfx();
     wireAbilities();
+    $$('[data-effect-play]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        if (!selectedId) { App.toast('Seleciona um token no mapa primeiro.'); return; }
+        App.api('effect.play', { kind: b.getAttribute('data-effect-play'), tokenId: selectedId })
+          .catch(function (e) { App.toast(e.message || 'Não consegui soltar o efeito.'); });
+      });
+    });
     wireLibrary();
     on('hub-curtain', 'click', function () {
       App.act('curtain', { on: !S().curtain, curtain: !S().curtain }, 'Não consegui mexer na cortina.')
@@ -4686,6 +4734,7 @@
     wireDraw();
     wireReactions();
     wireVfxEvents();
+    window.addEventListener('frontiers:effect', function (ev) { mostrarEfeito(ev.detail || {}); });
     wireProps();
     atualizarUndo();
     App.onState(render);

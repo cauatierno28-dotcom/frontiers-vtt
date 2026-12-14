@@ -1734,6 +1734,19 @@ async function main() {
       { name: "Quebrada", sides: 20, ranges: [{ min: 10, max: 2, label: "x" }] });
     check("tabela de faixas inválida é 400", habRuim.status === 400);
 
+
+    // --- efeito visual + dano flutuante (plugin) ---------------------------
+    const efeitoSem = await acao(base, code, mestre, "effect.play",
+      { kind: "buff", tokenId: "tok-combate-a" });
+    check("efeito sem plugin é recusado", efeitoSem.status === 403);
+    await acao(base, code, mestre, "plugin.set", { plugin: "effects", on: true });
+    const efeitoOk = await acao(base, code, mestre, "effect.play",
+      { kind: "escudo", tokenId: "tok-combate-a" });
+    check("efeito visual sincroniza no token", efeitoOk.status === 200 && efeitoOk.json.effect.kind === "escudo");
+    const efeitoAlheio = await acao(base, code, ana.memberId, "effect.play",
+      { kind: "buff", tokenId: "tok-combate-a" });
+    check("jogador não solta efeito em token alheio", efeitoAlheio.status === 403);
+
     // --- persistência: reiniciar o processo ------------------------------------
     for (const sse of sses) sse.fechar();
     await derrubar(servidor.proc);

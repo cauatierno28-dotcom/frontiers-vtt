@@ -253,4 +253,11 @@ teste('habilidade/magia custom: tabela por faixa, custo, alvo e VFX', () => {
   assert.ok(js.includes('1-5: Ganha 1 ponto de sorte'));
 });
 
+teste('efeito visual e dano flutuante atrás do plugin', () => {
+  assert.ok(js.includes('function mostrarEfeito') && js.includes('float-layer'));
+  assert.ok(js.includes('data-effect-play') && js.includes('frontiers:effect'));
+  assert.ok(css.includes('.float-num') && css.includes('@keyframes float-rise'));
+  assert.ok(css.includes('.token.fx-glow-escudo'));
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');
