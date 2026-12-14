@@ -1988,6 +1988,32 @@ async function main() {
       { reactionId: proposta2.json.reaction.id });
     check("mestre pode recusar reação", recusou.json.reaction.status === "recusada");
 
+    // --- cobertura/terreno difícil (plugin) ------------------------------
+    await acao(base, code, mestre, "plugin.set", { plugin: "terrain", on: true });
+    const stTerr = await estado(base, code, mestre);
+    const tokBetoTerr = stTerr.tokens.find((t) => t.id === "tok-beto");
+    await acao(base, code, mestre, "token.move",
+      { token: { id: "tok-beto", defense: 10 } });
+    const zona = await acao(base, code, mestre, "terrain.add",
+      { kind: "cobertura", name: "Mureta", x: (tokBetoTerr?.x || 0) - 10,
+        y: (tokBetoTerr?.y || 0) - 10, w: 100, h: 100 });
+    const zonaSecreta = await acao(base, code, mestre, "terrain.add",
+      { kind: "perigoso", name: "Armadilha", x: 0, y: 0, w: 50, h: 50, secret: true });
+    const stTerrAna = await estado(base, code, ana.memberId);
+    check("zona secreta não vaza; cobertura aparece",
+      stTerrAna.terrain.some((z) => z.name === "Mureta") &&
+      !stTerrAna.terrain.some((z) => z.name === "Armadilha"));
+    const propCobertura = await acao(base, code, ana.memberId, "reaction.propose",
+      { targetTokenId: "tok-beto", attackMod: -50 });
+    const confCobertura = await acao(base, code, mestre, "reaction.confirm",
+      { reactionId: propCobertura.json.reaction.id });
+    check("cobertura soma +2 na defesa de verdade",
+      confCobertura.json.reaction.result.defense === 12 &&
+      !confCobertura.json.reaction.result.hit,
+      JSON.stringify(confCobertura.json.reaction.result));
+    await acao(base, code, mestre, "terrain.remove", { zoneId: zona.json.zone.id });
+    await acao(base, code, mestre, "terrain.remove", { zoneId: zonaSecreta.json.zone.id });
+
     // --- exportar/importar campanha (plugin) -------------------------------
     const expSem = await acao(base, code, mestre, "campaign.export", {});
     check("exportar sem plugin é recusado", expSem.status === 403);

@@ -970,16 +970,17 @@ function macrosPara(member, room) {
 function defesaDoToken(room, token) {
   const bonusDef = bonusEquipamento(room, token?.sheetId || token?.ownerId, "defesa");
   const direta = intIn(token?.defense ?? token?.defesa ?? token?.cd ?? token?.ca, -99, 999);
-  if (direta !== null) return direta + bonusDef;
+  if (direta !== null) return direta + bonusDef + bonusCobertura(room, token);
   const ownerId = token?.sheetId || token?.ownerId;
   const sheet = ownerId ? room.sheets[ownerId] : null;
-  if (!isObj(sheet)) return null;
+  if (!isObj(sheet)) return bonusCobertura(room, token) || null;
   const blocos = [...(sheet.blocos || []), ...(sheet.blocks || [])];
   const bloco = blocos.find((b) => isObj(b) &&
     ["defesa", "defense", "cd", "ca", "armadura", "condition defense"]
       .includes(semAcento(b.nome || b.name || b.label || b.titulo || b.title || "")));
   const base = bloco ? intIn(bloco.valor ?? bloco.value ?? bloco.current ?? bloco.bonus, -99, 999) : null;
-  return base === null ? (bonusDef || null) : base + bonusDef;
+  return base === null ? (bonusDef + bonusCobertura(room, token) || null)
+    : base + bonusDef + bonusCobertura(room, token);
 }
 function tokenNaArea(token, area) {
   const x = num(token?.x), y = num(token?.y);
@@ -1047,7 +1048,7 @@ function acharBloco(sheet, nomes, tipos) {
   return null;
 }
 function saldoDinheiro(sheet) {
-  if (!isObj(sheet)) return null;
+  if (!isObj(sheet)) return bonusCobertura(room, token) || null;
   const bloco = acharBloco(sheet, NOMES_DINHEIRO, ["contador", "counter", "barra", "bar"]);
   if (!bloco) return null;
   const valor = num(bloco.valor ?? bloco.value ?? bloco.current);
@@ -1243,6 +1244,36 @@ function reactionsPara(member, room) {
   const lista = normalizarReactions(room.reactions);
   if (ehMestre(member)) return lista;
   return lista.filter((r) => r.fromId === member.id || r.status !== "pendente");
+}
+
+
+function normalizarTerrain(lista) {
+  const out = [];
+  for (const z of Array.isArray(lista) ? lista : []) {
+    if (!isObj(z) || !str(z.id, 80)) continue;
+    const x = num(z.x), y = num(z.y), w = num(z.w), h = num(z.h);
+    if (x === null || y === null || !w || !h || w <= 0 || h <= 0) continue;
+    out.push({ id: z.id,
+      kind: ["cobertura", "dificil", "perigoso"].includes(z.kind) ? z.kind : "cobertura",
+      name: str(z.name, 80) || "", x, y, w: Math.min(w, 20000), h: Math.min(h, 20000),
+      secret: z.secret === true });
+    if (out.length >= 60) break;
+  }
+  return out;
+}
+function terrainPara(member, room) {
+  if (!normalizarPlugins(room.plugins).terrain) return null;
+  if (!ehMestre(member) && room.curtain) return [];
+  const zonas = normalizarTerrain(room.terrain);
+  return ehMestre(member) ? zonas : zonas.filter((z) => !z.secret);
+}
+function zonaDoToken(room, token, kind) {
+  if (!token || !normalizarPlugins(room.plugins).terrain) return null;
+  return normalizarTerrain(room.terrain).find((z) => z.kind === kind &&
+    token.x >= z.x && token.x <= z.x + z.w && token.y >= z.y && token.y <= z.y + z.h) || null;
+}
+function bonusCobertura(room, token) {
+  return zonaDoToken(room, token, "cobertura") ? 2 : 0;
 }
 
 function normalizarBestiario(lista) {
@@ -1472,6 +1503,7 @@ function exportarCampanha(room) {
     skillTree: clone(normalizarSkillTree(room.skillTree)),
     quests: clone(normalizarQuests(room.quests)),
     moveLimit: clone(normalizarMoveLimit(room.moveLimit)),
+    terrain: clone(normalizarTerrain(room.terrain)),
     abilities: clone(normalizarHabilidades(room.abilities)),
     equipment: clone(normalizarEquipamentos(room.equipment)),
   };
@@ -1615,6 +1647,7 @@ function estadoPara(member, room) {
     quests: questsPara(member, room),
     moveLimit: moveLimitPara(member, room),
     reactions: reactionsPara(member, room),
+    terrain: terrainPara(member, room),
     history: historicoPara(member, room),
     abilities: habilidadesPara(member, room),
     abilityUses: usosHabilidadePara(member, room),
@@ -1814,7 +1847,7 @@ function normalizarVida(bruto) {
 function vidaDaFicha(room, token) {
   const ownerId = token?.sheetId || token?.ownerId || null;
   const sheet = ownerId ? room.sheets[ownerId] : null;
-  if (!isObj(sheet)) return null;
+  if (!isObj(sheet)) return bonusCobertura(room, token) || null;
   const blocos = [...(Array.isArray(sheet.blocos) ? sheet.blocos : []),
                   ...(Array.isArray(sheet.blocks) ? sheet.blocks : [])];
   const bloco = blocos.find((b) => isObj(b) &&
@@ -2099,7 +2132,9 @@ function aplicarAcao(room, member, type, payload) {
           const tamanhoCasa = num(room.map?.grid?.size) || 50;
           const dx = (num(campos.x) ?? existente.x ?? 0) - (existente.x ?? 0);
           const dy = (num(campos.y) ?? existente.y ?? 0) - (existente.y ?? 0);
-          const casas = Math.hypot(dx, dy) / tamanhoCasa;
+          let casas = Math.hypot(dx, dy) / tamanhoCasa;
+          const destino = { ...existente, x: num(campos.x) ?? existente.x, y: num(campos.y) ?? existente.y };
+          if (zonaDoToken(room, destino, "dificil")) casas *= 2; // terreno difícil custa o dobro
           const usado = limite.used[ini.turnId] || 0;
           if (usado + casas > limite.cells + 0.01)
             throw bad(`Movimento acabou: restam ${Math.max(0, limite.cells - usado).toFixed(1)} casa(s) neste turno.`);
@@ -3408,6 +3443,27 @@ function aplicarAcao(room, member, type, payload) {
         (acertou ? `acertou ${ataque.total} vs ${defesa}${dano ? `, ${dano} de dano` : ""}.`
                  : `errou ${ataque.total} vs ${defesa}.`));
       return respostaReacao({ reaction: reacao });
+    }
+
+    case "terrain.add":
+    case "terrain.remove": {
+      exigirPlugin(room, "terrain");
+      if (!mestre) throw forbidden("Só o mestre marca terreno.");
+      room.terrain = normalizarTerrain(room.terrain);
+      if (type === "terrain.add") {
+        const x = num(payload.x), y = num(payload.y), w = num(payload.w), h = num(payload.h);
+        if (x === null || y === null || !w || !h || w <= 0 || h <= 0)
+          throw bad("Zona precisa de x, y, largura e altura.");
+        const zona = { id: uid(),
+          kind: ["cobertura", "dificil", "perigoso"].includes(payload.kind) ? payload.kind : "cobertura",
+          name: str(payload.name, 80) || "", x, y, w, h, secret: payload.secret === true };
+        room.terrain.push(zona);
+        return { resposta: { terrain: terrainPara(member, room), zone: zona },
+          evento: "terrain", montar: (m) => ({ terrain: terrainPara(m, room) }) };
+      }
+      room.terrain = room.terrain.filter((z) => z.id !== str(payload.zoneId ?? payload.id, 80));
+      return { resposta: { terrain: terrainPara(member, room) },
+        evento: "terrain", montar: (m) => ({ terrain: terrainPara(m, room) }) };
     }
 
     case "bestiary.add":

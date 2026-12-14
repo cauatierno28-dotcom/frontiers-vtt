@@ -324,4 +324,9 @@ teste('reação atrás do plugin com confirmação', () => {
   assert.ok(js.includes("pluginOn('reaction')") && js.includes('reactionsSectionHtml'));
 });
 
+teste('terreno atrás do plugin com camada no mapa', () => {
+  assert.ok(js.includes("pluginOn('terrain')") && js.includes('renderTerrain'));
+  assert.ok(css.includes('.terrain-cobertura'));
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');

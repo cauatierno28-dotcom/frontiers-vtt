@@ -352,6 +352,15 @@
         listeners.slice().forEach(function (fn) { try { fn(state, 'reactions'); } catch (e) {} });
       } catch (e) {}
     });
+    es.addEventListener('terrain', function (ev) {
+      try {
+        var d = JSON.parse(ev.data);
+        if (!state || !d || !('terrain' in d)) return;
+        state = Object.assign({}, state, { terrain: d.terrain,
+          revision: d.revision != null ? d.revision : state.revision });
+        listeners.slice().forEach(function (fn) { try { fn(state, 'terrain'); } catch (e) {} });
+      } catch (e) {}
+    });
     es.addEventListener('campaign', function (ev) {
       try {
         var d = JSON.parse(ev.data);

@@ -679,3 +679,11 @@ input[type="range"]{width:100%;min-height:44px;accent-color:var(--purple)}
 .skilltree-icone{font-size:1.7rem;line-height:1}
 .skilltree-ok{color:#7ee2a8;font-weight:800}
 .skilltree-node .icon-btn.danger{position:absolute;top:.3rem;right:.3rem}
+
+#terrain-layer{position:absolute;inset:0;pointer-events:none}
+.terrain-zone{position:absolute;border:2px dashed;border-radius:10px;display:flex;align-items:flex-start;justify-content:center}
+.terrain-zone span{font-size:12px;font-weight:800;padding:.1rem .45rem;border-radius:0 0 8px 8px;background:rgba(10,6,24,.75);color:#efeaff;white-space:nowrap}
+.terrain-cobertura{border-color:rgba(125,211,252,.8);background:rgba(56,130,200,.16)}
+.terrain-dificil{border-color:rgba(251,191,36,.85);background:rgba(180,120,20,.18)}
+.terrain-perigoso{border-color:rgba(248,113,113,.9);background:rgba(190,40,40,.18)}
+.terrain-zone.secret{opacity:.55}

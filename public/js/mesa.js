@@ -1287,7 +1287,19 @@
   function canEditProp(prop) {
     return !!prop && !isSpectator() && (isMaster() || prop.ownerId === me().id);
   }
+  function renderTerrain() {
+    var layer = $('#terrain-layer'); if (!layer) return;
+    var zonas = S().terrain || [];
+    layer.innerHTML = zonas.map(function (z) {
+      var rotulo = z.kind === 'cobertura' ? '🧱 cobertura +2 defesa'
+        : z.kind === 'dificil' ? '🪨 terreno difícil ×2 movimento' : '⚠ perigoso';
+      return '<div class="terrain-zone terrain-' + esc(z.kind) + (z.secret ? ' secret' : '') +
+        '" style="left:' + (+z.x) + 'px;top:' + (+z.y) + 'px;width:' + (+z.w) +
+        'px;height:' + (+z.h) + 'px"><span>' + esc(z.name || rotulo) + '</span></div>';
+    }).join('');
+  }
   function renderProps() {
+    renderTerrain();
     var layer = $('#prop-layer'); if (!layer) return;
     var lista = props().filter(function (prop) {
       return isMaster() || prop.layer !== 'secreta';
@@ -3501,7 +3513,8 @@
     ['quests', '📜 Missões da campanha', 'Objetivos com recompensa pra mesa'],
     ['qrinvite', '🔳 Convite com QR code', 'Aponta a câmera e entra na mesa'],
     ['movelimit', '👣 Movimento por turno', 'Casas por turno durante a iniciativa'],
-    ['reaction', '↩ Reação e contra-ataque', 'Jogador propõe, mestre confirma']
+    ['reaction', '↩ Reação e contra-ataque', 'Jogador propõe, mestre confirma'],
+    ['terrain', '🧱 Cobertura e terreno difícil', 'Zonas no mapa com efeito real']
   ];
   function pluginOn(id) { return !!((S().plugins || {})[id]); }
   function pluginsSectionHtml() {
@@ -3930,6 +3943,53 @@
       }).catch(function () {});
     });
   }
+  function terrainSectionHtml() {
+    if (!pluginOn('terrain')) return '';
+    var zonas = S().terrain || [];
+    var html = '<section class="hub-section"><h3>🧱 Cobertura e terreno difícil</h3>' +
+      '<p class="muted" style="margin:.2rem 0">Cobertura dá +2 de defesa pra quem está dentro; ' +
+      'terreno difícil custa o dobro de movimento. Coordenadas em casas a partir do canto do mapa.</p>';
+    html += zonas.map(function (z) {
+      return '<div class="ini-row"><span class="who"><b>' + esc(z.name || z.kind) +
+        (z.secret ? ' 🔒' : '') + '</b><span>' + esc(z.kind) + '</span></span>' +
+        (isMaster() ? '<button type="button" class="icon-btn danger" data-terrain-remove="' + esc(z.id) +
+          '" data-label="Apagar zona" aria-label="Apagar zona">✕</button>' : '') + '</div>';
+    }).join('');
+    if (isMaster()) {
+      html += '<div class="hub-form"><select id="terrain-kind" aria-label="Tipo de zona">' +
+        '<option value="cobertura">🧱 Cobertura (+2 defesa)</option>' +
+        '<option value="dificil">🪨 Terreno difícil (×2 movimento)</option>' +
+        '<option value="perigoso">⚠ Perigoso (só marca)</option></select>' +
+        '<input id="terrain-name" maxlength="80" placeholder="Nome (ex.: Mureta)">' +
+        '<input id="terrain-x" type="number" value="0" aria-label="X em casas">' +
+        '<input id="terrain-y" type="number" value="0" aria-label="Y em casas">' +
+        '<input id="terrain-w" type="number" value="3" min="1" aria-label="Largura em casas">' +
+        '<input id="terrain-h" type="number" value="2" min="1" aria-label="Altura em casas">' +
+        '<label class="check"><input type="checkbox" id="terrain-secret"> Secreta</label>' +
+        '<button type="button" class="btn primary" id="terrain-add">🧱 Marcar zona</button></div>';
+    }
+    return html + '</section>';
+  }
+  function wireTerrain() {
+    document.querySelectorAll('[data-terrain-remove]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        App.act('terrain.remove', { zoneId: b.getAttribute('data-terrain-remove') }, 'Não apagou.')
+          .then(function () { buildHub(true); }).catch(function () {});
+      });
+    });
+    on('terrain-add', 'click', function () {
+      var casa = ((S().map || {}).grid || {}).size || 50;
+      App.act('terrain.add', {
+        kind: (($('#terrain-kind') || {}).value || 'cobertura'),
+        name: (($('#terrain-name') || {}).value || '').trim(),
+        x: Number((($('#terrain-x') || {}).value) || 0) * casa,
+        y: Number((($('#terrain-y') || {}).value) || 0) * casa,
+        w: Number((($('#terrain-w') || {}).value) || 1) * casa,
+        h: Number((($('#terrain-h') || {}).value) || 1) * casa,
+        secret: !!(($('#terrain-secret') || {}).checked)
+      }, 'Não marcou a zona.').then(function () { buildHub(true); }).catch(function () {});
+    });
+  }
   function historySectionHtml() {
     if (!pluginOn('history')) return '';
     var lista = (S().history || []).slice().reverse();
@@ -4003,6 +4063,7 @@
         '<div class="hub-row"><button type="button" class="btn primary" id="hub-ambush">' +
         'Revelar emboscada</button></div></section>';
     }
+    html += terrainSectionHtml();
     html += reactionsSectionHtml();
     html += moveLimitSectionHtml();
     html += qrSectionHtml();
@@ -4353,6 +4414,7 @@
     wireQr();
     wireMoveLimit();
     wireReactions();
+    wireTerrain();
     on('hub-ambush', 'click', function () {
       App.act('ambush.reveal', {}, 'Não consegui revelar a emboscada.')
         .then(function (r) { App.toast('👁 ' + (r.revealed || 0) + ' token(s) revelados!'); buildHub(true); })
