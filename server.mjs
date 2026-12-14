@@ -115,7 +115,8 @@ function novaSala(name, pub) {
     members: [], // {id,name,role,joinedAt,kicked}
     chat: [], // {id,kind,authorId,authorName,text,rollId?,spell?,createdAt,revision}
     rolls: [], // registro oficial único {id,authorId,mode,dice,modifier,total,...}
-    initiative: { round: 1, turnId: null, entries: [], call: null }, // ordem de turno simples
+    initiative: { round: 1, turnId: null, entries: [], call: null,
+      timer: { on: false, seconds: 60, endsAt: null, turnId: null } }, // timer opcional, desligado
     groupRoll: null, // rolagem em grupo {call:{id,label,dc,closed},entries:[]}
     fog: { on: false, cells: [] }, // névoa manual: casas exploradas [[x,y],...]
     clocks: [], // relógios de tensão {id,name,segments,filled}
@@ -210,6 +211,7 @@ function carregar() {
       if (!isObj(room.initiative) || !Array.isArray(room.initiative.entries))
         room.initiative = { round: 1, turnId: null, entries: [], call: null };
       room.initiative.call ??= null;
+      normalizarTimerTurno(room);
       if (!isObj(room.groupRoll) || !isObj(room.groupRoll.call) || !Array.isArray(room.groupRoll.entries)) room.groupRoll = null;
       room.fog = normalizarNevoa(room.fog);
       room.clocks = normalizarRelogios(room.clocks);
@@ -314,11 +316,38 @@ function entradaVisivel(member, room, entry) {
   }
   return !room.curtain;
 }
+// Timer de turno opcional: mestre liga quando quer (padrão desligado).
+// Só conta e avisa no cliente; NUNCA passa o turno sozinho.
+function normalizarTimerTurno(room) {
+  const ini = room.initiative;
+  const bruto = isObj(ini.timer) ? ini.timer : {};
+  const seconds = intIn(bruto.seconds, 10, 600) ?? 60;
+  ini.timer = {
+    on: !!bruto.on,
+    seconds,
+    endsAt: Number.isFinite(bruto.endsAt) ? bruto.endsAt : null,
+    turnId: typeof bruto.turnId === "string" ? bruto.turnId : null,
+  };
+  if (!ini.timer.on) { ini.timer.endsAt = null; ini.timer.turnId = null; }
+  return ini.timer;
+}
+function armarTimerTurno(room) {
+  const timer = normalizarTimerTurno(room);
+  if (timer.on && room.initiative.turnId) {
+    timer.endsAt = Date.now() + timer.seconds * 1000;
+    timer.turnId = room.initiative.turnId;
+  } else {
+    timer.endsAt = null;
+    timer.turnId = null;
+  }
+  return timer;
+}
 function iniciativaPara(member, room) {
   const entries = iniciativaOrdenada(room)
     .filter((e) => entradaVisivel(member, room, e)).map(clone);
   const call = room.initiative.call;
   return {
+    timer: clone(normalizarTimerTurno(room)),
     round: room.initiative.round,
     turnId: entries.some((e) => e.id === room.initiative.turnId)
       ? room.initiative.turnId : null,
@@ -359,7 +388,7 @@ function criarEntradaIniciativa(room, autor, { token, name, ownerId, memberId, s
     secret, createdAt: now(),
   };
   ini.entries.push(entry);
-  if (!ini.turnId) ini.turnId = iniciativaOrdenada(room)[0].id;
+  if (!ini.turnId) { ini.turnId = iniciativaOrdenada(room)[0].id; armarTimerTurno(room); }
   return { entry, msg, roll };
 }
 
@@ -745,7 +774,7 @@ function registrarRolagem(room, member, roll, textoChat) {
 const ACOES_MESTRE = new Set([
   "map.set", "curtain", "walls.set", "handout.add", "handout.reveal",
   "handout.remove", "weather", "music", "public", "kick",
-  "initiative.next", "initiative.clear", "initiative.call", "initiative.rollNpcs",
+  "initiative.next", "initiative.clear", "initiative.call", "initiative.rollNpcs", "initiative.timer",
   "groupRoll.call", "groupRoll.rollNpcs", "groupRoll.close", "groupRoll.clear", "fog.set", "fog.paint", "fog.clear", "clock.add", "clock.set", "clock.remove",
   "macro.confirm", "macro.reject",
 ]);
@@ -1519,8 +1548,10 @@ function aplicarAcao(room, member, type, payload) {
     }
 
     case "initiative.call": { // só mestre: "rolar iniciativa para todos"
+      const timerAntes = clone(normalizarTimerTurno(room));
       room.initiative = { round: 1, turnId: null, entries: [],
-        call: { id: uid(), startedAt: now() } };
+        call: { id: uid(), startedAt: now() }, timer: timerAntes };
+      armarTimerTurno(room);
       const msg = {
         id: uid(), kind: "system", authorId: member.id, authorName: member.name,
         text: "⚔ Rolar iniciativa!", createdAt: now(), revision: room.revision,
@@ -1600,6 +1631,7 @@ function aplicarAcao(room, member, type, payload) {
       if (idx < 0) ini.turnId = ordem[0].id;
       else if (idx === ordem.length - 1) { ini.turnId = ordem[0].id; ini.round += 1; }
       else ini.turnId = ordem[idx + 1].id;
+      armarTimerTurno(room); // novo turno, contagem nova (se ligado)
       return {
         resposta: { initiative: iniciativaPara(member, room) },
         evento: "initiative",
@@ -1620,6 +1652,7 @@ function aplicarAcao(room, member, type, payload) {
       if (ini.turnId === id) {
         const resto = iniciativaOrdenada(room);
         ini.turnId = resto.length ? resto[Math.min(idx, resto.length - 1)].id : null;
+        armarTimerTurno(room);
       }
       return {
         resposta: { initiative: iniciativaPara(member, room) },
@@ -1629,7 +1662,9 @@ function aplicarAcao(room, member, type, payload) {
     }
 
     case "initiative.clear": { // só mestre (ACOES_MESTRE)
-      room.initiative = { round: 1, turnId: null, entries: [], call: null };
+      const timerAntes = clone(normalizarTimerTurno(room));
+      room.initiative = { round: 1, turnId: null, entries: [], call: null, timer: timerAntes };
+      armarTimerTurno(room);
       return {
         resposta: { initiative: iniciativaPara(member, room) },
         evento: "initiative",
@@ -1637,6 +1672,25 @@ function aplicarAcao(room, member, type, payload) {
       };
     }
 
+
+    case "initiative.timer": { // só mestre: liga/desliga e ajusta os segundos
+      const timer = normalizarTimerTurno(room);
+      if (payload.on !== undefined && typeof payload.on !== "boolean") {
+        throw bad("timer.on deve ser true/false.");
+      }
+      if (payload.seconds !== undefined) {
+        const seconds = intIn(payload.seconds, 10, 600);
+        if (seconds === null) throw bad("Timer de turno deve ficar entre 10 e 600 segundos.");
+        timer.seconds = seconds;
+      }
+      if (payload.on !== undefined) timer.on = payload.on;
+      armarTimerTurno(room); // ligar já arma pro turno atual; desligar limpa
+      return {
+        resposta: { initiative: iniciativaPara(member, room) },
+        evento: "initiative",
+        montar: (m) => ({ initiative: iniciativaPara(m, room) }),
+      };
+    }
 
     case "groupRoll.call": { // só mestre: chama teste para todos
       const label = str(payload.label ?? payload.nome ?? payload.name, 60);

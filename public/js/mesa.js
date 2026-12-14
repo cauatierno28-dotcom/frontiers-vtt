@@ -1438,6 +1438,37 @@
       '<div class="hub-row"><button type="button" class="btn primary" id="macro-add">Criar macro</button></div>';
     return html + '</section>';
   }
+  var timerAvisado = null; // endsAt já avisado (toast uma vez só)
+  function turnTimer() {
+    var t = iniData().timer;
+    return t && typeof t === 'object' ? t : { on: false, seconds: 60, endsAt: null };
+  }
+  function fmtTimer(ms) {
+    var total = Math.max(0, Math.ceil(ms / 1000));
+    return Math.floor(total / 60) + ':' + ('0' + (total % 60)).slice(-2);
+  }
+  function renderTurnTimer() {
+    var el = document.getElementById('turn-timer');
+    var t = turnTimer(), ini = iniData();
+    var atual = (ini.entries || []).filter(function (e) { return e.id === ini.turnId; })[0];
+    if (t.on && t.endsAt && atual) {
+      var resta = t.endsAt - Date.now();
+      if (el) {
+        el.hidden = false;
+        el.classList.toggle('ended', resta <= 0);
+        el.textContent = resta > 0
+          ? '⏱ ' + fmtTimer(resta) + ' · vez de ' + atual.name
+          : '⏱ Tempo de ' + atual.name + ' acabou — mestre decide o próximo passo';
+      }
+      if (resta <= 0 && timerAvisado !== t.endsAt) {
+        timerAvisado = t.endsAt;
+        App.toast('⏱ Tempo de ' + atual.name + ' acabou! Sem forçar: o mestre decide.');
+        if (navigator.vibrate) navigator.vibrate(60);
+      }
+    } else if (el) {
+      el.hidden = true;
+    }
+  }
   function iniData() { return S().initiative || { round: 1, turnId: null, entries: [] }; }
   function renderInitiative(force) {
     var box = $('#initiative-scroll'); if (!box) return;
@@ -1457,7 +1488,7 @@
     // preserva o que a pessoa está digitando no formulário
     var antes = {};
     ['ini-token', 'ini-name', 'ini-mod', 'ini-sides', 'grp-label', 'grp-dc', 'clock-name', 'clock-segments',
-     'macro-target', 'macro-name', 'macro-attack', 'macro-damage'].forEach(function (id) {
+     'macro-target', 'macro-name', 'macro-attack', 'macro-damage', 'ini-timer-seconds'].forEach(function (id) {
       var el = document.getElementById(id); if (el) antes[id] = el.value;
     });
     iniSig = sig;
@@ -1467,6 +1498,16 @@
       html += '<div class="hub-row"><button type="button" class="btn primary" id="ini-call-all" ' +
         'title="Chama todo mundo para rolar iniciativa">⚔ Rolar iniciativa para todos</button></div>';
     }
+    if (master) {
+      var tt = turnTimer();
+      html += switchRow('ini-timer-on', 'Timer de turno',
+          'Opcional: conta o tempo da vez e avisa no fim, sem passar o turno sozinho', !!tt.on) +
+        '<label>Segundos por turno<select id="ini-timer-seconds">' +
+        [30, 60, 90, 120, 180].map(function (n) {
+          return '<option value="' + n + '"' + (n === tt.seconds ? ' selected' : '') + '>' + n + 's</option>';
+        }).join('') + '</select></label>';
+    }
+    html += '<p id="turn-timer" class="turn-timer" hidden></p>';
     if (ini.call && (ini.call.pending || []).length) {
       html += '<p class="ini-pending">⏳ Esperando rolar: ' +
         ini.call.pending.map(function (m) { return esc(m.name); }).join(', ') + '</p>';
@@ -1531,8 +1572,23 @@
       var el = document.getElementById(id); if (el && antes[id] !== '') el.value = antes[id];
     });
     wireInitiative();
+    renderTurnTimer();
   }
   function wireInitiative() {
+    on('ini-timer-on', 'click', function () {
+      var seconds = +((document.getElementById('ini-timer-seconds') || {}).value || 60);
+      App.act('initiative.timer', { on: !turnTimer().on, seconds: seconds },
+        'Não consegui mexer no timer de turno.')
+        .then(function () {
+          App.toast(turnTimer().on ? '⏱ Timer de turno ligado (' + seconds + 's).'
+            : 'Timer de turno desligado.');
+        }).catch(function () {});
+    });
+    on('ini-timer-seconds', 'change', function (ev) {
+      if (!turnTimer().on) return;
+      App.act('initiative.timer', { on: true, seconds: +ev.target.value || 60 },
+        'Não consegui ajustar o timer.').catch(function () {});
+    });
     on('macro-add', 'click', function () {
       var name = (($('#macro-name') || {}).value || '').trim();
       var attack = (($('#macro-attack') || {}).value || '').trim();
@@ -2911,6 +2967,7 @@
     renderChat();
     renderIniCall();
     renderGroupCall();
+    renderTurnTimer();
     renderClocks();
     var fogBtn = $('#fog-btn'); if (fogBtn) fogBtn.hidden = !isMaster();
     if (!isMaster() && fogOn) setFog(false);
@@ -3096,6 +3153,7 @@
     });
     $('#tt-close').addEventListener('click', function () { select(null); });
 
+    setInterval(renderTurnTimer, 500); // contagem discreta, sem redesenhar a gaveta
     wireStage();
     wireMeasure();
     wirePing();

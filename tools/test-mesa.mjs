@@ -92,4 +92,12 @@ teste('macros: criar, usar no alvo e mestre confirma ou recusa', () => {
   assert.ok(css.includes('.macro-pending'));
 });
 
+teste('timer de turno: opcional, contagem discreta e aviso sem forçar', () => {
+  assert.ok(js.includes('initiative.timer') && js.includes('ini-timer-on') &&
+    js.includes('ini-timer-seconds') && js.includes('function renderTurnTimer'));
+  assert.ok(js.includes('sem passar o turno sozinho') &&
+    js.includes('o mestre decide') && js.includes('setInterval(renderTurnTimer, 500)'));
+  assert.ok(css.includes('.turn-timer') && css.includes('.turn-timer.ended'));
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');

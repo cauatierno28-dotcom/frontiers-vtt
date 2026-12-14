@@ -510,6 +510,13 @@ input[type="range"]{width:100%;min-height:44px;accent-color:var(--purple)}
 @media (prefers-reduced-motion:reduce){.react-float{animation-duration:1.6s}}
 @media(max-width:480px){.react-btn{width:44px;height:44px}.react-float img{width:64px;height:64px}}
 
+/* timer de turno opcional: contagem discreta na iniciativa */
+.turn-timer{margin:.45rem 0;padding:.5rem .7rem;border-radius:12px;text-align:center;
+  border:1px solid rgba(166,139,255,.6);background:rgba(26,16,48,.65);
+  color:var(--ink);font-weight:750;font-variant-numeric:tabular-nums}
+.turn-timer[hidden]{display:none}
+.turn-timer.ended{border-color:#e0655a;color:#ffb3a7;background:rgba(80,20,40,.4)}
+
 /* macros: pendente aguardando o mestre, roxo escuro */
 .macro-pending{border-color:rgba(224,101,90,.75);background:rgba(80,20,40,.35)}
 .macro-pending .ini-total{color:#ffb3a7}

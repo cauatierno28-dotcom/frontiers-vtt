@@ -808,6 +808,45 @@ async function main() {
     await acao(base, code, ana.memberId, "macro.remove", { id: macroId });
     await acao(base, code, mestre, "token.remove", { id: "tok-alvo-macro" });
 
+    // --- timer de turno opcional: desligado, mestre liga, não força ------
+    await acao(base, code, mestre, "initiative.clear", {});
+    await acao(base, code, mestre, "initiative.add", { name: "Rápido", modifier: 50 });
+    await acao(base, code, mestre, "initiative.add", { name: "Lento", modifier: -50 });
+    st = await estado(base, code, ana.memberId);
+    check("timer de turno nasce desligado",
+      st.initiative.timer?.on === false && st.initiative.timer.endsAt === null);
+    const timerJogador = await acao(base, code, ana.memberId, "initiative.timer",
+      { on: true, seconds: 60 });
+    check("jogador não liga o timer (403)", timerJogador.status === 403);
+    const timerInvalido = await acao(base, code, mestre, "initiative.timer",
+      { on: true, seconds: 5 });
+    check("timer com segundos inválidos é 400", timerInvalido.status === 400);
+    const antesTimer = Date.now();
+    const timerLigado = await acao(base, code, mestre, "initiative.timer",
+      { on: true, seconds: 60 });
+    check("mestre liga o timer e ele arma pro turno atual",
+      timerLigado.status === 200 && timerLigado.json.initiative.timer.on === true &&
+      timerLigado.json.initiative.timer.seconds === 60 &&
+      timerLigado.json.initiative.timer.endsAt >= antesTimer + 59000 &&
+      timerLigado.json.initiative.timer.endsAt <= Date.now() + 61000 &&
+      timerLigado.json.initiative.timer.turnId === timerLigado.json.initiative.turnId,
+      JSON.stringify(timerLigado.json.initiative.timer));
+    const turnoTimerAntes = timerLigado.json.initiative.turnId;
+    const proximoTimer = await acao(base, code, mestre, "initiative.next", {});
+    check("próximo turno rearma a contagem pro novo dono da vez",
+      proximoTimer.json.initiative.turnId !== turnoTimerAntes &&
+      proximoTimer.json.initiative.timer.turnId === proximoTimer.json.initiative.turnId &&
+      proximoTimer.json.initiative.timer.endsAt > Date.now());
+    const evTimer = await sseBeto.esperar((e) => e.event === "initiative" &&
+      e.data.initiative?.timer?.on === true);
+    check("timer sincroniza por SSE para jogador", !!evTimer);
+    const timerDesligado = await acao(base, code, mestre, "initiative.timer", { on: false });
+    check("desligar limpa a contagem e mantém os segundos",
+      timerDesligado.json.initiative.timer.on === false &&
+      timerDesligado.json.initiative.timer.endsAt === null &&
+      timerDesligado.json.initiative.timer.seconds === 60);
+    await acao(base, code, mestre, "initiative.clear", {});
+
     // --- régua/área de magia + voltar (ações inversas) ----------------------
     const mapaMetros = await acao(base, code, mestre, "map.set",
       { image: null, grid: { size: 64, metersPerCell: 1.5 } });
