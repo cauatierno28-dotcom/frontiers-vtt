@@ -2109,6 +2109,16 @@ async function main() {
     const votoTarde = await acao(base, code, ana.memberId, "poll.vote", { option: 0 });
     check("enquete encerrada não aceita voto", votoTarde.status === 400);
 
+    // --- presença/digitando (plugin) -------------------------------------
+    const digitandoSem = await acao(base, code, ana.memberId, "presence.typing", {});
+    check("digitando sem plugin é recusado", digitandoSem.status === 403);
+    await acao(base, code, mestre, "plugin.set", { plugin: "presence", on: true });
+    const revAntes = (await estado(base, code, ana.memberId)).revision;
+    const digitando = await acao(base, code, ana.memberId, "presence.typing", {});
+    const revDepois = (await estado(base, code, ana.memberId)).revision;
+    check("digitando é efêmero: não consome revisão nem grava",
+      digitando.status === 200 && revDepois === revAntes);
+
     // --- exportar/importar campanha (plugin) -------------------------------
     const expSem = await acao(base, code, mestre, "campaign.export", {});
     check("exportar sem plugin é recusado", expSem.status === 403);

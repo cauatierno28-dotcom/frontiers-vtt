@@ -713,3 +713,5 @@ input[type="range"]{width:100%;min-height:44px;accent-color:var(--purple)}
 @media (prefers-reduced-motion:reduce){.npc-bubble{animation:none}}
 
 .generator-result{padding:.6rem .8rem;border:1px solid rgba(166,139,255,.45);border-radius:12px;background:rgba(58,32,110,.35);font-weight:700}
+
+#typing-indicator{padding:.3rem .8rem;font-size:.85rem;color:var(--muted);font-style:italic}

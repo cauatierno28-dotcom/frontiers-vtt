@@ -409,6 +409,12 @@
         listeners.slice().forEach(function (fn) { try { fn(state, 'poll'); } catch (e) {} });
       } catch (e) {}
     });
+    es.addEventListener('typing', function (ev) {
+      try {
+        var d = JSON.parse(ev.data);
+        if (d && d.memberId) window.dispatchEvent(new CustomEvent('frontiers:typing', { detail: d }));
+      } catch (e) {}
+    });
     es.addEventListener('campaign', function (ev) {
       try {
         var d = JSON.parse(ev.data);

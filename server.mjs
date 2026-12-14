@@ -3806,6 +3806,14 @@ function aplicarAcao(room, member, type, payload) {
       return respostaPoll();
     }
 
+    case "presence.typing": {
+      exigirPlugin(room, "presence");
+      const para = str(payload.toId, 80) || null;
+      return { resposta: { typing: true }, evento: "typing",
+        montar: (m) => (!para || m.id === para || m.id === member.id)
+          ? { memberId: member.id, name: member.name, whisper: !!para } : null };
+    }
+
     case "bestiary.add":
     case "bestiary.remove":
     case "bestiary.spawn": { // só mestre (ACOES_MESTRE), plugin
@@ -5025,7 +5033,7 @@ async function rotaApi(req, res, url, partes) {
         broadcast(room, resultadoReacao.evento, resultadoReacao.montar);
         return responderJson(res, 200, { ok: true, type, ...resultadoReacao.resposta });
       }
-      if (type === "vfx.play" || type === "effect.play") {
+      if (type === "vfx.play" || type === "effect.play" || type === "presence.typing") {
         const resultadoVfx = aplicarAcao(room, member, type, payload); // efêmero, sem revisão
         broadcast(room, resultadoVfx.evento, resultadoVfx.montar);
         return responderJson(res, 200, { ok: true, type, ...resultadoVfx.resposta });

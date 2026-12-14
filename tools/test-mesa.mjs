@@ -369,4 +369,8 @@ teste('enquete atrás do plugin', () => {
   assert.ok(js.includes("pluginOn('poll')") && js.includes('pollSectionHtml'));
 });
 
+teste('presença atrás do plugin com digitando', () => {
+  assert.ok(js.includes("pluginOn('presence')") && js.includes('mostrarDigitando'));
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');

@@ -3521,7 +3521,8 @@
     ['factions', '🏳 Facções e reputação', 'Quem gosta e quem odeia a mesa'],
     ['npctalk', '💬 NPC com retrato e balão', 'NPC fala com balão sobre o token'],
     ['generator', '🎰 Gerador de nome e loot', 'Nome de NPC e tesouro na hora'],
-    ['poll', '📊 Enquete rápida', 'Voto da mesa em segundos']
+    ['poll', '📊 Enquete rápida', 'Voto da mesa em segundos'],
+    ['presence', '🟢 Presença e digitando', 'Quem está online e digitando']
   ];
   function pluginOn(id) { return !!((S().plugins || {})[id]); }
   function pluginsSectionHtml() {
@@ -4251,6 +4252,33 @@
       App.act('poll.clear', {}, 'Não apagou.').then(function () { buildHub(true); }).catch(function () {});
     });
   }
+  function presenceSectionHtml() {
+    if (!pluginOn('presence')) return '';
+    return '<section class="hub-section"><h3>🟢 Presença</h3>' +
+      (S().members || []).map(function (m) {
+        return '<div class="ini-row"><span class="who"><b>' + (m.online ? '🟢' : '⚪') + ' ' +
+          esc(m.name) + '</b><span>' + esc(roleLabel(m.role)) + ' · ' +
+          (m.online ? 'online agora' : 'offline') + '</span></span></div>';
+      }).join('') + '</section>';
+  }
+  var digitandoAte = {};
+  function mostrarDigitando(d) {
+    if (!d || d.memberId === me().id) return;
+    digitandoAte[d.memberId] = { name: d.name, ate: Date.now() + 3500 };
+    atualizarDigitando();
+  }
+  function atualizarDigitando() {
+    var el = $('#typing-indicator'); if (!el) return;
+    var agora = Date.now();
+    var nomes = Object.keys(digitandoAte)
+      .filter(function (id) { return digitandoAte[id].ate > agora; })
+      .map(function (id) { return digitandoAte[id].name; });
+    el.hidden = !nomes.length;
+    el.textContent = nomes.length
+      ? '✍ ' + nomes.join(', ') + (nomes.length > 1 ? ' estão digitando…' : ' está digitando…')
+      : '';
+    if (nomes.length) setTimeout(atualizarDigitando, 3600);
+  }
   function historySectionHtml() {
     if (!pluginOn('history')) return '';
     var lista = (S().history || []).slice().reverse();
@@ -4324,6 +4352,7 @@
         '<div class="hub-row"><button type="button" class="btn primary" id="hub-ambush">' +
         'Revelar emboscada</button></div></section>';
     }
+    html += presenceSectionHtml();
     html += pollSectionHtml();
     html += generatorSectionHtml();
     html += npcTalkSectionHtml();
@@ -5633,6 +5662,14 @@
       var el = ev.target.closest ? ev.target.closest('[data-whisper-to]') : null;
       if (el) { ev.preventDefault(); responderSussurro(el); }
     });
+    var ultimoDigitando = 0;
+    $('#chat-input').addEventListener('input', function () {
+      if (!pluginOn('presence')) return;
+      var agora = Date.now();
+      if (agora - ultimoDigitando < 2000) return;
+      ultimoDigitando = agora;
+      App.api('presence.typing', chatTo ? { toId: chatTo } : {}).catch(function () {});
+    });
     $('#chat-form').addEventListener('submit', function (ev) {
       ev.preventDefault();
       var input = $('#chat-input'), text = input.value.trim();
@@ -5727,6 +5764,7 @@
     wireVfxEvents();
     window.addEventListener('frontiers:effect', function (ev) { mostrarEfeito(ev.detail || {}); });
     window.addEventListener('frontiers:npctalk', function (ev) { mostrarFalaNpc(ev.detail || {}); });
+    window.addEventListener('frontiers:typing', function (ev) { mostrarDigitando(ev.detail || {}); });
     wireProps();
     atualizarUndo();
     App.onState(render);
