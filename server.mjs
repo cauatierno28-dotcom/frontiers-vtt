@@ -1094,7 +1094,7 @@ const PLUGINS = {
   combat: "Combate semi-automático", effects: "Efeitos e dano flutuante",
   ambush: "Emboscada num clique", level: "Subir de nível",
   equipment: "Equipamento na ficha", bestiary: "Bestiário",
-  worldmap: "Mapa-múndi", abilities: "Habilidades e magias custom",
+  worldmap: "Mapa-múndi", search: "Busca na mesa", abilities: "Habilidades e magias custom",
   vfx: "Biblioteca de VFX", skilltree: "Árvore de habilidades",
   quests: "Missões da campanha", qrinvite: "Convite com QR code",
   movelimit: "Movimento limitado por turno", reaction: "Reação e contra-ataque",

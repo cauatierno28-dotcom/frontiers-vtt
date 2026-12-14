@@ -286,4 +286,10 @@ teste('mapa-múndi clicável atrás do plugin', () => {
   assert.ok(js.includes('spoiler'));
 });
 
+teste('busca na mesa atrás do plugin, só no que a pessoa vê', () => {
+  assert.ok(js.includes("pluginOn('search')") && js.includes('resultadosBusca'));
+  assert.ok(js.includes('data-search-go') && js.includes('focarNoMapa'));
+  assert.ok(js.includes('no que você pode ver'));
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');

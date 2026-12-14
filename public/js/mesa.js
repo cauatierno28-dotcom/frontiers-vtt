@@ -3493,7 +3493,8 @@
     ['level', '⬆ Subir de nível', 'Nível, vida e ponto de habilidade na ficha'],
     ['equipment', '🎒 Equipamento na ficha', 'Item equipado soma bônus sozinho'],
     ['bestiary', '🐉 Bestiário', 'Monstros salvos do mestre pra pôr na mesa'],
-    ['worldmap', '🌍 Mapa-múndi', 'Regiões clicáveis sobre a imagem do mundo']
+    ['worldmap', '🌍 Mapa-múndi', 'Regiões clicáveis sobre a imagem do mundo'],
+    ['search', '🔎 Busca na mesa', 'Achar token, item, pista e prop pelo nome']
   ];
   function pluginOn(id) { return !!((S().plugins || {})[id]); }
   function pluginsSectionHtml() {
@@ -3608,6 +3609,94 @@
         .catch(function () {});
     });
   }
+  var buscaTexto = '';
+  function semAcentoBusca(v) {
+    return String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  }
+  function resultadosBusca() {
+    var q = semAcentoBusca(buscaTexto).trim();
+    if (!q) return [];
+    var out = [];
+    var bate = function (nome) { return semAcentoBusca(nome).indexOf(q) >= 0; };
+    (S().tokens || []).forEach(function (t) {
+      if (bate(t.name)) out.push({ tipo: 'token', id: t.id, icone: '♟', nome: t.name || 'Token', sub: 'token no mapa' });
+    });
+    (S().props || []).forEach(function (pr) {
+      if (bate(pr.name)) out.push({ tipo: 'prop', id: pr.id, icone: '📦', nome: pr.name || 'Prop', sub: 'objeto de cena' });
+    });
+    (S().handouts || []).forEach(function (h) {
+      if (bate(h.title)) out.push({ tipo: 'pista', id: h.id, icone: '🃏', nome: h.title || 'Pista', sub: 'carta de pista' });
+    });
+    ((S().shop || {}).items || []).forEach(function (i) {
+      if (bate(i.name)) out.push({ tipo: 'loja', id: i.id, icone: '🛒', nome: i.name, sub: 'loja · ' + i.price });
+    });
+    (S().equipment || []).forEach(function (e) {
+      if (bate(e.name)) out.push({ tipo: 'equip', id: e.id, icone: '🎒', nome: e.name, sub: 'equipamento' });
+    });
+    (S().drawings || []).forEach(function (d) {
+      if (d.kind === 'text' && bate(d.text)) out.push({ tipo: 'texto', id: d.id, icone: '✎', nome: d.text, sub: 'texto no mapa' });
+    });
+    if (isMaster()) (S().bestiary || []).forEach(function (b) {
+      if (bate(b.name)) out.push({ tipo: 'bestiario', id: b.id, icone: '🐉', nome: b.name, sub: 'bestiário (só mestre)' });
+    });
+    return out.slice(0, 30);
+  }
+  function focarNoMapa(x, y) {
+    var r = $('#stage').getBoundingClientRect();
+    view.x = r.width / 2 - x * view.scale;
+    view.y = r.height / 2 - y * view.scale;
+    scheduleView();
+  }
+  function buscaResultadosHtml() {
+    if (!buscaTexto.trim()) return '<p class="muted">Escreve um nome pra achar na mesa.</p>';
+    var res = resultadosBusca();
+    if (!res.length) return '<p class="muted">Nada com esse nome no que você pode ver.</p>';
+    return res.map(function (r) {
+      return '<div class="ini-row"><span class="who"><b>' + r.icone + ' ' + esc(r.nome) +
+        '</b><span>' + esc(r.sub) + '</span></span>' +
+        '<button type="button" class="btn small primary" data-search-go="' + esc(r.tipo) +
+        ':' + esc(r.id) + '">Ir</button></div>';
+    }).join('');
+  }
+  function searchSectionHtml() {
+    if (!pluginOn('search')) return '';
+    return '<section class="hub-section"><h3>🔎 Busca na mesa</h3>' +
+      '<label>Procurar<input id="hub-search" maxlength="80" placeholder="Token, item, pista, prop…" value="' +
+      esc(buscaTexto) + '" autocomplete="off"></label>' +
+      '<div id="hub-search-results">' + buscaResultadosHtml() + '</div></section>';
+  }
+  function wireSearch() {
+    on('hub-search', 'input', function (ev) {
+      buscaTexto = ev.target.value;
+      var box = $('#hub-search-results');
+      if (box) { box.innerHTML = buscaResultadosHtml(); wireSearchGo(); }
+    });
+    wireSearchGo();
+  }
+  function wireSearchGo() {
+    $$('[data-search-go]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var partes = b.getAttribute('data-search-go').split(':');
+        var tipo = partes[0], id = partes.slice(1).join(':');
+        if (tipo === 'token') {
+          var t = (S().tokens || []).filter(function (x) { return x.id === id; })[0];
+          if (t) { focarNoMapa(t.x, t.y); select(t.id); openDrawer(null); }
+        } else if (tipo === 'prop') {
+          var pr = (S().props || []).filter(function (x) { return x.id === id; })[0];
+          if (pr) { focarNoMapa(pr.x, pr.y); openDrawer(null); }
+        } else if (tipo === 'texto') {
+          var d = (S().drawings || []).filter(function (x) { return x.id === id; })[0];
+          if (d) { focarNoMapa(d.x, d.y); openDrawer(null); }
+        } else if (tipo === 'pista') {
+          var h = (S().handouts || []).filter(function (x) { return x.id === id; })[0];
+          if (h) { $('#handout-pop-body').innerHTML = handoutCard(h); $('#handout-pop').hidden = false; }
+        } else if (tipo === 'loja') {
+          var i = ((S().shop || {}).items || []).filter(function (x) { return x.id === id; })[0];
+          if (i) App.toast('🛒 ' + i.name + ' — ' + i.price + ' na loja, aqui no Mais.');
+        } else App.toast('Achado: fica aqui no Mais, na seção dele.');
+      });
+    });
+  }
   function buildHub(force) {
     var st = S(), master = isMaster();
     var sig = JSON.stringify([master, isSpectator(), members().map(function (m) { return m.id + m.role; }),
@@ -3635,6 +3724,7 @@
         '<div class="hub-row"><button type="button" class="btn primary" id="hub-ambush">' +
         'Revelar emboscada</button></div></section>';
     }
+    html += searchSectionHtml();
     html += worldMapSectionHtml();
     html += vfxSectionHtml();
     html += abilitiesSectionHtml();
@@ -3970,6 +4060,7 @@
   function wireHub() {
     wirePlugins();
     wireWorldMap();
+    wireSearch();
     on('hub-ambush', 'click', function () {
       App.act('ambush.reveal', {}, 'Não consegui revelar a emboscada.')
         .then(function (r) { App.toast('👁 ' + (r.revealed || 0) + ' token(s) revelados!'); buildHub(true); })
