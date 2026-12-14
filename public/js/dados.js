@@ -37,19 +37,22 @@
   var SKINS = [
     { id: 'galaxia', nome: 'Galáxia', base: '#14102e', luz: '#4a3a8a', sombra: '#05030f', numero: '#ffffff', borda: '#b7a6ff', padrao: 'estrelas' },
     { id: 'frontiers', nome: 'Roxo Frontiers', base: '#2a1650', luz: '#6d4bd8', sombra: '#0d0524', numero: '#ffffff', borda: '#a68bff', padrao: 'marmore' },
-    { id: 'ryn', nome: 'Pixel Ryn', base: '#171221', luz: '#3b2a5e', sombra: '#07040f', numero: '#ffffff', borda: '#8b6cff', padrao: 'pixel' },
+    { id: 'ryn', nome: 'Pixel · Ryn', base: '#171221', luz: '#3b2a5e', sombra: '#07040f', numero: '#ffffff', borda: '#8b6cff', padrao: 'pixel' },
     { id: 'branco', nome: 'Branco', base: '#e9e7f2', luz: '#ffffff', sombra: '#a9a4bd', numero: '#241a45', borda: '#8b6cff', padrao: 'liso' },
     { id: 'preto', nome: 'Preto fosco', base: '#1b1b21', luz: '#454552', sombra: '#050507', numero: '#ffffff', borda: '#777788', padrao: 'liso' },
     { id: 'vermelho', nome: 'Vermelho', base: '#7d1220', luz: '#c22a3a', sombra: '#38060e', numero: '#ffffff', borda: '#ff9a8a', padrao: 'marmore' },
     { id: 'verde', nome: 'Verde floresta', base: '#123d2a', luz: '#2e7d55', sombra: '#061d12', numero: '#ffffff', borda: '#8fe3b0', padrao: 'marmore' },
     { id: 'azul', nome: 'Azul profundo', base: '#102a5e', luz: '#2e5fc2', sombra: '#050f2a', numero: '#ffffff', borda: '#8fc3ff', padrao: 'estrelas' },
     { id: 'dourado', nome: 'Dourado', base: '#8a6414', luz: '#f2c94c', sombra: '#4a3405', numero: '#2a1d00', borda: '#ffe89a', padrao: 'flocos' },
+    { id: 'cristal-arcano', nome: 'Cristal Arcano', base: '#242b62', luz: '#6df3de', sombra: '#12122f', numero: '#ffffff', borda: '#93e6ff', padrao: 'cristal', cristal: true },
     { id: 'transparente', nome: 'Transparente', base: 'rgba(170,200,255,0.28)', luz: 'rgba(255,255,255,0.55)', sombra: 'rgba(80,110,180,0.35)', numero: '#ffffff', borda: '#cfe6ff', padrao: 'vidro' },
     { id: 'gelo', nome: 'Gelo', base: '#7fc4de', luz: '#e8fbff', sombra: '#356b8a', numero: '#0b2a3d', borda: '#ffffff', padrao: 'flocos' },
     { id: 'lava', nome: 'Lava', base: '#2b0d08', luz: '#8a2a12', sombra: '#120302', numero: '#ffd9a0', borda: '#ff7a3c', padrao: 'lava' },
     { id: 'esmeralda', nome: 'Esmeralda', base: '#065f46', luz: '#10b981', sombra: '#022c22', numero: '#ffffff', borda: '#6ee7b7', padrao: 'flocos' },
     { id: 'rosa-neon', nome: 'Rosa neon', base: '#4a0e2e', luz: '#c2187a', sombra: '#24041a', numero: '#ffffff', borda: '#ff8ac2', padrao: 'estrelas' }
   ];
+  var materiais = global.FrontiersDadosMateriais;
+  if (materiais) SKINS = SKINS.concat(materiais.skins);
   function skinPorId(id) {
     for (var i = 0; i < SKINS.length; i++) if (SKINS[i].id === id) return SKINS[i];
     return SKINS[1]; // roxo Frontiers é o padrão da casa
@@ -135,6 +138,33 @@
     if (advantage === 'vantagem') texto += ' (vantagem)';
     if (advantage === 'desvantagem') texto += ' (desvantagem)';
     return texto || '—';
+  }
+
+  /* Presets are local UI selections, never roll results or visibility modes. */
+  function normalizarFavorito(fav) {
+    if (!fav || typeof fav !== 'object') return null;
+    var dice;
+    try { dice = normalizarSelecao(fav.dice); } catch (e) { return null; }
+    var modifier = Number(fav.modifier == null ? 0 : fav.modifier);
+    if (!dice.length || !Number.isInteger(modifier) || Math.abs(modifier) > 99) return null;
+    var advantage = dice.some(function (d) { return d.sides === 20; }) &&
+      (fav.advantage === 'vantagem' || fav.advantage === 'desvantagem') ? fav.advantage : null;
+    return { dice: dice, modifier: modifier, advantage: advantage,
+      exploding: fav.exploding === true, label: typeof fav.label === 'string' ? fav.label.slice(0, 80) : '' };
+  }
+
+  function normalizarFavoritos(lista) {
+    if (!Array.isArray(lista)) return [];
+    var saida = [], vistos = new Set();
+    lista.some(function (raw) {
+      var fav = normalizarFavorito(raw);
+      if (fav) {
+        var chave = JSON.stringify(fav);
+        if (!vistos.has(chave)) { vistos.add(chave); saida.push(fav); }
+      }
+      return saida.length >= 8;
+    });
+    return saida;
   }
 
   /* Total a partir dos dados OFICIAIS (já rolados pelo servidor).
@@ -412,6 +442,7 @@
     normalizarSelecao: normalizarSelecao,
     expandirSelecao: expandirSelecao,
     parseFormula: parseFormula,
+    normalizarFavoritos: normalizarFavoritos,
     formulaTextual: formulaTextual,
     formulaDeRolagem: formulaDeRolagem,
     calcularTotal: calcularTotal,
@@ -458,7 +489,7 @@
     advantage: null,        // 'vantagem' | 'desvantagem' | null
     label: '',
     rolando: false,
-    ultimaSelecao: null,    // p/ rerrolar
+    ultimaRolagem: null,    // rolagem aceita: fórmula + opções + sigilo
     corpos: [],             // corpos físicos no canvas
     raf: 0,
     ultimoQuadro: 0,
@@ -549,8 +580,8 @@
     els.rerrolar = el('button', 'dados-icone-btn');
     els.rerrolar.type = 'button';
     els.rerrolar.innerHTML = SVG_RERROLAR;
-    els.rerrolar.setAttribute('aria-label', 'Rerrolar a mesma seleção');
-    els.rerrolar.dataset.tip = 'Rerrolar';
+    els.rerrolar.setAttribute('aria-label', 'Repetir a última rolagem');
+    els.rerrolar.dataset.tip = 'Repetir última rolagem';
     els.total = el('div', 'dados-total', '—');
     els.total.setAttribute('aria-live', 'polite');
     els.total.setAttribute('aria-label', 'Total da rolagem');
@@ -631,18 +662,17 @@
     els.favoritar.setAttribute('aria-label', 'Salvar a seleção atual como favorita');
     els.favoritar.dataset.tip = 'Favoritar fórmula';
     els.favoritar.addEventListener('click', function () {
-      var sel = selecaoAtual();
-      if (!sel.length) { toast('Seleciona os dados primeiro.'); return; }
-      var favs = [];
-      try { favs = JSON.parse(localStorage.getItem('fvtt:dice-favs') || '[]'); } catch (e) {}
-      favs.unshift({ dice: sel, modifier: estado.modifier, advantage: estado.advantage,
-        exploding: estado.exploding, label: estado.label || '' });
-      favs = favs.slice(0, 8);
-      try { localStorage.setItem('fvtt:dice-favs', JSON.stringify(favs)); } catch (e) {}
+      var atual = favoritoAtual();
+      if (!atual || estado.rolando) return;
+      var existe = acharFavorito(atual) >= 0;
+      if (existe) removerFavorito(atual);
+      else gravarFavoritos([atual].concat(favoritos));
       renderFavoritos();
-      toast('⭐ Fórmula favoritada!');
+      atualizarEstrela();
+      toast(existe ? 'Fórmula removida dos favoritos.' : 'Fórmula adicionada aos favoritos.');
     });
-    els.favoritos = el('div', 'dados-historico');
+    els.favoritos = el('div', 'dados-historico dados-favoritos');
+    els.favoritos.setAttribute('role', 'group');
     els.favoritos.setAttribute('aria-label', 'Fórmulas favoritas');
     barra.append(els.modo, els.modificador, els.explodir, els.favoritar, els.skin, els.limpar, els.rolar);
 
@@ -681,8 +711,11 @@
       '<div class="dados-modo-linha">' +
         '<button type="button" class="dados-modo-opcao" data-modo="bandeja">🎲 Bandeja</button>' +
         '<button type="button" class="dados-modo-opcao" data-modo="mapa">🗺️ Sobre o mapa</button></div>' +
-      '<div class="dados-skins-grade">' + SKINS.map(function (sk) {
-        return '<button type="button" class="dados-skin-opcao" data-skin="' + sk.id + '">' +
+      '<div class="dados-colecao-filtros" role="group" aria-label="Categoria de dados">' +
+      [['todos','Todos'],['classicos','Clássicos'],['especiais','Especiais'],['originais','Originais']].map(function (cat) {
+        return '<button type="button" data-colecao="' + cat[0] + '" aria-pressed="' + (cat[0] === 'todos') + '">' + cat[1] + '</button>';
+      }).join('') + '</div><div class="dados-skins-grade">' + SKINS.map(function (sk) {
+        return '<button type="button" class="dados-skin-opcao" data-grupo="' + (sk.grupo || 'originais') + '" data-skin="' + sk.id + '">' +
           '<span class="dados-skin-bolha" style="background:radial-gradient(circle at 32% 28%,' +
           sk.luz + ',' + sk.base + ' 58%,' + sk.sombra + ');border-color:' + sk.borda +
           ';color:' + sk.numero + '">20</span><span>' + sk.nome + '</span></button>';
@@ -724,14 +757,7 @@
 
     els.fechar.addEventListener('click', fechar);
     fundo.addEventListener('pointerdown', function (e) { if (e.target === fundo) fechar(); });
-    els.rerrolar.addEventListener('click', function () {
-      if (estado.rolando) return;
-      if (!selecaoAtual().length && estado.ultimaSelecao) {
-        estado.selecao = {};
-        estado.ultimaSelecao.forEach(function (d) { estado.selecao[d.sides] = d.count; });
-      }
-      executarRolagem();
-    });
+    els.rerrolar.addEventListener('click', repetirUltimaRolagem);
     els.limpar.addEventListener('click', limpar);
     els.rolar.addEventListener('click', executarRolagem);
     els.modo.addEventListener('click', function () {
@@ -747,6 +773,17 @@
     });
     els.skins.querySelectorAll('[data-modo]').forEach(function (b) {
       b.addEventListener('click', function () { definirModo(b.getAttribute('data-modo')); });
+    });
+    els.skins.querySelectorAll('[data-colecao]').forEach(function (filtro) {
+      filtro.addEventListener('click', function () {
+        var grupo = filtro.getAttribute('data-colecao');
+        els.skins.querySelectorAll('[data-colecao]').forEach(function (b) {
+          b.setAttribute('aria-pressed', String(b === filtro));
+        });
+        els.skins.querySelectorAll('[data-grupo]').forEach(function (b) {
+          b.hidden = grupo !== 'todos' && b.getAttribute('data-grupo') !== grupo;
+        });
+      });
     });
     els.skins.querySelectorAll('[data-skin]').forEach(function (b) {
       b.addEventListener('click', function () { definirSkin(b.getAttribute('data-skin')); });
@@ -814,7 +851,7 @@
     try { localStorage.setItem('fvtt:dice-skin', estado.skin); } catch (e) {}
     marcarSkinAtual();
     els.skins.hidden = true;
-    mostrarPrevia();
+    mostrarPrevia(true);
     var a = app();
     if (a && a.api) a.api('dice.skin.set', { skinId: estado.skin })
       .then(function () { toast('🎨 Skin ' + skinPorId(estado.skin).nome + ' pros teus dados!'); })
@@ -863,12 +900,9 @@
       var corpo = arrasto.corpo, vxSolto = arrasto.vx, vySolto = arrasto.vy;
       arrasto = null;
       if (velocidade > 520 && !estado.rolando &&
-          (selecaoAtual().length || estado.ultimaSelecao)) {
-        if (!selecaoAtual().length && estado.ultimaSelecao) {
-          estado.selecao = {};
-          estado.ultimaSelecao.forEach(function (d) { estado.selecao[d.sides] = d.count; });
-        }
-        executarRolagem(); // relança de verdade: novo registro oficial
+          (selecaoAtual().length || estado.ultimaRolagem)) {
+        if (selecaoAtual().length) executarRolagem();
+        else repetirUltimaRolagem();
         return;
       }
       corpo.fase = 'voando';
@@ -936,6 +970,7 @@
     estado.modifier = 0;
     estado.advantage = null;
     estado.label = '';
+    estado.exploding = false;
     aoMudarSelecao(); // 1 toque, sem fechar
   }
   function definirModificador(valor) {
@@ -992,36 +1027,79 @@
       '<span class="dados-rolar-seta" aria-hidden="true">→</span>';
     els.rolar.disabled = estado.rolando || totalSelecionado() === 0;
     els.rolar.setAttribute('aria-label', 'Rolar ' + formula + ', rolagem ' + NOMES_MODO[estado.mode].toLowerCase());
-    els.rerrolar.disabled = estado.rolando || (totalSelecionado() === 0 && !estado.ultimaSelecao);
+    els.rerrolar.disabled = estado.rolando || !estado.ultimaRolagem;
+    atualizarEstrela();
   }
 
+  var favoritos = [];
+  try { favoritos = normalizarFavoritos(JSON.parse(localStorage.getItem('fvtt:dice-favs') || '[]')); } catch (e) {}
+
+  function favoritoAtual() {
+    return normalizarFavorito({ dice: selecaoAtual(), modifier: estado.modifier,
+      advantage: estado.advantage, exploding: estado.exploding, label: estado.label });
+  }
+  function acharFavorito(fav) {
+    var chave = JSON.stringify(fav);
+    return favoritos.findIndex(function (item) { return JSON.stringify(item) === chave; });
+  }
+  function gravarFavoritos(lista) {
+    favoritos = normalizarFavoritos(lista);
+    try { localStorage.setItem('fvtt:dice-favs', JSON.stringify(favoritos)); } catch (e) {}
+  }
+  function removerFavorito(fav) {
+    var idx = acharFavorito(fav);
+    if (idx >= 0) gravarFavoritos(favoritos.filter(function (_, i) { return i !== idx; }));
+    return idx;
+  }
+  function atualizarEstrela() {
+    var atual = favoritoAtual(), salvo = atual && acharFavorito(atual) >= 0;
+    els.favoritar.disabled = estado.rolando || !atual;
+    els.favoritar.textContent = salvo ? '★' : '☆';
+    els.favoritar.setAttribute('aria-pressed', String(!!salvo));
+    els.favoritar.setAttribute('aria-label', salvo ? 'Remover a seleção dos favoritos' : 'Salvar a seleção como favorita');
+    els.favoritar.dataset.tip = salvo ? 'Remover dos favoritos' : 'Favoritar fórmula';
+  }
+  function aplicarSelecao(fav) {
+    estado.selecao = {};
+    fav.dice.forEach(function (g) { estado.selecao[g.sides] = g.count; });
+    estado.modifier = fav.modifier;
+    estado.advantage = fav.advantage;
+    estado.exploding = !!fav.exploding;
+    estado.label = fav.label;
+  }
   function renderFavoritos() {
     if (!els.favoritos) return;
-    var favs = [];
-    try { favs = JSON.parse(localStorage.getItem('fvtt:dice-favs') || '[]'); } catch (e) {}
     els.favoritos.textContent = '';
-    els.favoritos.hidden = !favs.length;
-    favs.forEach(function (fav, idx) {
+    els.favoritos.hidden = !favoritos.length;
+    favoritos.forEach(function (fav) {
+      var grupo = el('div', 'dados-favorito');
       var linha = el('button', 'dados-historico-item');
       linha.type = 'button';
-      linha.innerHTML = '<span class="dados-historico-rotulo"></span>' +
-        '<span class="dados-historico-formula"></span>' +
-        '<strong class="dados-historico-total">⭐</strong>';
-      linha.querySelector('.dados-historico-rotulo').textContent = fav.label || 'Favorita';
-      linha.querySelector('.dados-historico-formula').textContent =
-        formulaTextual(fav.dice || [], fav.modifier || 0, fav.advantage) +
-        (fav.exploding ? ' 💥' : '');
+      var formula = formulaTextual(fav.dice, fav.modifier, fav.advantage) + (fav.exploding ? ' 💥' : '');
+      var nome = [fav.label, formula].filter(Boolean).join(': ');
+      var rotulo = el('span', 'dados-historico-rotulo', fav.label);
+      linha.append(rotulo, el('span', 'dados-historico-formula', formula));
+      linha.setAttribute('aria-label', 'Carregar favorita: ' + nome);
       linha.addEventListener('click', function () {
-        estado.selecao = {};
-        (fav.dice || []).forEach(function (g) { estado.selecao[g.sides] = g.count; });
-        estado.modifier = fav.modifier || 0;
-        estado.advantage = fav.advantage || null;
-        estado.exploding = !!fav.exploding;
-        estado.label = fav.label || '';
-        if (els.explodir) els.explodir.classList.toggle('dados-adv-ativo', estado.exploding);
+        if (estado.rolando) return;
+        aplicarSelecao(fav);
         aoMudarSelecao();
       });
-      els.favoritos.appendChild(linha);
+      var remover = el('button', 'dados-historico-item dados-favorito-remover', '×');
+      remover.type = 'button';
+      remover.setAttribute('aria-label', 'Remover favorita: ' + nome);
+      remover.addEventListener('click', function () {
+        if (estado.rolando) return;
+        var idx = removerFavorito(fav);
+        renderFavoritos();
+        atualizarEstrela();
+        var alvos = els.favoritos.querySelectorAll('.dados-favorito-remover');
+        var prox = alvos[Math.min(idx, alvos.length - 1)] || (els.favoritar.disabled ? els.fechar : els.favoritar);
+        prox.focus({ preventScroll: true });
+        toast('Fórmula removida dos favoritos.');
+      });
+      grupo.append(linha, remover);
+      els.favoritos.appendChild(grupo);
     });
   }
   function renderHistorico() {
@@ -1135,10 +1213,12 @@
       c.r = cell * .43;
     });
   }
-  function mostrarPrevia() {
+  function mostrarPrevia(exemplo) {
     if (estado.rolando) return;
     if (!largura) { estado.corpos = []; return; }
     var lados = expandirSelecao(selecaoAtual());
+    // Escolher um acabamento exibe uma amostra e prepara o shader sem rolar.
+    if (exemplo && !lados.length) lados = [20];
     var corpos = [];
     lados.forEach(function (sides) {
       if (sides === 100) { corpos.push({ sides: 10, parte:'dezenas', rotulo:'00' }, { sides:10, parte:'unidades', rotulo:'0' }); }
@@ -1215,6 +1295,22 @@
         ctx.bezierCurveTo(x + corpo.r * .4, -corpo.r * .3, x - corpo.r * .4, corpo.r * .3, x + corpo.r * .2, corpo.r);
         ctx.stroke();
       }
+    } else if (skin.padrao === 'colecao' && materiais) {
+      ctx.save();
+      ctx.translate(-corpo.r,-corpo.r);ctx.scale(corpo.r/128,corpo.r/128);
+      materiais.paint(ctx,skin,rnd,true);
+      ctx.restore();
+    } else if (skin.cristal) {
+      // Sem WebGL: mantém a mesma silhueta/numeração com uma gema pintada.
+      var r = corpo.r, mx = -r * .08, my = -r * .04;
+      var aura = ctx.createRadialGradient(mx, my, 0, mx, my, r * .63);
+      aura.addColorStop(0, 'rgba(130,252,237,.85)'); aura.addColorStop(.4, 'rgba(104,107,255,.7)');
+      aura.addColorStop(1, 'rgba(70,62,165,0)');
+      ctx.fillStyle = aura; ctx.fillRect(-r, -r, 2*r, 2*r);
+      ctx.beginPath(); ctx.moveTo(mx, my-r*.57); ctx.lineTo(mx+r*.32,my-r*.09);
+      ctx.lineTo(mx,my+r*.45); ctx.lineTo(mx-r*.30,my+r*.14); ctx.closePath();
+      ctx.fillStyle = 'rgba(108,231,232,.48)'; ctx.strokeStyle = '#bcfaf5';
+      ctx.lineWidth = Math.max(1,r*.022); ctx.fill(); ctx.stroke();
     } else if (skin.padrao === 'flocos' || skin.padrao === 'vidro') {
       for (i = 0; i < 26; i++) {
         x = (rnd() * 2 - 1) * corpo.r; y = (rnd() * 2 - 1) * corpo.r;
@@ -1249,6 +1345,7 @@
   function desenharCorpo(corpo, agora) {
     var voando = corpo.fase !== 'pousado';
     var skin = skinPorId(corpo.skinId);
+    if (corpo.coberto && (materiais ? materiais.tipo(skin) : skin.cristal)) skin = skinPorId('frontiers');
     var escala = 1 + corpo.alturaVisual * 0.16;
     var r = corpo.r * escala;
     var rotX = corpo.rotX || 0, rotY = corpo.rotY || 0;
@@ -1351,12 +1448,12 @@
       ctx.font = '800 ' + tamanho + 'px system-ui, -apple-system, "Segoe UI", sans-serif';
     }
     var yTexto = corpo.sides === 4 ? r * 0.16 : r * 0.03;
-    ctx.fillStyle = 'rgba(0,0,0,0.55)';
-    ctx.fillText(rotulo, 0, yTexto + Math.max(1, r * 0.035));
-    ctx.fillStyle = pousado && corpo.critico ? '#ffd95e'
-      : pousado && corpo.falha ? '#f08a8a'
-      : corpo.previa ? skin.numero : skin.numero;
-    ctx.fillText(rotulo, 0, yTexto);
+    var corNumero = pousado && corpo.critico ? '#ffd95e' : pousado && corpo.falha ? '#f08a8a' : skin.numero;
+    if (!materiais || !materiais.gravar(ctx, rotulo, 0, yTexto, tamanho*.77, maxTexto, corNumero)) {
+      ctx.fillStyle = 'rgba(0,0,0,0.55)';
+      ctx.fillText(rotulo, 0, yTexto + Math.max(1, r * 0.035));
+      ctx.fillStyle = corNumero; ctx.fillText(rotulo, 0, yTexto);
+    }
     ctx.restore();
     ctx.restore();
   }
@@ -1379,10 +1476,12 @@
       ctx.fillStyle = 'rgba(0,0,0,' + (0.52 - c.alturaVisual * 0.22) + ')';
       ctx.fill();
     });
+    var tempo = voo && !movimentoReduzido() ? Math.min(1.65, (agora - voo.inicio) / 1000) : 0;
+    if (materiais) materiais.aura(ctx, estado.corpos, tempo);
     var usouGl = false;
     if (global.FrontiersDados3D && els.canvasGl) {
       try {
-        usouGl = FrontiersDados3D.render(els.canvasGl, estado.corpos, largura, altura, skinPorId);
+        usouGl = FrontiersDados3D.render(els.canvasGl, estado.corpos, largura, altura, skinPorId, tempo);
       } catch (e) { usouGl = false; }
     }
     if (els.canvasGl) els.canvasGl.style.display = usouGl ? '' : 'none';
@@ -1548,6 +1647,15 @@
     }).catch(function () { /* toast já mostrado; clique não rejeita */ });
   }
 
+  function repetirUltimaRolagem() {
+    if (estado.rolando || !estado.ultimaRolagem) return;
+    var anterior = estado.ultimaRolagem;
+    aplicarSelecao(anterior);
+    /* Nunca elevar a visibilidade de uma repetição por troca do botão de modo. */
+    estado.mode = anterior.mode;
+    executarRolagem();
+  }
+
   function rolarInterno(selecao, opts) {
     construir();
     minhaSkin();
@@ -1564,7 +1672,6 @@
     estado.rolando = true;
     els.skins.hidden = true;
     arrasto = null;
-    estado.ultimaSelecao = selecao;
     els.popup.hidden = true;
     els.aviso.hidden = true;
     els.detalhe.textContent = '';
@@ -1590,6 +1697,10 @@
       .then(function () { return a.api('roll', pedido); })
       .then(function (resposta) {
         var roll = (resposta && resposta.roll) || resposta || {};
+        if (roll.id) {
+          estado.ultimaRolagem = { dice: selecao, modifier: pedido.modifier, mode: pedido.mode,
+            label: pedido.label, advantage: pedido.advantage, exploding: !!pedido.exploding };
+        }
         marcarAnimando(roll);
         var cegaParaAutor = pedido.mode === 'cega' && (roll.total == null || !Array.isArray(roll.dice));
         /* Mesmo se o servidor mandasse dados na cega, o autor não vê. */
@@ -1780,8 +1891,12 @@
       var local = cv.getContext('2d');
       local.setTransform(ratio,0,0,ratio,0,0);
       local.clearRect(0,0,W,H);
+      var tempo = reduzir || !movendo ? 0 : Math.min(1.65, (agora - inicio) / 1000);
+      if (materiais) materiais.aura(local, corpos, tempo);
       var glOk = false;
-      try { glOk = global.FrontiersDados3D && global.FrontiersDados3D.render(ov.gl, corpos, W, H, skinPorId); }
+      try {
+        glOk = global.FrontiersDados3D && global.FrontiersDados3D.render(ov.gl, corpos, W, H, skinPorId, tempo);
+      }
       catch (e) { glOk = false; }
       ov.gl.style.display = glOk ? '' : 'none';
       if (glOk) {

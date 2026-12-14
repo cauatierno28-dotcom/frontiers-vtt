@@ -54,6 +54,19 @@ teste('parseFormula lê e rejeita lixo', () => {
   assert.throws(() => L.parseFormula(''));
 });
 
+teste('favoritos locais normalizam dados e rejeitam armazenamento inválido', () => {
+  const fav = { dice: [6, 20, 6], modifier: 3, advantage: 'vantagem', exploding: true, label: 'Ataque' };
+  const mesma = { ...fav, dice: [{ sides: 20, count: 1 }, { sides: 6, count: 2 }], mode: 'cega', total: 99 };
+  eq(L.normalizarFavoritos([undefined, {}, {dice: [7]}, {dice: [6], modifier: 100}, fav, mesma]), [
+    {dice: [{sides: 6, count: 2}, {sides: 20, count: 1}], modifier: 3, advantage: 'vantagem', exploding: true, label: 'Ataque'},
+  ]);
+  eq(L.normalizarFavoritos({ length: 1 }), []);
+  eq(L.normalizarFavoritos([{dice: [6], advantage: 'vantagem'}]), [
+    {dice: [{sides: 6, count: 1}], modifier: 0, advantage: null, exploding: false, label: ''},
+  ]);
+  assert.equal(L.normalizarFavoritos(Array.from({length: 10}, (_, modifier) => ({dice: [6], modifier}))).length, 8);
+});
+
 /* ---------- total a partir de dados + modificador + vantagem ---------- */
 teste('total soma faces oficiais + modificador', () => {
   assert.equal(L.calcularTotal([{ sides: 6, value: 4 }, { sides: 6, value: 5 }], 3), 12);
@@ -204,7 +217,7 @@ teste('skins: pelo menos 12 variações próprias, ids únicos', () => {
 
 teste('3D + arrastar: volume, giro rotX/rotY, quique, colisão, relança', () => {
   for (const trecho of ['faces laterais', 'rotX', 'rotY', 'vrx', 'ligarArrastoCanvas',
-    'executarRolagem(); // relança', 'dice.skin.set', 'texturaSkin', 'prefers-reduced-motion'])
+    'if (selecaoAtual().length) executarRolagem();', 'else repetirUltimaRolagem();', 'dice.skin.set', 'texturaSkin', 'prefers-reduced-motion'])
     assert.ok(fonte.includes(trecho), trecho);
   assert.ok(fonte.includes('c.rotX = 0; c.rotY = 0'), 'pousa em pé: face de cima = oficial');
 });

@@ -1882,6 +1882,15 @@ async function main() {
     check("skin desconhecida é recusada", skinRuim.status === 400);
     const skinOk = await acao(base, code, ana.memberId, "dice.skin.set", { skinId: "galaxia" });
     check("jogadora escolhe a skin dela", skinOk.status === 200 && skinOk.json.skinId === "galaxia");
+    const cristal = await acao(base, code, ana.memberId, "dice.skin.set", { skinId: "cristal-arcano" });
+    const rollCristal = await acao(base, code, ana.memberId, "roll",
+      { dice: [{ sides: 20, count: 1 }], mode: "publica", clientId: "skin-cristal" });
+    check("cristal é cosmético e acompanha a rolagem oficial",
+      cristal.status === 200 && rollCristal.json.roll.skinId === "cristal-arcano" &&
+      rollCristal.json.roll.dice[0].results[0] === rollCristal.json.roll.total &&
+      (await estado(base, code, beto.memberId)).rolls.some((r) =>
+        r.id === rollCristal.json.roll.id && r.skinId === "cristal-arcano"));
+    await acao(base, code, ana.memberId, "dice.skin.set", { skinId: "galaxia" });
     const stSkin = await estado(base, code, beto.memberId);
     check("todos veem a skin dela no estado",
       stSkin.members.find((m) => m.id === ana.memberId)?.diceSkin === "galaxia");
@@ -2134,6 +2143,36 @@ async function main() {
       camJogador.status === 403 && camMestre.status === 200 &&
       (await estado(base, code, ana.memberId)).revision === revAntes);
 
+    // Sala separada: não altera os plugins da campanha usada pelos demais testes.
+    const pronta = (await req(base, "POST", "/api/rooms",
+      { name: "Grade e plugins", memberName: "Mestre" })).json;
+    const convidado = (await req(base, "POST", `/api/rooms/${pronta.code}/join`,
+      { name: "Convidado" })).json;
+    const grade = await acao(base, pronta.code, pronta.memberId, "map.set",
+      { image: null, blank: true, grid: { visible: true, size: 56 } });
+    check("grade vazia: mestre define e jogador recebe na próxima carga",
+      grade.status === 200 && grade.json.map.blank === true &&
+      (await estado(base, pronta.code, convidado.memberId)).map.blank === true);
+    const gradeEditada = await acao(base, pronta.code, pronta.memberId, "map.set",
+      { image: null, grid: { visible: true, size: 62 } });
+    check("ajuste da grade não apaga configuração; importar imagem substitui grade vazia",
+      gradeEditada.json.map.blank === true &&
+      !(await acao(base, pronta.code, pronta.memberId, "map.set",
+        { image: "/mapa.png" })).json.map.blank);
+    await acao(base, pronta.code, pronta.memberId, "map.set",
+      { image: null, blank: true, grid: { visible: true, size: 56 } });
+    const todosJogador = await acao(base, pronta.code, convidado.memberId, "plugin.enableAll", {});
+    const todosMestre = await acao(base, pronta.code, pronta.memberId, "plugin.enableAll", {});
+    check("ativar plugins em lote exige mestre e sincroniza todos os 27",
+      todosJogador.status === 403 && todosMestre.status === 200 &&
+      Object.keys(todosMestre.json.plugins).length === 27 &&
+      Object.values(todosMestre.json.plugins).every(Boolean) &&
+      Object.values((await estado(base, pronta.code, convidado.memberId)).plugins).length === 27);
+    const desliga = await acao(base, pronta.code, pronta.memberId, "plugin.set", { plugin: "movelimit", on: false });
+    check("após ativar tudo continua possível desativar um plugin só",
+      desliga.status === 200 && desliga.json.plugins.movelimit === false &&
+      desliga.json.plugins.combat === true);
+
     // --- exportar/importar campanha (plugin) -------------------------------
     const expSem = await acao(base, code, mestre, "campaign.export", {});
     check("exportar sem plugin é recusado", expSem.status === 403);
@@ -2175,8 +2214,11 @@ async function main() {
     base = servidor.base;
     const health2 = await req(base, "GET", "/api/health");
     check("após reiniciar, a sala continua lá (mesmo vazia, sem expiração)",
-      health2.json.rooms === 1 && health2.json.persistence.roomsLoaded === 1 &&
+      health2.json.rooms === 2 && health2.json.persistence.roomsLoaded === 2 &&
       health2.json.persistence.fileExists && !health2.json.persistence.loadError);
+    const gradeRestart = await estado(base, pronta.code, convidado.memberId);
+    check("grade vazia e plugins sobrevivem ao reinício", gradeRestart.map.blank === true &&
+      gradeRestart.plugins.combat === true && !gradeRestart.plugins.movelimit);
     const stMapaRestart = await estado(base, code, ana.memberId);
     check("mapa importado sobrevive ao reinício e outro jogador vê",
       stMapaRestart.map?.image === mapaImportado);
