@@ -297,4 +297,9 @@ teste('histórico da sessão atrás do plugin', () => {
   assert.ok(css.includes('.history-row'));
 });
 
+teste('exportar/importar campanha atrás do plugin, só mestre', () => {
+  assert.ok(js.includes("pluginOn('export')") && js.includes('campaign.export'));
+  assert.ok(js.includes('campaign.import') && js.includes('Sem senha, sem sessão'));
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');

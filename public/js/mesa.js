@@ -3495,7 +3495,8 @@
     ['bestiary', '🐉 Bestiário', 'Monstros salvos do mestre pra pôr na mesa'],
     ['worldmap', '🌍 Mapa-múndi', 'Regiões clicáveis sobre a imagem do mundo'],
     ['search', '🔎 Busca na mesa', 'Achar token, item, pista e prop pelo nome'],
-    ['history', '🕘 Histórico da sessão', 'Linha do tempo do que aconteceu na mesa']
+    ['history', '🕘 Histórico da sessão', 'Linha do tempo do que aconteceu na mesa'],
+    ['export', '📦 Exportar e importar campanha', 'Arquivo da campanha pra guardar ou trocar de mesa']
   ];
   function pluginOn(id) { return !!((S().plugins || {})[id]); }
   function pluginsSectionHtml() {
@@ -3710,6 +3711,40 @@
       }).join('') : '<p class="muted">Nada registrado ainda. Rola um dado, compra algo ou revela uma pista.</p>') +
       '<p class="muted" style="margin:.2rem 0">Sussurro e segredo não entram aqui pra quem não pode ver.</p></section>';
   }
+  function exportSectionHtml() {
+    if (!pluginOn('export') || !isMaster()) return '';
+    return '<section class="hub-section"><h3>📦 Campanha</h3>' +
+      '<p class="muted" style="margin:.2rem 0">Exporta mapa, tokens, fichas, pistas, loja e plugins. ' +
+      'Sem senha, sem sessão, sem chat, sem sussurro e sem nota pessoal.</p>' +
+      '<div class="hub-row"><button type="button" class="btn primary" id="campaign-export">Exportar campanha</button>' +
+      fileBtn('campaign-import-file', 'Importar campanha', 'application/json,.json') + '</div>' +
+      '<p class="muted" style="margin:.2rem 0">Importar substitui o conteúdo desta mesa. Pessoas são ligadas pelo nome e papel.</p></section>';
+  }
+  function wireExport() {
+    on('campaign-export', 'click', async function () {
+      try {
+        var r = await App.act('campaign.export', {}, 'Não consegui exportar a campanha.');
+        var blob = new Blob([JSON.stringify(r.campaign, null, 2)], { type: 'application/json' });
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'frontiers-campanha-' + (App.roomCode() || 'mesa') + '.json';
+        a.click();
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+        App.toast('📦 Campanha exportada!');
+      } catch (e) {}
+    });
+    on('campaign-import-file', 'change', async function (ev) {
+      var f = ev.target.files[0]; if (!f) return;
+      if (!confirm('Importar substitui o conteúdo desta mesa. Continuar?')) return;
+      try {
+        var campaign = JSON.parse(await f.text());
+        await App.act('campaign.import', { campaign: campaign }, 'Não consegui importar essa campanha.');
+        App.toast('📦 Campanha importada!');
+        if (App.refresh) await App.refresh();
+        buildHub(true);
+      } catch (e) { App.toast('Arquivo de campanha inválido.'); }
+    });
+  }
   function buildHub(force) {
     var st = S(), master = isMaster();
     var sig = JSON.stringify([master, isSpectator(), members().map(function (m) { return m.id + m.role; }),
@@ -3737,6 +3772,7 @@
         '<div class="hub-row"><button type="button" class="btn primary" id="hub-ambush">' +
         'Revelar emboscada</button></div></section>';
     }
+    html += exportSectionHtml();
     html += historySectionHtml();
     html += searchSectionHtml();
     html += worldMapSectionHtml();
@@ -4075,6 +4111,7 @@
     wirePlugins();
     wireWorldMap();
     wireSearch();
+    wireExport();
     on('hub-ambush', 'click', function () {
       App.act('ambush.reveal', {}, 'Não consegui revelar a emboscada.')
         .then(function (r) { App.toast('👁 ' + (r.revealed || 0) + ' token(s) revelados!'); buildHub(true); })

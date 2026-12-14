@@ -1867,6 +1867,32 @@ async function main() {
       st.history.some((h) => h.kind === "compra") &&
       st.history.some((h) => h.text.includes("Segredo do porto")));
 
+    // --- exportar/importar campanha (plugin) -------------------------------
+    const expSem = await acao(base, code, mestre, "campaign.export", {});
+    check("exportar sem plugin é recusado", expSem.status === 403);
+    await acao(base, code, mestre, "plugin.set", { plugin: "export", on: true });
+    const exp = await acao(base, code, mestre, "campaign.export", {});
+    const campanhaTxt = JSON.stringify(exp.json.campaign || {});
+    check("exportação não leva hostKey, chat, sussurro nem nota pessoal",
+      exp.status === 200 && exp.json.campaign.format === "frontiers-campaign" &&
+      !campanhaTxt.includes(hostKey) && !campanhaTxt.includes(segredoSussurro) &&
+      !("chat" in exp.json.campaign) && !("rolls" in exp.json.campaign));
+    const expJogador = await acao(base, code, ana.memberId, "campaign.export", {});
+    check("jogador não exporta campanha (403)", expJogador.status === 403);
+    const impRuim = await acao(base, code, mestre, "campaign.import",
+      { campaign: { format: "outro", version: 9 } });
+    check("importar arquivo inválido é 400", impRuim.status === 400);
+    const copia = JSON.parse(campanhaTxt);
+    copia.name = "Campanha Importada";
+    copia.tokens.push({ id: "tok-importado", name: "Visitante", x: 100, y: 100,
+      ownerId: "pessoa-que-nao-existe", layer: "publica" });
+    const imp = await acao(base, code, mestre, "campaign.import", { campaign: copia });
+    st = await estado(base, code, ana.memberId);
+    check("importar substitui conteúdo e dono desconhecido vira sem dono",
+      imp.status === 200 && st.name === "Campanha Importada" &&
+      st.tokens.find((t) => t.id === "tok-importado")?.ownerId === null &&
+      st.tokens.some((t) => t.id === "tok-ana"));
+
     // --- persistência: reiniciar o processo ------------------------------------
     for (const sse of sses) sse.fechar();
     await derrubar(servidor.proc);

@@ -280,6 +280,13 @@
         listeners.slice().forEach(function (fn) { try { fn(state, 'ambush'); } catch (e) {} });
       } catch (e) {}
     });
+    es.addEventListener('campaign', function (ev) {
+      try {
+        var d = JSON.parse(ev.data);
+        if (d && d.state) setState(d.state, 'campaign');
+        else refreshState().catch(function () {});
+      } catch (e) {}
+    });
     es.addEventListener('worldmap', function (ev) {
       try {
         var d = JSON.parse(ev.data);

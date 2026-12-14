@@ -1094,7 +1094,7 @@ const PLUGINS = {
   combat: "Combate semi-automático", effects: "Efeitos e dano flutuante",
   ambush: "Emboscada num clique", level: "Subir de nível",
   equipment: "Equipamento na ficha", bestiary: "Bestiário",
-  worldmap: "Mapa-múndi", search: "Busca na mesa", history: "Histórico da sessão", abilities: "Habilidades e magias custom",
+  worldmap: "Mapa-múndi", search: "Busca na mesa", history: "Histórico da sessão", export: "Exportar e importar campanha", abilities: "Habilidades e magias custom",
   vfx: "Biblioteca de VFX", skilltree: "Árvore de habilidades",
   quests: "Missões da campanha", qrinvite: "Convite com QR code",
   movelimit: "Movimento limitado por turno", reaction: "Reação e contra-ataque",
@@ -1322,6 +1322,125 @@ function bonusEquipamento(room, ownerId, alvo) {
     .reduce((soma, e) => soma + e.bonus, 0);
 }
 
+// ------------------------------------------------- exportar/importar campanha
+// Arquivo do mestre: conteúdo da campanha, NUNCA hostKey, sessão, senha,
+// chat, sussurro, rolagem ou nota pessoal de diário.
+function exportarCampanha(room) {
+  return {
+    format: "frontiers-campaign", version: 1, exportedAt: now(),
+    name: room.name,
+    members: room.members.filter((m) => !m.kicked)
+      .map((m) => ({ id: m.id, name: m.name, role: m.role })),
+    map: clone(room.map ?? null), tokens: clone(room.tokens || []),
+    walls: clone(room.walls || []), doors: clone(room.doors || []),
+    handouts: clone(room.handouts || []), secrets: clone(normalizarSegredos(room.secrets)),
+    sheets: clone(room.sheets || {}), weather: clone(room.weather ?? null),
+    music: clone(room.music ?? null), ambience: clone(room.ambience ?? null),
+    calendar: clone(normalizarCalendario(room.calendar)),
+    journalSummary: clone(normalizarDiario(room.journal).summary),
+    initiative: clone(room.initiative), fog: clone(normalizarNevoa(room.fog)),
+    clocks: clone(normalizarRelogios(room.clocks)),
+    macros: clone(normalizarMacros(room.macros)),
+    shop: clone(normalizarLoja(room.shop)), areas: clone(room.areas || []),
+    drawings: clone(normalizarDesenhos(room.drawings)),
+    props: clone(normalizarProps(room.props)),
+    plugins: normalizarPlugins(room.plugins),
+    bestiary: clone(normalizarBestiario(room.bestiary)),
+    worldMap: clone(normalizarMapaMundi(room.worldMap)),
+    abilities: clone(normalizarHabilidades(room.abilities)),
+    equipment: clone(normalizarEquipamentos(room.equipment)),
+  };
+}
+function importarCampanha(room, member, bruto) {
+  if (!isObj(bruto) || bruto.format !== "frontiers-campaign" || bruto.version !== 1)
+    throw bad("Arquivo de campanha inválido (esperado frontiers-campaign v1).");
+  let tamanho = 0;
+  try { tamanho = JSON.stringify(bruto).length; } catch { throw bad("Arquivo de campanha ilegível."); }
+  if (tamanho > 12 * 1024 * 1024) throw bad("Campanha grande demais (máx. ~12 MB).");
+  // Remapeia pessoas exportadas p/ quem está nesta mesa (nome+papel).
+  const mapaIds = new Map();
+  for (const antigo of Array.isArray(bruto.members) ? bruto.members : []) {
+    if (!isObj(antigo) || !str(antigo.id, 80)) continue;
+    const atual = room.members.find((m) => !m.kicked &&
+      semAcento(m.name) === semAcento(antigo.name || "") && m.role === antigo.role) ||
+      (antigo.role === "mestre" ? member : null);
+    if (atual) mapaIds.set(antigo.id, atual.id);
+  }
+  const dono = (id) => (id && mapaIds.get(id)) || null;
+  const lista = (v, max) => (Array.isArray(v) ? v.slice(0, max) : []);
+  // Tokens: valida imagem/vida/luz/condições; dono desconhecido vira sem dono.
+  const tokens = [];
+  for (const t of lista(bruto.tokens, 500)) {
+    if (!isObj(t) || !str(t.id, 80)) continue;
+    const token = clone(t);
+    token.layer = camadaDe(token);
+    token.ownerId = dono(token.ownerId);
+    if (token.sheetId) token.sheetId = dono(token.sheetId);
+    token.conditions = normalizarCondicoes(token.conditions);
+    if (normalizarVida(token.hp) === undefined) token.hp = null;
+    token.light = normalizarLuz(token.light) ?? null;
+    for (const campo of ["image", "img"]) {
+      const v = token[campo];
+      if (v != null && v !== "" && (typeof v !== "string" || v.length > 900000 ||
+          !/^(data:image\/(png|jpe?g|webp|svg\+xml)[;,]|https?:\/\/|\/)/.test(v))) delete token[campo];
+    }
+    tokens.push(token);
+  }
+  const sheets = {};
+  if (isObj(bruto.sheets)) for (const [antigoId, sheet] of Object.entries(bruto.sheets)) {
+    const novoId = dono(antigoId);
+    if (novoId && isObj(sheet) && JSON.stringify(sheet).length <= 1024 * 1024)
+      sheets[novoId] = clone(sheet);
+  }
+  const handouts = lista(bruto.handouts, 200).filter((h) => isObj(h) && str(h.id, 80) && str(h.title, 200))
+    .map((h) => ({ ...clone(h),
+      revealedTo: h.revealedTo === "todos" ? "todos"
+        : (Array.isArray(h.revealedTo) ? h.revealedTo.map(dono).filter(Boolean) : []) }));
+  const comDono = (itens, max) => lista(itens, max)
+    .filter((i) => isObj(i) && dono(i.ownerId))
+    .map((i) => ({ ...clone(i), ownerId: dono(i.ownerId) }));
+  room.name = str(bruto.name, 80) || room.name;
+  room.map = isObj(bruto.map) ? clone(bruto.map) : null;
+  if (room.map?.image && (typeof room.map.image !== "string" ||
+      room.map.image.length > 6000000 || !/^(data:image\/|https?:\/\/|\/)/.test(room.map.image)))
+    room.map.image = null;
+  room.tokens = tokens;
+  room.walls = lista(bruto.walls, 1000).filter(isObj).map(clone);
+  room.doors = lista(bruto.doors, 500).filter(isObj).map(clone);
+  room.handouts = handouts;
+  room.secrets = normalizarSegredos(bruto.secrets);
+  room.sheets = sheets;
+  room.weather = isObj(bruto.weather) ? clone(bruto.weather) : null;
+  room.music = isObj(bruto.music) ? clone(bruto.music) : null;
+  room.ambience = isObj(bruto.ambience) ? clone(bruto.ambience) : null;
+  room.calendar = normalizarCalendario(bruto.calendar);
+  room.journal = { summary: isObj(bruto.journalSummary) ? clone(bruto.journalSummary) : null, entries: [] };
+  room.fog = normalizarNevoa(bruto.fog);
+  room.clocks = normalizarRelogios(bruto.clocks);
+  room.macros = normalizarMacros(comDono(bruto.macros, 300));
+  room.macroUses = []; room.abilityUses = []; room.groupRoll = null;
+  room.shop = normalizarLoja(bruto.shop);
+  room.areas = lista(bruto.areas, 300).filter(isObj)
+    .map((a) => ({ ...clone(a), ownerId: dono(a.ownerId) || member.id }));
+  room.drawings = normalizarDesenhos(lista(bruto.drawings, 1000)
+    .map((d) => isObj(d) ? { ...d, ownerId: dono(d.ownerId) || member.id } : d));
+  room.props = normalizarProps(lista(bruto.props, 500)
+    .map((pr) => isObj(pr) ? { ...pr, ownerId: dono(pr.ownerId) || member.id } : pr));
+  room.plugins = { ...normalizarPlugins(bruto.plugins), export: true };
+  room.bestiary = normalizarBestiario(bruto.bestiary);
+  room.worldMap = normalizarMapaMundi(bruto.worldMap);
+  room.abilities = normalizarHabilidades(comDono(bruto.abilities, 300));
+  room.equipment = normalizarEquipamentos(comDono(bruto.equipment, 500));
+  const ini = isObj(bruto.initiative) ? bruto.initiative : {};
+  room.initiative = { round: intIn(ini.round ?? 1, 1, 9999) ?? 1, turnId: null,
+    entries: lista(ini.entries, 100).filter((e) => isObj(e) &&
+      tokens.some((t) => t.id === e.tokenId))
+      .map((e) => ({ ...clone(e), memberId: dono(e.memberId) })),
+    call: null, timer: { on: false, seconds: 60, endsAt: null, turnId: null } };
+  for (const t of room.tokens) sincronizarVidaDoToken(room, t);
+  registrarHistorico(room, "campanha", "📦 Campanha importada pelo mestre.");
+}
+
 /** Estado completo da sala, filtrado para esta pessoa. */
 function estadoPara(member, room) {
   const mestre = ehMestre(member);
@@ -1488,7 +1607,7 @@ const ACOES_MESTRE = new Set([
   "weather", "music", "ambience", "calendar", "journal.summary", "public", "kick",
   "initiative.next", "initiative.clear", "initiative.call", "initiative.rollNpcs", "initiative.timer",
   "groupRoll.call", "groupRoll.rollNpcs", "groupRoll.close", "groupRoll.clear", "fog.set", "fog.paint", "fog.clear", "clock.add", "clock.set", "clock.remove",
-  "macro.confirm", "macro.reject", "shop.add", "shop.remove", "plugin.set", "ability.confirm", "ability.reject", "ambush.reveal", "bestiary.add", "bestiary.remove", "bestiary.spawn", "worldmap.set", "worldmap.region.add", "worldmap.region.remove", "worldmap.region.open", "campaign.import",
+  "macro.confirm", "macro.reject", "shop.add", "shop.remove", "plugin.set", "ability.confirm", "ability.reject", "ambush.reveal", "bestiary.add", "bestiary.remove", "bestiary.spawn", "worldmap.set", "worldmap.region.add", "worldmap.region.remove", "worldmap.region.open", "campaign.export", "campaign.import",
 ]);
 
 function camadaDe(token) {
@@ -2999,6 +3118,19 @@ function aplicarAcao(room, member, type, payload) {
       return respostaMundo({ regionId: id, opened: abriu,
         ...(regiao.mapImage ? { map: clone(room.map) } : {}),
         ...(handouts ? { handouts: true } : {}) });
+    }
+
+    case "campaign.export":
+    case "campaign.import": { // só mestre (ACOES_MESTRE), plugin
+      exigirPlugin(room, "export");
+      if (type === "campaign.export") {
+        return { resposta: { campaign: exportarCampanha(room) },
+          evento: "campaign", montar: () => null };
+      }
+      importarCampanha(room, member, payload.campaign ?? payload);
+      return { resposta: { imported: true, name: room.name },
+        evento: "campaign",
+        montar: (m) => ({ state: estadoPara(m, room) }) };
     }
 
     case "equipment.add":
