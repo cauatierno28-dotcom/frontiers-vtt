@@ -32,6 +32,29 @@
   };
 
   var MODOS = ['publica', 'reservada', 'cega'];
+  /* Biblioteca de skins próprias por código (sem arte de terceiros).
+   * base/luz/sombra pintam o volume 3D; padrao desenha a textura. */
+  var SKINS = [
+    { id: 'galaxia', nome: 'Galáxia', base: '#14102e', luz: '#4a3a8a', sombra: '#05030f', numero: '#ffffff', borda: '#b7a6ff', padrao: 'estrelas' },
+    { id: 'frontiers', nome: 'Roxo Frontiers', base: '#2a1650', luz: '#6d4bd8', sombra: '#0d0524', numero: '#ffffff', borda: '#a68bff', padrao: 'marmore' },
+    { id: 'ryn', nome: 'Pixel Ryn', base: '#171221', luz: '#3b2a5e', sombra: '#07040f', numero: '#ffffff', borda: '#8b6cff', padrao: 'pixel' },
+    { id: 'branco', nome: 'Branco', base: '#e9e7f2', luz: '#ffffff', sombra: '#a9a4bd', numero: '#241a45', borda: '#8b6cff', padrao: 'liso' },
+    { id: 'preto', nome: 'Preto fosco', base: '#1b1b21', luz: '#454552', sombra: '#050507', numero: '#ffffff', borda: '#777788', padrao: 'liso' },
+    { id: 'vermelho', nome: 'Vermelho', base: '#7d1220', luz: '#c22a3a', sombra: '#38060e', numero: '#ffffff', borda: '#ff9a8a', padrao: 'marmore' },
+    { id: 'verde', nome: 'Verde floresta', base: '#123d2a', luz: '#2e7d55', sombra: '#061d12', numero: '#ffffff', borda: '#8fe3b0', padrao: 'marmore' },
+    { id: 'azul', nome: 'Azul profundo', base: '#102a5e', luz: '#2e5fc2', sombra: '#050f2a', numero: '#ffffff', borda: '#8fc3ff', padrao: 'estrelas' },
+    { id: 'dourado', nome: 'Dourado', base: '#8a6414', luz: '#f2c94c', sombra: '#4a3405', numero: '#2a1d00', borda: '#ffe89a', padrao: 'flocos' },
+    { id: 'transparente', nome: 'Transparente', base: 'rgba(170,200,255,0.28)', luz: 'rgba(255,255,255,0.55)', sombra: 'rgba(80,110,180,0.35)', numero: '#ffffff', borda: '#cfe6ff', padrao: 'vidro' },
+    { id: 'gelo', nome: 'Gelo', base: '#7fc4de', luz: '#e8fbff', sombra: '#356b8a', numero: '#0b2a3d', borda: '#ffffff', padrao: 'flocos' },
+    { id: 'lava', nome: 'Lava', base: '#2b0d08', luz: '#8a2a12', sombra: '#120302', numero: '#ffd9a0', borda: '#ff7a3c', padrao: 'lava' },
+    { id: 'esmeralda', nome: 'Esmeralda', base: '#065f46', luz: '#10b981', sombra: '#022c22', numero: '#ffffff', borda: '#6ee7b7', padrao: 'flocos' },
+    { id: 'rosa-neon', nome: 'Rosa neon', base: '#4a0e2e', luz: '#c2187a', sombra: '#24041a', numero: '#ffffff', borda: '#ff8ac2', padrao: 'estrelas' }
+  ];
+  function skinPorId(id) {
+    for (var i = 0; i < SKINS.length; i++) if (SKINS[i].id === id) return SKINS[i];
+    return SKINS[1]; // roxo Frontiers é o padrão da casa
+  }
+
   var MAX_DADOS = 30; // teto de seleção: fluidez no celular + leitura
 
   function ehLadoValido(sides) { return LADOS_VALIDOS.indexOf(Number(sides)) !== -1; }
@@ -267,7 +290,8 @@
       total: temTotal ? Number(roll.total) : null,
       totalTexto: temTotal ? String(Number(roll.total)) : 'cega',
       mode: roll && MODOS.indexOf(roll.mode) !== -1 ? roll.mode : 'publica',
-      from: nomeDe(roll && (roll.from || roll.authorName))
+      from: nomeDe(roll && (roll.from || roll.authorName)),
+      skinId: skinPorId(roll && roll.skinId).id
     };
   }
 
@@ -288,6 +312,8 @@
     FORMAS: FORMAS,
     MODOS: MODOS,
     MAX_DADOS: MAX_DADOS,
+    SKINS: SKINS,
+    skinPorId: skinPorId,
     ehLadoValido: ehLadoValido,
     validarValor: validarValor,
     normalizarSelecao: normalizarSelecao,
@@ -333,8 +359,19 @@
     corpos: [],             // corpos físicos no canvas
     raf: 0,
     ultimoQuadro: 0,
-    sementeVisual: (Date.now() % 2147483647) || 1
+    sementeVisual: (Date.now() % 2147483647) || 1,
+    skin: 'frontiers'
   };
+  try { estado.skin = skinPorId(localStorage.getItem('fvtt:dice-skin')).id; } catch (e) {}
+  function minhaSkin() {
+    var a = app();
+    try {
+      var st = a && a.state && a.state();
+      var eu = st && st.you;
+      if (eu && eu.diceSkin) estado.skin = skinPorId(eu.diceSkin).id;
+    } catch (e) {}
+    return estado.skin;
+  }
 
   /* PRNG só visual (direção/giro do arremesso). Nunca decide valor. */
   function visual() {
@@ -457,6 +494,10 @@
     els.modificador = el('button', 'dados-mod-btn');
     els.modificador.type = 'button';
     els.modificador.dataset.tip = 'Modificador e vantagem';
+    els.skin = el('button', 'dados-icone-btn dados-skin-btn', '🎨');
+    els.skin.type = 'button';
+    els.skin.setAttribute('aria-label', 'Escolher a skin dos meus dados');
+    els.skin.dataset.tip = 'Skin do dado';
     els.limpar = el('button', 'dados-icone-btn dados-limpar');
     els.limpar.type = 'button';
     els.limpar.innerHTML = SVG_LIXEIRA;
@@ -464,7 +505,7 @@
     els.limpar.dataset.tip = 'Limpar';
     els.rolar = el('button', 'dados-rolar-btn');
     els.rolar.type = 'button';
-    barra.append(els.modo, els.modificador, els.limpar, els.rolar);
+    barra.append(els.modo, els.modificador, els.skin, els.limpar, els.rolar);
 
     /* Popup +/- modificador e vantagem/desvantagem. */
     els.popup = el('div', 'dados-popup');
@@ -493,7 +534,18 @@
     els.popup.append(linhaMod, linhaAdv,
       el('p', 'dados-popup-nota', 'Vantagem/desvantagem rola um d20 extra e descarta um (esmaecido).'));
 
-    bandeja.append(topo, corpo, els.historico, barra, els.popup);
+    els.skins = el('div', 'dados-popup dados-skins');
+    els.skins.hidden = true;
+    els.skins.setAttribute('role', 'group');
+    els.skins.setAttribute('aria-label', 'Skins dos dados');
+    els.skins.innerHTML = '<p class="dados-popup-nota" style="margin:0 0 10px">Tua skin: todo mundo vê teus dados assim.</p>' +
+      '<div class="dados-skins-grade">' + SKINS.map(function (sk) {
+        return '<button type="button" class="dados-skin-opcao" data-skin="' + sk.id + '">' +
+          '<span class="dados-skin-bolha" style="background:radial-gradient(circle at 32% 28%,' +
+          sk.luz + ',' + sk.base + ' 58%,' + sk.sombra + ');border-color:' + sk.borda +
+          ';color:' + sk.numero + '">20</span><span>' + sk.nome + '</span></button>';
+      }).join('') + '</div>';
+    bandeja.append(topo, corpo, els.historico, barra, els.popup, els.skins);
     fundo.appendChild(bandeja);
     document.body.appendChild(fundo);
     Object.assign(els, { fundo: fundo, bandeja: bandeja });
@@ -515,6 +567,16 @@
       estado.mode = MODOS[(i + 1) % MODOS.length];
       atualizarBarra();
     });
+    els.skin.addEventListener('click', function (e) {
+      e.stopPropagation();
+      els.popup.hidden = true;
+      els.skins.hidden = !els.skins.hidden;
+      marcarSkinAtual();
+    });
+    els.skins.querySelectorAll('[data-skin]').forEach(function (b) {
+      b.addEventListener('click', function () { definirSkin(b.getAttribute('data-skin')); });
+    });
+    ligarArrastoCanvas();
     els.modificador.addEventListener('click', function (e) {
       e.stopPropagation();
       els.popup.hidden = !els.popup.hidden;
@@ -523,6 +585,9 @@
     bandeja.addEventListener('pointerdown', function (e) {
       if (!els.popup.hidden && !els.popup.contains(e.target) && e.target !== els.modificador) {
         els.popup.hidden = true;
+      }
+      if (!els.skins.hidden && !els.skins.contains(e.target) && e.target !== els.skin) {
+        els.skins.hidden = true;
       }
     });
     els.modMenos.addEventListener('click', function () { definirModificador(estado.modifier - 1); });
@@ -544,6 +609,86 @@
 
     var a = app();
     if (a && a.onState) a.onState(function () { if (estado.aberto) renderHistorico(); });
+  }
+
+  function marcarSkinAtual() {
+    if (!els.skins) return;
+    els.skins.querySelectorAll('[data-skin]').forEach(function (b) {
+      var ativa = b.getAttribute('data-skin') === minhaSkin();
+      b.classList.toggle('dados-skin-ativa', ativa);
+      b.setAttribute('aria-pressed', ativa ? 'true' : 'false');
+    });
+  }
+  function definirSkin(id) {
+    estado.skin = skinPorId(id).id;
+    try { localStorage.setItem('fvtt:dice-skin', estado.skin); } catch (e) {}
+    marcarSkinAtual();
+    els.skins.hidden = true;
+    mostrarPrevia();
+    var a = app();
+    if (a && a.api) a.api('dice.skin.set', { skinId: estado.skin })
+      .then(function () { toast('🎨 Skin ' + skinPorId(estado.skin).nome + ' pros teus dados!'); })
+      .catch(function () { toast('Skin guardada neste aparelho; sincroniza quando conectar.'); });
+  }
+  /* Arrastar um dado e soltar com força relança (rolagem oficial nova).
+   * Soltar devagar só arremessa o corpo visual, valor travado. */
+  function ligarArrastoCanvas() {
+    var arrasto = null;
+    els.canvas.style.touchAction = 'none';
+    els.canvas.addEventListener('pointerdown', function (e) {
+      if (estado.rolando) return;
+      var r = els.canvas.getBoundingClientRect();
+      var x = e.clientX - r.left, y = e.clientY - r.top;
+      var corpo = null;
+      for (var i = estado.corpos.length - 1; i >= 0; i--) {
+        var c = estado.corpos[i];
+        if (Math.hypot(c.x - x, c.y - y) <= c.r * 1.15) { corpo = c; break; }
+      }
+      if (!corpo) return;
+      arrasto = { corpo: corpo, dx: corpo.x - x, dy: corpo.y - y,
+        ultimoX: x, ultimoY: y, ultimoT: performance.now(), vx: 0, vy: 0 };
+      corpo.fase = 'arrastando';
+      els.canvas.setPointerCapture(e.pointerId);
+      desenhar(performance.now());
+    });
+    els.canvas.addEventListener('pointermove', function (e) {
+      if (!arrasto) return;
+      var r = els.canvas.getBoundingClientRect();
+      var x = e.clientX - r.left, y = e.clientY - r.top, agora = performance.now();
+      var dt = Math.max(1, agora - arrasto.ultimoT) / 1000;
+      arrasto.vx = (x - arrasto.ultimoX) / dt;
+      arrasto.vy = (y - arrasto.ultimoY) / dt;
+      arrasto.ultimoX = x; arrasto.ultimoY = y; arrasto.ultimoT = agora;
+      arrasto.corpo.x = Math.max(arrasto.corpo.r, Math.min(largura - arrasto.corpo.r, x + arrasto.dx));
+      arrasto.corpo.y = Math.max(arrasto.corpo.r, Math.min(altura - arrasto.corpo.r, y + arrasto.dy));
+      arrasto.corpo.alturaVisual = 0.7;
+      arrasto.corpo.rotX = (arrasto.corpo.rotX || 0) + arrasto.vy * dt * 0.01;
+      arrasto.corpo.rotY = (arrasto.corpo.rotY || 0) + arrasto.vx * dt * 0.01;
+      desenhar(agora);
+    });
+    function soltar() {
+      if (!arrasto) return;
+      var velocidade = Math.hypot(arrasto.vx, arrasto.vy);
+      var corpo = arrasto.corpo, vxSolto = arrasto.vx, vySolto = arrasto.vy;
+      arrasto = null;
+      if (velocidade > 520 && !estado.rolando &&
+          (selecaoAtual().length || estado.ultimaSelecao)) {
+        if (!selecaoAtual().length && estado.ultimaSelecao) {
+          estado.selecao = {};
+          estado.ultimaSelecao.forEach(function (d) { estado.selecao[d.sides] = d.count; });
+        }
+        executarRolagem(); // relança de verdade: novo registro oficial
+        return;
+      }
+      corpo.fase = 'voando';
+      corpo.nasceu = performance.now();
+      corpo.vx = Math.max(-900, Math.min(900, vxSolto));
+      corpo.vy = Math.max(-900, Math.min(900, vySolto));
+      corpo.vrx = vySolto * 0.012; corpo.vry = vxSolto * 0.012;
+      iniciarLaco();
+    }
+    els.canvas.addEventListener('pointerup', soltar);
+    els.canvas.addEventListener('pointercancel', soltar);
   }
 
   function ligarBotaoDado(botao, sides) {
@@ -718,8 +863,10 @@
       previa: !!opcoes.previa,
       critico: !!opcoes.critico,
       falha: !!opcoes.falha,
+      skinId: skinPorId(opcoes.skinId || estado.skin).id,
       x: opcoes.x || largura / 2, y: opcoes.y || altura / 2,
       vx: 0, vy: 0, angulo: 0, va: 0,
+      rotX: 0, rotY: 0, vrx: 0, vry: 0, // giro tridimensional visual
       r: opcoes.r || 44,
       fase: 'pousado',              // pousado | voando | acomodando
       nasceu: performance.now(),
@@ -745,7 +892,7 @@
       var linhas = Math.ceil(corpos.length / cols);
       var x = largura * (col + 0.5) / cols + visualEntre(-r * 0.22, r * 0.22);
       var y = altura * (lin + 0.5) / Math.max(linhas, 1) + visualEntre(-r * 0.22, r * 0.22);
-      var corpo = novoCorpo(c.sides, c.rotulo, { previa: true, r: r });
+      var corpo = novoCorpo(c.sides, c.rotulo, { previa: true, r: r, skinId: minhaSkin() });
       corpo.x = Math.max(r + 4, Math.min(largura - r - 4, x));
       corpo.y = Math.max(r + 4, Math.min(altura - r - 4, y));
       corpo.angulo = visualEntre(-0.14, 0.14);
@@ -782,121 +929,184 @@
     ctx.closePath();
   }
 
-  /* Grafite marmorizado determinístico por dado (semente do corpo). */
-  function marmore(corpo, pts) {
+  /* Textura da skin, determinística por dado (semente do corpo). */
+  function texturaSkin(corpo, pts, skin) {
     var s = corpo.semente || 1;
     function rnd() { s = (s * 48271) % 2147483647; return s / 2147483647; }
     ctx.save();
     caminhoPoligono(pts, 1);
     ctx.clip();
-    for (var i = 0; i < 16; i++) {
-      var x = (rnd() * 2 - 1) * corpo.r, y = (rnd() * 2 - 1) * corpo.r;
-      ctx.beginPath();
-      ctx.arc(x, y, corpo.r * (0.03 + rnd() * 0.09), 0, Math.PI * 2);
-      ctx.fillStyle = rnd() > 0.5 ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.22)';
-      ctx.fill();
-    }
-    ctx.strokeStyle = 'rgba(190,170,255,0.13)';
-    ctx.lineWidth = 1;
-    for (var v = 0; v < 3; v++) {
-      ctx.beginPath();
-      var vx = (rnd() * 2 - 1) * corpo.r, vy = -corpo.r;
-      ctx.moveTo(vx, vy);
-      ctx.bezierCurveTo(vx + corpo.r * 0.4, -corpo.r * 0.3, vx - corpo.r * 0.4, corpo.r * 0.3, vx + corpo.r * 0.2, corpo.r);
-      ctx.stroke();
+    var i, x, y;
+    if (skin.padrao === 'estrelas') {
+      for (i = 0; i < 42; i++) {
+        x = (rnd() * 2 - 1) * corpo.r; y = (rnd() * 2 - 1) * corpo.r;
+        ctx.beginPath(); ctx.arc(x, y, 0.7 + rnd() * 1.8, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255,255,255,' + (0.35 + rnd() * 0.65) + ')'; ctx.fill();
+      }
+      ctx.fillStyle = 'rgba(150,120,255,0.20)';
+      ctx.beginPath(); ctx.ellipse(-corpo.r * 0.25, corpo.r * 0.2, corpo.r * 0.75, corpo.r * 0.32, -0.6, 0, Math.PI * 2); ctx.fill();
+    } else if (skin.padrao === 'pixel') {
+      var px = Math.max(4, corpo.r / 7);
+      for (var gx = -7; gx < 7; gx++) for (var gy = -7; gy < 7; gy++) {
+        if (rnd() > 0.42) continue;
+        ctx.fillStyle = rnd() > 0.5 ? 'rgba(139,108,255,0.35)' : 'rgba(0,0,0,0.35)';
+        ctx.fillRect(gx * px, gy * px, px - 1, px - 1);
+      }
+      /* olhos brancos do Ryn, pixel art própria */
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-px * 2.2, -px * 0.4, px * 1.1, px * 1.4);
+      ctx.fillRect(px * 1.1, -px * 0.4, px * 1.1, px * 1.4);
+    } else if (skin.padrao === 'lava') {
+      ctx.strokeStyle = 'rgba(255,122,60,0.85)'; ctx.lineWidth = Math.max(1.4, corpo.r * 0.045);
+      for (i = 0; i < 6; i++) {
+        ctx.beginPath();
+        x = (rnd() * 2 - 1) * corpo.r; ctx.moveTo(x, -corpo.r);
+        ctx.bezierCurveTo(x + corpo.r * .4, -corpo.r * .3, x - corpo.r * .4, corpo.r * .3, x + corpo.r * .2, corpo.r);
+        ctx.stroke();
+      }
+    } else if (skin.padrao === 'flocos' || skin.padrao === 'vidro') {
+      for (i = 0; i < 26; i++) {
+        x = (rnd() * 2 - 1) * corpo.r; y = (rnd() * 2 - 1) * corpo.r;
+        ctx.beginPath(); ctx.arc(x, y, corpo.r * (0.02 + rnd() * 0.05), 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255,255,255,' + (0.18 + rnd() * 0.4) + ')'; ctx.fill();
+      }
+      if (skin.padrao === 'vidro') {
+        ctx.fillStyle = 'rgba(255,255,255,0.28)';
+        ctx.beginPath(); ctx.ellipse(-corpo.r * .38, -corpo.r * .45, corpo.r * .42, corpo.r * .16, -0.7, 0, Math.PI * 2); ctx.fill();
+      }
+    } else if (skin.padrao === 'marmore') {
+      for (i = 0; i < 16; i++) {
+        x = (rnd() * 2 - 1) * corpo.r; y = (rnd() * 2 - 1) * corpo.r;
+        ctx.beginPath(); ctx.arc(x, y, corpo.r * (0.03 + rnd() * 0.09), 0, Math.PI * 2);
+        ctx.fillStyle = rnd() > 0.5 ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.22)';
+        ctx.fill();
+      }
+      ctx.strokeStyle = 'rgba(255,255,255,0.14)'; ctx.lineWidth = 1;
+      for (i = 0; i < 3; i++) {
+        ctx.beginPath(); x = (rnd() * 2 - 1) * corpo.r; ctx.moveTo(x, -corpo.r);
+        ctx.bezierCurveTo(x + corpo.r * .4, -corpo.r * .3, x - corpo.r * .4, corpo.r * .3, x + corpo.r * .2, corpo.r);
+        ctx.stroke();
+      }
     }
     ctx.restore();
   }
 
+  /* Dado 3D de verdade (canvas próprio): volume extrudado com faces
+   * laterais sombreadas, giro rotX/rotY com encurtamento de perspectiva,
+   * brilho especular e sombra no feltro. Ao pousar rotX=rotY=angulo=0 e
+   * a face de cima é o valor oficial do servidor. */
   function desenharCorpo(corpo, agora) {
     var voando = corpo.fase !== 'pousado';
+    var skin = skinPorId(corpo.skinId);
     var escala = 1 + corpo.alturaVisual * 0.16;
     var r = corpo.r * escala;
+    var rotX = corpo.rotX || 0, rotY = corpo.rotY || 0;
+    var prof = r * (0.16 + corpo.alturaVisual * 0.10); // profundidade do volume
+    var offX = Math.sin(rotY) * prof + prof * 0.35;
+    var offY = Math.sin(rotX) * prof * 0.7 + prof * 0.55;
 
-    /* Sombra: desloca e suaviza com a "altura" do voo. */
     ctx.save();
     ctx.beginPath();
-    ctx.ellipse(corpo.x + 4 + corpo.alturaVisual * 10, corpo.y + r * 0.72 + corpo.alturaVisual * 8,
-      r * 0.86, r * 0.3, 0, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(0,0,0,' + (0.5 - corpo.alturaVisual * 0.22) + ')';
+    ctx.ellipse(corpo.x + 4 + corpo.alturaVisual * 10, corpo.y + r * 0.78 + corpo.alturaVisual * 8,
+      r * 0.9, r * 0.3, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(0,0,0,' + (0.52 - corpo.alturaVisual * 0.22) + ')';
     ctx.fill();
     ctx.restore();
 
     ctx.save();
     ctx.translate(corpo.x, corpo.y);
-    ctx.rotate(corpo.angulo);
     if (corpo.dropped) ctx.globalAlpha = 0.38;
-
     var pts = verticesForma(corpo.sides, r);
-    /* Corpo: grafite com luz vindo do alto-esquerda. */
+    var ptsFundo = pts.map(function (p) { return [p[0] + offX, p[1] + offY]; });
+
+    /* faces laterais: cada aresta vira um quad com sombra própria */
+    for (var i = 0; i < pts.length; i++) {
+      var a = pts[i], b = pts[(i + 1) % pts.length];
+      var af = ptsFundo[i], bf = ptsFundo[(i + 1) % pts.length];
+      var meioX = (a[0] + b[0]) / 2, meioY = (a[1] + b[1]) / 2;
+      var luzLado = 0.5 + 0.5 * ((meioX * -0.6 + meioY * -0.8) / (r || 1));
+      ctx.beginPath();
+      ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(bf[0], bf[1]); ctx.lineTo(af[0], af[1]);
+      ctx.closePath();
+      ctx.fillStyle = skin.sombra;
+      ctx.globalAlpha *= 0.55 + luzLado * 0.45;
+      ctx.fill();
+      ctx.globalAlpha = corpo.dropped ? 0.38 : 1;
+      ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 1; ctx.stroke();
+    }
+    caminhoPoligono(ptsFundo, 1);
+    ctx.fillStyle = skin.sombra; ctx.fill();
+
+    /* face de cima com encurtamento do giro 3D */
+    ctx.save();
+    ctx.rotate(corpo.angulo);
+    var achataY = 1 - Math.abs(Math.sin(rotX)) * 0.28;
+    var achataX = 1 - Math.abs(Math.sin(rotY)) * 0.28;
+    ctx.scale(achataX, achataY);
     var grad = ctx.createRadialGradient(-r * 0.35, -r * 0.45, r * 0.1, 0, 0, r * 1.25);
-    grad.addColorStop(0, corpo.dropped ? '#4a4a52' : '#5b5568');
-    grad.addColorStop(0.55, corpo.dropped ? '#33333a' : '#37323f');
-    grad.addColorStop(1, '#17141d');
+    grad.addColorStop(0, skin.luz);
+    grad.addColorStop(0.55, skin.base);
+    grad.addColorStop(1, skin.sombra);
     caminhoPoligono(pts, 1);
     ctx.fillStyle = grad;
     ctx.fill();
-    marmore({ semente: corpo.semente, r: r }, pts);
+    texturaSkin({ semente: corpo.semente, r: r }, pts, skin);
 
-    /* Facetas: linhas do centro aos vértices + face de cima menor. */
-    ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+    /* facetas internas: linhas do centro aos vértices + topo menor */
+    ctx.strokeStyle = 'rgba(0,0,0,0.40)';
     ctx.lineWidth = Math.max(1, r * 0.03);
     pts.forEach(function (p) {
       ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(p[0], p[1]); ctx.stroke();
     });
     var gradTopo = ctx.createRadialGradient(-r * 0.2, -r * 0.3, r * 0.05, 0, 0, r * 0.8);
-    gradTopo.addColorStop(0, 'rgba(255,255,255,0.20)');
+    gradTopo.addColorStop(0, 'rgba(255,255,255,0.24)');
     gradTopo.addColorStop(1, 'rgba(255,255,255,0.02)');
     caminhoPoligono(pts, 0.68);
-    ctx.fillStyle = gradTopo;
+    ctx.fillStyle = gradTopo; ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 1; ctx.stroke();
+    /* brilho especular */
+    ctx.beginPath();
+    ctx.ellipse(-r * 0.36, -r * 0.48, r * 0.34, r * 0.13, -0.6, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,' + (0.20 + corpo.alturaVisual * 0.15) + ')';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.16)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
 
-    /* Borda: crítica dourada, falha vermelha discreta, normal roxa sutil. */
     var pousado = corpo.fase === 'pousado' && !corpo.previa && !corpo.coberto;
     caminhoPoligono(pts, 1);
     ctx.strokeStyle = pousado && corpo.critico ? '#e8b93e'
-      : pousado && corpo.falha ? 'rgba(224,82,82,0.85)'
-      : 'rgba(167,139,250,0.55)';
+      : pousado && corpo.falha ? 'rgba(224,82,82,0.9)' : skin.borda;
     ctx.lineWidth = pousado && (corpo.critico || corpo.falha) ? Math.max(2, r * 0.06) : Math.max(1.2, r * 0.035);
     if (pousado && corpo.critico) { ctx.shadowColor = 'rgba(232,185,62,0.8)'; ctx.shadowBlur = 16; }
     ctx.stroke();
     ctx.shadowBlur = 0;
 
-    /* Número: durante o voo as faces "passam" (borrão visual, não é
-     * resultado); ao acomodar/pousar, trava no valor oficial. */
     var rotulo;
     if (corpo.coberto && corpo.fase === 'pousado') rotulo = '?';
     else if (voando && corpo.fase === 'voando' && !corpo.previa) {
       var ciclo = Math.floor((agora - corpo.nasceu) / 70 + corpo.semente % 7);
       rotulo = corpo.coberto ? '?' : String(1 + (ciclo % corpo.sides));
-      ctx.globalAlpha *= 0.75;
+      ctx.globalAlpha *= 0.8;
     } else rotulo = corpo.rotulo;
 
-    /* Contra-rotação parcial: número legível mesmo com o dado girado
-     * na prévia; pousado oficial está em ângulo 0 por construção. */
     ctx.rotate(-corpo.angulo * (corpo.previa ? 0.85 : 0));
     var tamanho = r * (rotulo.length >= 3 ? 0.52 : rotulo.length === 2 ? 0.66 : 0.82);
     if (corpo.previa) tamanho = r * 0.5;
     ctx.font = '800 ' + tamanho + 'px system-ui, -apple-system, "Segoe UI", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    /* Margem nas faces: encolhe até caber com folga. */
     var larguraTexto = ctx.measureText(rotulo).width;
     var maxTexto = r * 1.05;
     if (larguraTexto > maxTexto) {
       tamanho *= maxTexto / larguraTexto;
       ctx.font = '800 ' + tamanho + 'px system-ui, -apple-system, "Segoe UI", sans-serif';
     }
-    var yTexto = corpo.sides === 4 ? r * 0.16 : r * 0.03; // centro visual do triângulo
+    var yTexto = corpo.sides === 4 ? r * 0.16 : r * 0.03;
     ctx.fillStyle = 'rgba(0,0,0,0.55)';
     ctx.fillText(rotulo, 0, yTexto + Math.max(1, r * 0.035));
     ctx.fillStyle = pousado && corpo.critico ? '#ffd95e'
       : pousado && corpo.falha ? '#f08a8a'
-      : corpo.previa ? 'rgba(255,255,255,0.72)' : '#ffffff';
+      : corpo.previa ? skin.numero : skin.numero;
     ctx.fillText(rotulo, 0, yTexto);
+    ctx.restore();
     ctx.restore();
   }
 
@@ -929,13 +1139,15 @@
       c.va *= Math.exp(-(c.fase === 'acomodando' ? 7 : 1.4) * dt);
       c.x += c.vx * dt; c.y += c.vy * dt;
       c.angulo += c.va * dt;
+      c.rotX += (c.vrx || 0) * dt; c.rotY += (c.vry || 0) * dt;
+      c.vrx *= Math.exp(-1.6 * dt); c.vry *= Math.exp(-1.6 * dt);
       c.alturaVisual = Math.max(0, Math.min(1, Math.hypot(c.vx, c.vy) / 900));
 
       var margem = c.r * 0.94;
-      if (c.x < margem) { c.x = margem; c.vx = Math.abs(c.vx) * 0.72; c.va += c.vy * 0.002; }
-      if (c.x > largura - margem) { c.x = largura - margem; c.vx = -Math.abs(c.vx) * 0.72; c.va -= c.vy * 0.002; }
-      if (c.y < margem) { c.y = margem; c.vy = Math.abs(c.vy) * 0.72; c.va -= c.vx * 0.002; }
-      if (c.y > altura - margem) { c.y = altura - margem; c.vy = -Math.abs(c.vy) * 0.72; c.va += c.vx * 0.002; }
+      if (c.x < margem) { c.x = margem; c.vx = Math.abs(c.vx) * 0.72; c.va += c.vy * 0.002; c.vry = Math.abs(c.vry || 0) * 0.8 + 3; }
+      if (c.x > largura - margem) { c.x = largura - margem; c.vx = -Math.abs(c.vx) * 0.72; c.va -= c.vy * 0.002; c.vry = -Math.abs(c.vry || 0) * 0.8 - 3; }
+      if (c.y < margem) { c.y = margem; c.vy = Math.abs(c.vy) * 0.72; c.va -= c.vx * 0.002; c.vrx = Math.abs(c.vrx || 0) * 0.8 + 3; }
+      if (c.y > altura - margem) { c.y = altura - margem; c.vy = -Math.abs(c.vy) * 0.72; c.va += c.vx * 0.002; c.vrx = -Math.abs(c.vrx || 0) * 0.8 - 3; }
 
       var velocidade = Math.hypot(c.vx, c.vy);
       if (c.fase === 'voando' && ((idade > 650 && velocidade < 85) || idade > 2000)) {
@@ -943,14 +1155,18 @@
         c.acomodandoDesde = agora;
         /* Alvo: múltiplo de 2π mais próximo — pousa "em pé". */
         c.anguloAlvo = Math.round(c.angulo / (Math.PI * 2)) * Math.PI * 2;
+        c.rotXAlvo = Math.round((c.rotX || 0) / (Math.PI * 2)) * Math.PI * 2;
+        c.rotYAlvo = Math.round((c.rotY || 0) / (Math.PI * 2)) * Math.PI * 2;
       }
       if (c.fase === 'acomodando') {
         var k = Math.min(1, dt * 9);
         c.angulo += (c.anguloAlvo - c.angulo) * k;
+        c.rotX += ((c.rotXAlvo || 0) - c.rotX) * k;
+        c.rotY += ((c.rotYAlvo || 0) - c.rotY) * k;
         if ((Math.abs(c.anguloAlvo - c.angulo) < 0.01 && velocidade < 26) || agora - c.acomodandoDesde > 650) {
           c.fase = 'pousado';
-          c.angulo = 0;               // orientaçãoFinal(sides, valor).anguloFinal
-          c.vx = c.vy = c.va = 0;
+          c.angulo = 0; c.rotX = 0; c.rotY = 0; // face oficial de cima, em pé
+          c.vx = c.vy = c.va = c.vrx = c.vry = 0;
           c.alturaVisual = 0;
         }
       }
@@ -1016,7 +1232,7 @@
     estado.corpos = corpos;
     corpos.forEach(function (c, i) {
       if (reduzido || !estado.aberto) { // fechou esperando o servidor: pousa direto
-        c.fase = 'pousado'; c.angulo = 0;
+        c.fase = 'pousado'; c.angulo = 0; c.rotX = 0; c.rotY = 0;
         c.x = Math.max(c.r + 4, Math.min(largura - c.r - 4, largura * (0.25 + 0.5 * ((i * 0.37) % 1))));
         c.y = Math.max(c.r + 4, Math.min(altura - c.r - 4, altura * (0.3 + 0.4 * ((i * 0.53) % 1))));
         return;
@@ -1030,6 +1246,8 @@
       c.vy = visualEntre(-1.05, -0.45) * forca;
       c.angulo = visualEntre(0, Math.PI * 2);
       c.va = visualEntre(-11, 11);
+      c.rotX = visualEntre(0, Math.PI * 2); c.rotY = visualEntre(0, Math.PI * 2);
+      c.vrx = visualEntre(-14, 14); c.vry = visualEntre(-14, 14);
       c.alturaVisual = 1;
     });
     desenhar(performance.now());
@@ -1064,7 +1282,7 @@
       if (estado.advantage) corpos.push({ sides: 20, rotulo: '?', coberto: true });
     }
     var r = raioPara(corpos.length);
-    return corpos.map(function (c) { return novoCorpo(c.sides, c.rotulo, Object.assign({ r: r }, c)); });
+    return corpos.map(function (c) { return novoCorpo(c.sides, c.rotulo, Object.assign({ r: r, skinId: roll && roll.skinId }, c)); });
   }
 
   /* ============================ ROLAGEM OFICIAL ============================ */
@@ -1183,7 +1401,7 @@
     /* Fechar no meio do voo não cancela a rolagem oficial já pedida:
      * ao reabrir, os dados aparecem pousados no valor do servidor. */
     estado.corpos.forEach(function (c) {
-      if (c.fase !== 'pousado') { c.fase = 'pousado'; c.angulo = 0; c.vx = c.vy = c.va = 0; c.alturaVisual = 0; }
+      if (c.fase !== 'pousado') { c.fase = 'pousado'; c.angulo = 0; c.rotX = 0; c.rotY = 0; c.vx = c.vy = c.va = c.vrx = c.vry = 0; c.alturaVisual = 0; }
     });
     if (aoPousarTudo) { var cb = aoPousarTudo; aoPousarTudo = null; cb(); }
   }

@@ -280,6 +280,20 @@
         listeners.slice().forEach(function (fn) { try { fn(state, 'ambush'); } catch (e) {} });
       } catch (e) {}
     });
+    es.addEventListener('dice-skin', function (ev) {
+      try {
+        var d = JSON.parse(ev.data);
+        if (!state || !d || !d.memberId) return;
+        var members = (state.members || []).map(function (m) {
+          return m.id === d.memberId ? Object.assign({}, m, { diceSkin: d.skinId }) : m;
+        });
+        var patch = { members: members, revision: d.revision != null ? d.revision : state.revision };
+        if (state.you && state.you.memberId === d.memberId)
+          patch.you = Object.assign({}, state.you, { diceSkin: d.skinId });
+        state = Object.assign({}, state, patch);
+        listeners.slice().forEach(function (fn) { try { fn(state, 'dice-skin'); } catch (e) {} });
+      } catch (e) {}
+    });
     es.addEventListener('campaign', function (ev) {
       try {
         var d = JSON.parse(ev.data);

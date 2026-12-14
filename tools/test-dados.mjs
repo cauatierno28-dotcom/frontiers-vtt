@@ -191,4 +191,22 @@ teste('seleção normaliza formatos e respeita o teto', () => {
   assert.throws(() => L.normalizarSelecao([{ sides: 3, count: 1 }]));
 });
 
+teste('skins: pelo menos 12 variações próprias, ids únicos', () => {
+  assert.ok(L.SKINS.length >= 12, 'biblioteca de skins');
+  const ids = L.SKINS.map((x) => x.id);
+  assert.equal(new Set(ids).size, ids.length);
+  for (const esperado of ['galaxia', 'frontiers', 'branco', 'vermelho', 'verde',
+    'azul', 'dourado', 'transparente', 'ryn']) assert.ok(ids.includes(esperado), esperado);
+  assert.equal(L.skinPorId('galaxia').nome, 'Galáxia');
+  assert.equal(L.skinPorId('inexistente').id, 'frontiers', 'desconhecida cai no padrão');
+  assert.equal(L.formatarHistorico({ total: 5, dice: [{ sides: 6, value: 5 }], skinId: 'dourado' }).skinId, 'dourado');
+});
+
+teste('3D + arrastar: volume, giro rotX/rotY, quique, colisão, relança', () => {
+  for (const trecho of ['faces laterais', 'rotX', 'rotY', 'vrx', 'ligarArrastoCanvas',
+    'executarRolagem(); // relança', 'dice.skin.set', 'texturaSkin', 'prefers-reduced-motion'])
+    assert.ok(fonte.includes(trecho), trecho);
+  assert.ok(fonte.includes('c.rotX = 0; c.rotY = 0'), 'pousa em pé: face de cima = oficial');
+});
+
 console.log(`\n${passou} testes passaram.`);

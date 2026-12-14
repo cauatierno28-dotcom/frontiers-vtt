@@ -1867,6 +1867,23 @@ async function main() {
       st.history.some((h) => h.kind === "compra") &&
       st.history.some((h) => h.text.includes("Segredo do porto")));
 
+    // --- skins de dado sincronizadas -------------------------------------
+    const skinRuim = await acao(base, code, ana.memberId, "dice.skin.set", { skinId: "hack" });
+    check("skin desconhecida é recusada", skinRuim.status === 400);
+    const skinOk = await acao(base, code, ana.memberId, "dice.skin.set", { skinId: "galaxia" });
+    check("jogadora escolhe a skin dela", skinOk.status === 200 && skinOk.json.skinId === "galaxia");
+    const stSkin = await estado(base, code, beto.memberId);
+    check("todos veem a skin dela no estado",
+      stSkin.members.find((m) => m.id === ana.memberId)?.diceSkin === "galaxia");
+    const rollSkin = await acao(base, code, ana.memberId, "roll",
+      { dice: [{ sides: 20, count: 1 }], mode: "publica", clientId: "skin-1" });
+    check("rolagem carrega a skin da autora (face = total oficial)",
+      rollSkin.json.roll.skinId === "galaxia" &&
+      rollSkin.json.roll.dice[0].results[0] === rollSkin.json.roll.total);
+    const stRollSkin = await estado(base, code, beto.memberId);
+    check("outro jogador vê a skin na rolagem",
+      stRollSkin.rolls.some((r) => r.skinId === "galaxia"));
+
     // --- exportar/importar campanha (plugin) -------------------------------
     const expSem = await acao(base, code, mestre, "campaign.export", {});
     check("exportar sem plugin é recusado", expSem.status === 403);

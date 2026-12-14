@@ -1454,9 +1454,9 @@ function estadoPara(member, room) {
     public: room.public,
     description: room.description || "",
     slots: room.slots ?? null,
-    you: { memberId: member.id, name: member.name, role: member.role },
+    you: { memberId: member.id, name: member.name, role: member.role, diceSkin: skinDado(member.diceSkin) },
     members: room.members.filter((m) => !m.kicked).map((m) => ({
-      id: m.id, name: m.name, role: m.role, online: online.has(m.id),
+      id: m.id, name: m.name, role: m.role, diceSkin: skinDado(m.diceSkin), online: online.has(m.id),
     })),
     // Com cortina, jogador não recebe mapa/tokens/paredes/portas.
     map: cortina ? null : clone(room.map),
@@ -1527,6 +1527,9 @@ function normalizarModo(v) {
   return null;
 }
 
+const DICE_SKINS = new Set(["galaxia","frontiers","ryn","branco","preto","vermelho",
+  "verde","azul","dourado","transparente","gelo","lava","esmeralda","rosa-neon"]);
+const skinDado = (v) => DICE_SKINS.has(v) ? v : "frontiers";
 function sortearRolagem(member, payload) {
   const bruto = isObj(payload?.roll) ? payload.roll : payload;
   if (!isObj(bruto) || !Array.isArray(bruto.dice) || bruto.dice.length === 0 ||
@@ -1559,6 +1562,7 @@ function sortearRolagem(member, payload) {
     id: uid(),
     authorId: member.id,
     authorName: member.name,
+    skinId: skinDado(member.diceSkin),
     label: typeof bruto.label === "string" ? bruto.label.trim().slice(0, 120) || null : null,
     mode,
     dice,
@@ -1754,6 +1758,15 @@ function aplicarAcao(room, member, type, payload) {
       return { resposta: { plugins: pluginsPara(member, room), plugin, on },
         evento: "plugins",
         montar: (m) => ({ plugins: pluginsPara(m, room), plugin, on }) };
+    }
+
+    case "dice.skin.set": {
+      const skinId = str(payload.skinId ?? payload.skin, 40);
+      if (!DICE_SKINS.has(skinId)) throw bad("Skin de dado desconhecida.");
+      member.diceSkin = skinId;
+      return { resposta: { skinId, memberId: member.id },
+        evento: "dice-skin",
+        montar: () => ({ memberId: member.id, skinId }) };
     }
 
     case "chat": {
