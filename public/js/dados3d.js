@@ -437,7 +437,8 @@
   }
   function textoFace(corpo, face) {
     if (corpo.coberto) return '?';
-    if (corpo.previa && face.valor === faceAlvo(corpo)) return corpo.rotulo;
+    // A amostra não deve sugerir um resultado em nenhuma face.
+    if (corpo.previa) return face.valor === faceAlvo(corpo) ? corpo.rotulo : '·';
     if (corpo.parte === 'dezenas') return String(face.valor) + '0';
     if (corpo.sides === 10 && !corpo.parte && !face.valor) return '10';
     return String(face.valor);
