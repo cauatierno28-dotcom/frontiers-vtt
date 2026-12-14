@@ -1882,6 +1882,15 @@ async function main() {
     check("skin desconhecida é recusada", skinRuim.status === 400);
     const skinOk = await acao(base, code, ana.memberId, "dice.skin.set", { skinId: "galaxia" });
     check("jogadora escolhe a skin dela", skinOk.status === 200 && skinOk.json.skinId === "galaxia");
+    const cristal = await acao(base, code, ana.memberId, "dice.skin.set", { skinId: "cristal-arcano" });
+    const rollCristal = await acao(base, code, ana.memberId, "roll",
+      { dice: [{ sides: 20, count: 1 }], mode: "publica", clientId: "skin-cristal" });
+    check("cristal é cosmético e acompanha a rolagem oficial",
+      cristal.status === 200 && rollCristal.json.roll.skinId === "cristal-arcano" &&
+      rollCristal.json.roll.dice[0].results[0] === rollCristal.json.roll.total &&
+      (await estado(base, code, beto.memberId)).rolls.some((r) =>
+        r.id === rollCristal.json.roll.id && r.skinId === "cristal-arcano"));
+    await acao(base, code, ana.memberId, "dice.skin.set", { skinId: "galaxia" });
     const stSkin = await estado(base, code, beto.memberId);
     check("todos veem a skin dela no estado",
       stSkin.members.find((m) => m.id === ana.memberId)?.diceSkin === "galaxia");

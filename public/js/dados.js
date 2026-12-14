@@ -44,6 +44,7 @@
     { id: 'verde', nome: 'Verde floresta', base: '#123d2a', luz: '#2e7d55', sombra: '#061d12', numero: '#ffffff', borda: '#8fe3b0', padrao: 'marmore' },
     { id: 'azul', nome: 'Azul profundo', base: '#102a5e', luz: '#2e5fc2', sombra: '#050f2a', numero: '#ffffff', borda: '#8fc3ff', padrao: 'estrelas' },
     { id: 'dourado', nome: 'Dourado', base: '#8a6414', luz: '#f2c94c', sombra: '#4a3405', numero: '#2a1d00', borda: '#ffe89a', padrao: 'flocos' },
+    { id: 'cristal-arcano', nome: 'Cristal Arcano', base: '#242b62', luz: '#6df3de', sombra: '#12122f', numero: '#ffffff', borda: '#93e6ff', padrao: 'cristal', cristal: true },
     { id: 'transparente', nome: 'Transparente', base: 'rgba(170,200,255,0.28)', luz: 'rgba(255,255,255,0.55)', sombra: 'rgba(80,110,180,0.35)', numero: '#ffffff', borda: '#cfe6ff', padrao: 'vidro' },
     { id: 'gelo', nome: 'Gelo', base: '#7fc4de', luz: '#e8fbff', sombra: '#356b8a', numero: '#0b2a3d', borda: '#ffffff', padrao: 'flocos' },
     { id: 'lava', nome: 'Lava', base: '#2b0d08', luz: '#8a2a12', sombra: '#120302', numero: '#ffd9a0', borda: '#ff7a3c', padrao: 'lava' },
@@ -1276,6 +1277,17 @@
         ctx.bezierCurveTo(x + corpo.r * .4, -corpo.r * .3, x - corpo.r * .4, corpo.r * .3, x + corpo.r * .2, corpo.r);
         ctx.stroke();
       }
+    } else if (skin.cristal) {
+      // Sem WebGL: mantém a mesma silhueta/numeração com uma gema pintada.
+      var r = corpo.r, mx = -r * .08, my = -r * .04;
+      var aura = ctx.createRadialGradient(mx, my, 0, mx, my, r * .63);
+      aura.addColorStop(0, 'rgba(130,252,237,.85)'); aura.addColorStop(.4, 'rgba(104,107,255,.7)');
+      aura.addColorStop(1, 'rgba(70,62,165,0)');
+      ctx.fillStyle = aura; ctx.fillRect(-r, -r, 2*r, 2*r);
+      ctx.beginPath(); ctx.moveTo(mx, my-r*.57); ctx.lineTo(mx+r*.32,my-r*.09);
+      ctx.lineTo(mx,my+r*.45); ctx.lineTo(mx-r*.30,my+r*.14); ctx.closePath();
+      ctx.fillStyle = 'rgba(108,231,232,.48)'; ctx.strokeStyle = '#bcfaf5';
+      ctx.lineWidth = Math.max(1,r*.022); ctx.fill(); ctx.stroke();
     } else if (skin.padrao === 'flocos' || skin.padrao === 'vidro') {
       for (i = 0; i < 26; i++) {
         x = (rnd() * 2 - 1) * corpo.r; y = (rnd() * 2 - 1) * corpo.r;
@@ -1310,6 +1322,7 @@
   function desenharCorpo(corpo, agora) {
     var voando = corpo.fase !== 'pousado';
     var skin = skinPorId(corpo.skinId);
+    if (corpo.coberto && skin.cristal) skin = skinPorId('frontiers');
     var escala = 1 + corpo.alturaVisual * 0.16;
     var r = corpo.r * escala;
     var rotX = corpo.rotX || 0, rotY = corpo.rotY || 0;
@@ -1443,7 +1456,8 @@
     var usouGl = false;
     if (global.FrontiersDados3D && els.canvasGl) {
       try {
-        usouGl = FrontiersDados3D.render(els.canvasGl, estado.corpos, largura, altura, skinPorId);
+        var tempo = voo && !movimentoReduzido() ? Math.min(1.65, (agora - voo.inicio) / 1000) : 0;
+        usouGl = FrontiersDados3D.render(els.canvasGl, estado.corpos, largura, altura, skinPorId, tempo);
       } catch (e) { usouGl = false; }
     }
     if (els.canvasGl) els.canvasGl.style.display = usouGl ? '' : 'none';
@@ -1854,7 +1868,10 @@
       local.setTransform(ratio,0,0,ratio,0,0);
       local.clearRect(0,0,W,H);
       var glOk = false;
-      try { glOk = global.FrontiersDados3D && global.FrontiersDados3D.render(ov.gl, corpos, W, H, skinPorId); }
+      try {
+        var tempo = reduzir || !movendo ? 0 : Math.min(1.65, (agora - inicio) / 1000);
+        glOk = global.FrontiersDados3D && global.FrontiersDados3D.render(ov.gl, corpos, W, H, skinPorId, tempo);
+      }
       catch (e) { glOk = false; }
       ov.gl.style.display = glOk ? '' : 'none';
       if (glOk) {

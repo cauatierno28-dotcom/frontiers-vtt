@@ -206,7 +206,8 @@
     var ctx = c.getContext('2d');
     var grad = ctx.createRadialGradient(96, 84, 20, 128, 128, 190);
     grad.addColorStop(0, skin.luz); grad.addColorStop(0.55, skin.base); grad.addColorStop(1, skin.sombra);
-    ctx.fillStyle = grad; ctx.fillRect(0, 0, 256, 256);
+    // Cristal: a textura é só a gravação; o casco e o núcleo vêm do shader.
+    if (!skin.cristal) { ctx.fillStyle = grad; ctx.fillRect(0, 0, 256, 256); }
     var semente = 1234567;
     function rnd() { semente = (semente * 48271) % 2147483647; return semente / 2147483647; }
     if (skin.padrao === 'estrelas') {
@@ -255,6 +256,11 @@
     var baseline = triangular ? 134 : 128;
     ctx.font = '900 ' + tamanho + 'px system-ui, -apple-system, "Segoe UI", sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    if (skin.cristal) {
+      ctx.lineJoin = 'round'; ctx.lineWidth = 10;
+      ctx.strokeStyle = '#100e29';
+      ctx.strokeText(texto, 128, baseline, maxWidth);
+    }
     ctx.fillStyle = 'rgba(0,0,0,0.55)';
     ctx.fillText(texto, 128, baseline + 3, maxWidth);
     ctx.fillStyle = skin.numero;
@@ -284,7 +290,7 @@
       'void main(){ vec3 p = rot * pos; vNormal = rot * normal; vUv = uv;' +
       ' vPos = p; gl_Position = proj * vec4(centro + vec3(p.x,-p.y,p.z) * escala, 1.0); }';
     var fs = 'precision mediump float;' +
-      'uniform sampler2D textura; uniform float alfa;' +
+      'uniform sampler2D textura; uniform float alfa; uniform float cristal; uniform float fase;' +
       'varying vec3 vNormal; varying vec2 vUv; varying vec3 vPos;' +
       'void main(){ vec3 n = normalize(vNormal);' +
       ' vec3 luz = normalize(vec3(-0.45, 0.75, 0.85));' +
@@ -296,7 +302,28 @@
       ' float lateral = smoothstep(0.12, 0.97, n.z);' +
       ' float brilho = pow(1.0 - max(n.z, 0.0), 3.0);' +
       ' float sombreamento = (0.43 + difusa * 0.72) * (0.67 + 0.33 * lateral);' +
-      ' gl_FragColor = vec4(cor.rgb * sombreamento + espec * 0.62 + brilho * vec3(.09,.07,.16), cor.a * alfa); }';
+      ' if (cristal > 0.5) {' +
+      // Interseção da projeção ortográfica com uma gema interna de oito
+      // faces. O raio refrata levemente pelo plano da face antes do teste.
+      ' vec2 raio = vPos.xy - n.xy * (0.14 + 0.08 * vPos.z);' +
+      ' vec2 centro = vec2(0.07*sin(fase), 0.035*cos(fase*1.4));' +
+      ' vec2 q = raio-centro;' +
+      ' float a = 0.35 + 0.36*sin(fase + vPos.z*.4);' +
+      ' vec2 p = mat2(cos(a),-sin(a),sin(a),cos(a))*q;' +
+      ' float dist = abs(p.x) / .32 + abs(p.y) / .56;' +
+      ' float gema = 1.0-smoothstep(.92,1.04,dist);' +
+      ' float profundidade = max(0.0,1.0-dist);' +
+      ' float pulso = .82 + .18*sin(fase*1.8 + 1.0);' +
+      ' float halo = exp(-4.5*dot(q,q)) * pulso;' +
+      ' float faceta = .58 + .24*step(0.0,p.x) + .18*step(0.0,p.y);' +
+      ' vec3 base = mix(vec3(.045,.048,.135),vec3(.13,.20,.39),difusa);' +
+      ' base += vec3(.23,.17,.60)*halo;' +
+      ' base += gema * mix(vec3(.29,.36,.98),vec3(.43,1.0,.91), profundidade) * faceta * pulso;' +
+      ' base += pow(max(0.0,n.y),3.0)*vec3(.10,.17,.23) + brilho*vec3(.29,.37,.50) + espec*.48;' +
+      ' float ranhura = min(min(vUv.x,1.0-vUv.x),min(vUv.y,1.0-vUv.y));' +
+      ' base += vec3(.10,.17,.25)*(1.0-smoothstep(.035,.14,ranhura));' +
+      ' gl_FragColor = vec4(mix(base,cor.rgb,cor.a),alfa);' +
+      ' } else { gl_FragColor = vec4(cor.rgb * sombreamento + espec * 0.62 + brilho * vec3(.09,.07,.16), cor.a * alfa); } }';
     function compilar(tipo, fonte) {
       var sh = gl.createShader(tipo);
       gl.shaderSource(sh, fonte); gl.compileShader(sh);
@@ -318,7 +345,9 @@
         centro: gl.getUniformLocation(prog, 'centro'),
         escala: gl.getUniformLocation(prog, 'escala'),
         textura: gl.getUniformLocation(prog, 'textura'),
-        alfa: gl.getUniformLocation(prog, 'alfa')
+        alfa: gl.getUniformLocation(prog, 'alfa'),
+        cristal: gl.getUniformLocation(prog, 'cristal'),
+        fase: gl.getUniformLocation(prog, 'fase')
       }
     };
     glCache.set(canvas, estado);
@@ -391,7 +420,7 @@
     var tilt = corpo.previa ? .23 : .105;
     return multiplicarMatriz(matrizEuler(tilt, -tilt * .72, 0), multiplicarMatriz(giro, alvo));
   }
-  function render(canvas, corpos, W, H, skinsPorId) {
+  function render(canvas, corpos, W, H, skinsPorId, segundos) {
     var estado = contextoGL(canvas);
     if (!estado) return false;
     var gl = estado.gl;
@@ -418,6 +447,8 @@
     var ordenados = corpos.slice().sort(function (a, b) { return a.y - b.y; });
     ordenados.forEach(function (corpo) {
       var skin = skinsPorId(corpo.skinId);
+      gl.uniform1f(estado.loc.cristal, skin.cristal && !corpo.coberto ? 1 : 0);
+      gl.uniform1f(estado.loc.fase, Number.isFinite(segundos) ? segundos * 4.4 : 0);
       var rot = rotacao(corpo);
       /* linhas -> colunas p/ uniformMatrix3fv */
       var rotGL = new Float32Array([
@@ -434,7 +465,10 @@
       geo.faces.forEach(function (face) {
         var rotulo = textoFace(corpo, face);
         gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, texturaGL(estado, skin, rotulo, corpo.sides));
+        // O dado cego continua com o material antigo e todas as faces '?';
+        // não mostra nenhuma pista visual ligada ao núcleo ou ao resultado.
+        var pele = corpo.coberto && skin.cristal ? skinsPorId('frontiers') : skin;
+        gl.bindTexture(gl.TEXTURE_2D, texturaGL(estado, pele, rotulo, corpo.sides));
         gl.uniform1i(estado.loc.textura, 0);
         var dados = bufferFace(estado, corpo.sides, face);
         gl.bindBuffer(gl.ARRAY_BUFFER, dados.buf);

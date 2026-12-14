@@ -1836,26 +1836,48 @@
   }
 
   /* ================= gavetas + navegação só símbolos ================= */
-  function openDrawer(which) { // uma gaveta por vez
-    $('#drawer-chat').hidden = which !== 'chat';
-    $('#drawer-more').hidden = which !== 'more';
-    $('#drawer-initiative').hidden = which !== 'initiative';
-    $('#nav-chat').classList.toggle('active', which === 'chat');
-    $('#nav-more').classList.toggle('active', which === 'more');
-    $('#nav-initiative').classList.toggle('active', which === 'initiative');
+  var openedDrawer = null, drawerOpener = null;
+  function drawerControl(id, which, selected) {
+    var control = $(id);
+    if (!control) return;
+    control.setAttribute('aria-controls', 'drawer-' + which);
+    control.setAttribute('aria-expanded', String(selected === which));
+  }
+  function openDrawer(which, trigger) { // uma gaveta por vez
+    var previous = openedDrawer ? $('#drawer-' + openedDrawer) : null;
+    var returnFocus = !which && previous && previous.contains(document.activeElement);
+    var opener = drawerOpener;
+    if (which && which !== openedDrawer) {
+      drawerOpener = trigger && trigger.currentTarget || $('#nav-' + which);
+    }
+    openedDrawer = which;
+    ['chat', 'more', 'initiative'].forEach(function (name) {
+      $('#drawer-' + name).hidden = which !== name;
+      $('#nav-' + name).classList.toggle('active', which === name);
+      drawerControl('#nav-' + name, name, which);
+    });
+    drawerControl('#combat-bar', 'initiative', which);
     $('#nav-map').classList.toggle('active', !which);
     if (which === 'initiative') { renderInitiative(true); $('#initiative-scroll').scrollTop = 0; }
     if (which === 'chat') {
       chatSeen = (S().chat || []).length; updateBadge();
       renderChat();
-      if (window.innerWidth > 700) $('#chat-input').focus();
+      if (window.innerWidth > 700) $('#chat-input').focus({ preventScroll: true });
     }
     if (which === 'more') buildHub(true);
+    if (which && trigger && trigger.detail === 0 && !(which === 'chat' && window.innerWidth > 700)) {
+      var title = $('#drawer-' + which).querySelector('.drawer-head h2');
+      if (title) { title.tabIndex = -1; title.focus({ preventScroll: true }); }
+    } else if (returnFocus) {
+      var fallback = previous && $('#nav-' + previous.id.slice('drawer-'.length));
+      var focus = opener && opener.isConnected && !opener.hidden ? opener : fallback;
+      if (focus) focus.focus({ preventScroll: true });
+    }
+    if (!which) drawerOpener = null;
   }
-  function toggleDrawer(which) {
-    var el = which === 'chat' ? $('#drawer-chat')
-      : which === 'initiative' ? $('#drawer-initiative') : $('#drawer-more');
-    openDrawer(el.hidden ? which : null);
+  function toggleDrawer(which, trigger) {
+    var el = $('#drawer-' + which);
+    openDrawer(el.hidden ? which : null, trigger);
   }
   function openSheet(tokenId) {
     if (window.FichaToken && typeof window.FichaToken.abrirFicha === 'function') {
@@ -1890,9 +1912,9 @@
     ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (t) {
       btn.addEventListener(t, function () { clearTimeout(timer); });
     });
-    btn.addEventListener('click', function () {
+    btn.addEventListener('click', function (ev) {
       if (longPressed) { longPressed = false; return; }
-      action();
+      action(ev);
     });
   }
 
@@ -4584,18 +4606,51 @@
       } catch (e) { App.toast('Arquivo de campanha inválido.'); }
     });
   }
+  var combatKey = null, combatMarkup = null, turnAnnouncement = null, turnRoom = null;
   function renderCombatBar() {
     var bar = $('#combat-bar'); if (!bar) return;
-    var ini = S().initiative || {}, entries = ini.entries || [];
-    if (!entries.length || !ini.turnId) { bar.hidden = true; return; }
+    var ini = iniData(), entries = ini.entries || [];
     var i = entries.findIndex(function (e) { return e.id === ini.turnId || e.tokenId === ini.turnId; });
-    if (i < 0) { bar.hidden = true; return; }
-    var cur = entries[i], next = entries[(i + 1) % entries.length];
+    var room = App.roomCode();
+    if (turnRoom !== room) {
+      turnRoom = room; combatKey = null; combatMarkup = null;
+      if (turnAnnouncement) turnAnnouncement.textContent = '';
+    }
+    if (!turnAnnouncement) {
+      turnAnnouncement = document.createElement('span');
+      turnAnnouncement.className = 'visually-hidden';
+      turnAnnouncement.id = 'turn-announcement';
+      turnAnnouncement.setAttribute('role', 'status');
+      bar.after(turnAnnouncement);
+    }
+    if (i < 0 || !ini.turnId) {
+      bar.hidden = true; combatKey = ''; turnAnnouncement.textContent = '';
+      return;
+    }
+    var cur = entries[i], next = entries.length > 1 ? entries[(i + 1) % entries.length] : null;
+    var round = ini.round || 1, mine = !isSpectator() && !!cur.ownerId && cur.ownerId === me().id;
+    var currentName = cur.name || 'Personagem', nextName = next && (next.name || 'Personagem');
+    var key = JSON.stringify([round, ini.turnId]);
+    var changed = combatKey !== null && combatKey !== key;
+    combatKey = key;
+    var markup = JSON.stringify([round, currentName, nextName, mine]);
     bar.hidden = false;
-    bar.innerHTML = '<strong>Rodada ' + esc(ini.round || 1) + '</strong><span>' + esc(cur.name || '—') +
-      '</span>' + (next && next !== cur ? '<small>Depois · ' + esc(next.name || '—') + '</small>' : '');
-    bar.setAttribute('aria-label', 'Abrir iniciativa. Rodada ' + ini.round + ', vez de ' + cur.name +
-      (next && next !== cur ? ', depois ' + next.name : ''));
+    if (combatMarkup !== markup) {
+      combatMarkup = markup;
+      bar.innerHTML = '<strong class="combat-round">Rodada ' + esc(round) + '</strong>' +
+        '<span class="combat-current">' + (mine ? 'Seu turno · ' : 'Vez de ') + esc(currentName) + '</span>' +
+        (next ? '<small class="combat-next">Depois: ' + esc(nextName) + '</small>' : '');
+      bar.classList.toggle('own-turn', mine);
+      bar.setAttribute('aria-label', 'Abrir iniciativa. Rodada ' + round + '. ' +
+        (mine ? 'Seu turno: ' : 'Vez de ') + currentName + (next ? '. Depois: ' + nextName : ''));
+    }
+    // Anúncio e movimento significam mudança real de turno, não cada evento SSE.
+    if (!changed || document.hidden || document.body.classList.contains('live-mode')) return;
+    turnAnnouncement.textContent = 'Rodada ' + round + '. ' + (mine ? 'Seu turno: ' : 'Vez de ') + currentName + '.';
+    if (!reducedMotion() && typeof bar.animate === 'function') {
+      bar.animate([{ opacity: .72, translate: '0 -3px' }, { opacity: 1, translate: '0 0' }],
+        { duration: 200, easing: 'cubic-bezier(.2,.65,.25,1)' });
+    }
   }
   function liveSectionHtml() {
     if (!pluginOn('livemode')) return '';
@@ -6016,6 +6071,8 @@
     if (mounted) { render(); return; }
     mounted = true;
     sizeWorld(world.w, world.h);
+    ['chat', 'more', 'initiative'].forEach(function (name) { drawerControl('#nav-' + name, name, null); });
+    drawerControl('#combat-bar', 'initiative', null);
 
     wireNavButton($('#nav-map'), function () {
       openDrawer(null);
@@ -6031,7 +6088,7 @@
     });
     wireNavButton($('#nav-sheet'), function () { openSheet(selectedId || undefined); });
     wireNavButton($('#nav-dice'), openDice);
-    wireNavButton($('#nav-initiative'), function () { toggleDrawer('initiative'); });
+    wireNavButton($('#nav-initiative'), function (ev) { toggleDrawer('initiative', ev); });
     on('ini-call-roll', 'click', function () {
       var mod = Math.max(-99, Math.min(99, +($('#ini-call-mod') || {}).value || 0));
       App.act('initiative.rollMine', { modifier: mod }, 'Não consegui rolar a iniciativa.')
@@ -6066,8 +6123,8 @@
       App.act('fog.clear', {}, 'Não consegui apagar a névoa.').catch(function () {});
     });
     wireNavButton($('#fog-close'), function () { setFog(false); });
-    wireNavButton($('#nav-chat'), function () { toggleDrawer('chat'); });
-    wireNavButton($('#nav-more'), function () { hubGroup = hubSearch = ''; toggleDrawer('more'); });
+    wireNavButton($('#nav-chat'), function (ev) { toggleDrawer('chat', ev); });
+    wireNavButton($('#nav-more'), function (ev) { hubGroup = hubSearch = ''; toggleDrawer('more', ev); });
     $$('[data-close-drawer]').forEach(function (b) {
       b.addEventListener('click', function () { openDrawer(null); });
     });
@@ -6232,7 +6289,7 @@
     document.addEventListener('keydown', function (ev) {
       if (ev.key === 'Escape' && document.body.classList.contains('live-mode')) sairLive();
     });
-    $('#combat-bar').addEventListener('click', function () { toggleDrawer('initiative'); });
+    $('#combat-bar').addEventListener('click', function (ev) { toggleDrawer('initiative', ev); });
     $('#empty-grid').addEventListener('click', async function (ev) {
       var btn = ev.currentTarget;
       if (!isMaster() || btn.disabled) return;

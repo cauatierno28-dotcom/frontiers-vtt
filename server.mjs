@@ -1850,7 +1850,7 @@ function normalizarModo(v) {
 }
 
 const DICE_SKINS = new Set(["galaxia","frontiers","ryn","branco","preto","vermelho",
-  "verde","azul","dourado","transparente","gelo","lava","esmeralda","rosa-neon"]);
+  "verde","azul","dourado","transparente","gelo","lava","esmeralda","rosa-neon","cristal-arcano"]);
 const skinDado = (v) => DICE_SKINS.has(v) ? v : "frontiers";
 const modoDado = (v) => v === "mapa" ? "mapa" : "bandeja";
 function sortearRolagem(member, payload) {
