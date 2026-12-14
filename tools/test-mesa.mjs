@@ -260,4 +260,9 @@ teste('efeito visual e dano flutuante atrás do plugin', () => {
   assert.ok(css.includes('.token.fx-glow-escudo'));
 });
 
+teste('emboscada num clique atrás do plugin', () => {
+  assert.ok(js.includes('hub-ambush') && js.includes('ambush.reveal'));
+  assert.ok(js.includes('Revelar emboscada'));
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');

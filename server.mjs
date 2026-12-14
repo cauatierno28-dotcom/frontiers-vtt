@@ -2754,6 +2754,28 @@ function aplicarAcao(room, member, type, payload) {
     }
 
 
+    case "ambush.reveal": { // só mestre (ACOES_MESTRE), plugin
+      exigirPlugin(room, "ambush");
+      const escondidos = room.tokens.filter((t) => t.layer === "secreta");
+      for (const t of escondidos) t.layer = "publica";
+      const msg = { id: uid(), kind: "system", authorId: member.id,
+        authorName: member.name,
+        text: escondidos.length
+          ? `👁 Emboscada! ${escondidos.length} token(s) surgiram: ${escondidos.map((t) => str(t.name, 60) || "token").join(", ")}.`
+          : "👁 Emboscada: nenhum token escondido para revelar.",
+        createdAt: now(), revision: room.revision };
+      room.chat.push(msg);
+      if (room.chat.length > MAX_CHAT) room.chat.splice(0, room.chat.length - MAX_CHAT);
+      registrarHistorico(room, "emboscada", msg.text);
+      return { resposta: { revealed: escondidos.length,
+          tokens: escondidos.map((t) => tokenPara(member, t)), message: clone(msg) },
+        evento: "ambush",
+        montar: (m) => ({ tokens: escondidos.filter((t) => tokenVisivel(m, room, t))
+            .map((t) => tokenPara(m, t)),
+          revealedIds: escondidos.map((t) => t.id),
+          message: filtrarMensagem(m, room, msg), history: historicoPara(m, room) }) };
+    }
+
     case "ability.add": {
       exigirPlugin(room, "abilities");
       room.abilities = normalizarHabilidades(room.abilities);

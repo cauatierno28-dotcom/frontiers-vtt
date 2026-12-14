@@ -3532,6 +3532,14 @@
     var html = '';
 
     html += pluginsSectionHtml();
+    if (master && pluginOn('ambush')) {
+      var escondidos = (S().tokens || []).filter(function (t) { return t.layer === 'secreta'; }).length;
+      html += '<section class="hub-section"><h3>👁 Emboscada</h3>' +
+        '<p class="muted" style="margin:.2rem 0">' + escondidos +
+        ' token(s) na camada secreta. Um clique revela todos de uma vez.</p>' +
+        '<div class="hub-row"><button type="button" class="btn primary" id="hub-ambush">' +
+        'Revelar emboscada</button></div></section>';
+    }
     html += vfxSectionHtml();
     html += abilitiesSectionHtml();
     if (pluginOn('effects') && !isSpectator()) {
@@ -3806,6 +3814,11 @@
   var pendingTokenPhoto = null, pendingHandoutImage = null;
   function wireHub() {
     wirePlugins();
+    on('hub-ambush', 'click', function () {
+      App.act('ambush.reveal', {}, 'Não consegui revelar a emboscada.')
+        .then(function (r) { App.toast('👁 ' + (r.revealed || 0) + ' token(s) revelados!'); buildHub(true); })
+        .catch(function () {});
+    });
     wireVfx();
     wireAbilities();
     $$('[data-effect-play]').forEach(function (b) {

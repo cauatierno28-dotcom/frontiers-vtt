@@ -1747,6 +1747,23 @@ async function main() {
       { kind: "buff", tokenId: "tok-combate-a" });
     check("jogador não solta efeito em token alheio", efeitoAlheio.status === 403);
 
+
+    // --- emboscada num clique (plugin) -------------------------------------
+    const embSem = await acao(base, code, mestre, "ambush.reveal", {});
+    check("emboscada sem plugin é recusada", embSem.status === 403);
+    await acao(base, code, mestre, "plugin.set", { plugin: "ambush", on: true });
+    st = await estado(base, code, ana.memberId);
+    check("antes da emboscada, secreto segue oculto", !st.tokens.some((t) => t.id === "tok-secreto"));
+    const embJogador = await acao(base, code, ana.memberId, "ambush.reveal", {});
+    check("jogador não revela emboscada (403)", embJogador.status === 403);
+    const emb = await acao(base, code, mestre, "ambush.reveal", {});
+    st = await estado(base, code, ana.memberId);
+    check("emboscada revela todos os secretos de uma vez",
+      emb.status === 200 && emb.json.revealed >= 1 &&
+      st.tokens.some((t) => t.id === "tok-secreto"));
+    // esconde de novo p/ os testes de persistência/sigilo seguintes
+    await acao(base, code, mestre, "token.move", { id: "tok-secreto", layer: "secreta" });
+
     // --- persistência: reiniciar o processo ------------------------------------
     for (const sse of sses) sse.fechar();
     await derrubar(servidor.proc);

@@ -256,6 +256,30 @@
         listeners.slice().forEach(function (fn) { try { fn(state, 'clocks'); } catch (e) {} });
       } catch (e) {}
     });
+    es.addEventListener('ambush', function (ev) {
+      try {
+        var d = JSON.parse(ev.data);
+        if (!state || !d) return;
+        var tokens = state.tokens || [];
+        (d.tokens || []).forEach(function (tok) {
+          if (!tok || !tok.id) return;
+          var achou = false;
+          tokens = tokens.map(function (t) { if (t.id === tok.id) { achou = true; return tok; } return t; });
+          if (!achou) tokens = tokens.concat([tok]);
+        });
+        var chat = state.chat || [];
+        if (d.message && d.message.id && !chat.some(function (m) { return m.id === d.message.id; }))
+          chat = chat.concat([d.message]);
+        state = Object.assign({}, state, { tokens: tokens, chat: chat,
+          history: d.history || state.history || [],
+          revision: d.revision != null ? d.revision : state.revision });
+        (d.revealedIds || []).forEach(function (id) {
+          window.dispatchEvent(new CustomEvent('frontiers:effect',
+            { detail: { kind: 'debuff', tokenId: id, amount: null } }));
+        });
+        listeners.slice().forEach(function (fn) { try { fn(state, 'ambush'); } catch (e) {} });
+      } catch (e) {}
+    });
     es.addEventListener('abilities', function (ev) {
       try {
         var d = JSON.parse(ev.data);
