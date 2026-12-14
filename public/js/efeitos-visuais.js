@@ -8,7 +8,11 @@
     fogo: [20, 96, 1280], gelo: [194, 89, 1320], raio: [47, 98, 820],
     cura: [145, 72, 1500], escudo: [218, 85, 1250], veneno: [87, 77, 1500],
     explosao: [33, 99, 1120], portal: [271, 87, 1530], flechas: [34, 70, 1120],
-    sombra: [258, 61, 1440], luz: [49, 94, 1350], terra: [28, 59, 1450]
+    sombra: [258, 61, 1440], luz: [49, 94, 1350], terra: [28, 59, 1450],
+    visao: [154, 82, 1700], sonar: [186, 86, 1640], rastros: [42, 67, 1710],
+    pressentir: [278, 79, 1620], teleporte: [259, 89, 1510], correntes: [209, 71, 1460],
+    nevoeiro: [198, 43, 1930], corte: [26, 84, 990], agua: [185, 84, 1390],
+    vendaval: [167, 59, 1690], gravidade: [273, 81, 1610], selo: [42, 78, 1680]
   };
 
   var clamp = function (v, lo, hi) { return Math.max(lo, Math.min(hi, v)); };
@@ -370,6 +374,309 @@
     }
   }
 
+
+  // Sentidos: indicadores narrativos de percepção, não alteram visão real/Fog of War.
+  function visao(ctx, t, seed, pal, n) {
+    var a = -.74 + Math.sin((t - .24) * 3.9) * .43, spread = .43;
+    var depth = .58 + out(t * 1.65) * 1.48, strength = pulse(t, .18, .74);
+    var g = ctx.createRadialGradient(0, 0, .08, 0, 0, depth);
+    g.addColorStop(0, pal.white(strength * .59));
+    g.addColorStop(.24, pal.hot(strength * .28));
+    g.addColorStop(.76, pal.edge(strength * .19));
+    g.addColorStop(1, pal.edge(strength * .045));
+    ctx.beginPath(); ctx.moveTo(0,0);
+    ctx.arc(0, 0, depth, a - spread, a + spread); ctx.closePath();
+    ctx.fillStyle = g; ctx.fill();
+    ctx.strokeStyle = pal.hot(strength * .79); ctx.lineWidth = .019; ctx.stroke();
+    ctx.strokeStyle = pal.edge(strength * .66); ctx.lineWidth = .013;
+    for (var i = 1; i < 4; i++) ring(ctx, 0, 0, depth * i / 4, 1, a - spread, a + spread);
+    // Um feixe mais estreito varre o interior, como reflexão numa lente.
+    var scan = a + Math.sin(t * 8.8 - .92) * spread * .69;
+    ctx.strokeStyle = pal.edge(strength * .22); ctx.lineWidth = .078;
+    path(ctx, [[0,0],[Math.cos(scan)*depth,Math.sin(scan)*depth]], false); ctx.stroke();
+    ctx.strokeStyle = pal.white(strength * .78); ctx.lineWidth = .013; ctx.stroke();
+    var tipX = Math.cos(scan)*depth, tipY = Math.sin(scan)*depth;
+    bloom(ctx,tipX,tipY,.22,pal,strength * .50);
+    cross(ctx,tipX,tipY,.047,pal,strength*.78);
+    bloom(ctx,0,0,.42,pal,strength*.63);
+    glowEye(ctx, -.05, .05, .32, strength, pal, .44 + a * .15);
+    for (var j = 0; j < Math.min(n, 16); j++) {
+      var phi = a + (random(seed, j + 111) - .5) * spread * 2;
+      var d = (random(seed, j + 51) * .8 + .12) * depth;
+      streak(ctx, Math.cos(phi) * d, Math.sin(phi) * d, Math.cos(phi) * .06,
+        Math.sin(phi) * .06, pal, strength * .46, .013);
+    }
+  }
+
+  function glowEye(ctx, x, y, w, strength, pal, openness) {
+    ctx.save(); ctx.translate(x,y);
+    var h = w * openness;
+    ctx.beginPath(); ctx.moveTo(-w, 0);
+    ctx.quadraticCurveTo(0, -h * 2, w, 0);
+    ctx.quadraticCurveTo(0, h * 2, -w, 0); ctx.closePath();
+    ctx.fillStyle = pal.deep(strength * .84); ctx.fill();
+    ctx.strokeStyle = pal.hot(strength * .97); ctx.lineWidth = .023; ctx.stroke();
+    ctx.fillStyle = pal.white(strength * .93);
+    circle(ctx, 0, 0, Math.min(h * .78, w * .22), true);
+    ctx.restore();
+  }
+
+  function sonar(ctx, t, seed, pal, n) {
+    var strength = pulse(t, .12, .71);
+    bloom(ctx, 0, 0, .54, pal, strength * .45);
+    ctx.strokeStyle = pal.hot(strength * .82); ctx.lineWidth = .017;
+    ring(ctx, 0, 0, .20 + t * .12, 1, 0, TAU);
+    for (var i = 0; i < 4; i++) {
+      var u = (t - i * .125) / .67;
+      if (u <= 0 || u >= 1) continue;
+      var r = .15 + out(u * .83) * 1.89;
+      var wave = pulse(u, .08, .87) * (1 - i * .09);
+      ctx.strokeStyle = pal.edge(wave * .19); ctx.lineWidth = .074;
+      ring(ctx, 0, 0, r, .76, 0, TAU);
+      ctx.strokeStyle = pal.hot(wave * .91); ctx.lineWidth = .014;
+      ring(ctx, 0, 0, r, .76, 0, TAU);
+      for (var j = 0; j < Math.min(n / 4, 4); j++) {
+        var theta = random(seed, i * 10 + j + 30) * TAU;
+        cross(ctx, Math.cos(theta) * r, Math.sin(theta) * r * .76, .025, pal, wave * .49);
+      }
+    }
+  }
+
+  function rastros(ctx, t, seed, pal, n) {
+    var trail = pulse(t, .34, .59);
+    ctx.save(); ctx.rotate(-.44);
+    ctx.strokeStyle = pal.edge(trail * .52); ctx.lineWidth = .015;
+    ctx.beginPath(); ctx.moveTo(-1.4,.14);
+    ctx.bezierCurveTo(-.52,-.20,.14,.33,1.51,-.12); ctx.stroke();
+    for (var i = 0; i < 9; i++) {
+      var u = (t - i * .057) / .52;
+      if (u <= 0 || u >= 1) continue;
+      var x = -.99 + i * .28, y = Math.sin(i * .53) * .13 + (i % 2 ? .17 : -.15);
+      var a = pulse(u, .17, .83), size = .10 + random(seed, i + 15) * .022;
+      ctx.save(); ctx.translate(x,y); ctx.rotate(i%2 ? .92 : 1.43);
+      ctx.beginPath(); ctx.ellipse(0,0,size * .68,size,0,0,TAU);
+      ctx.fillStyle = pal.hot(a * .49); ctx.fill();
+      ctx.lineWidth = .014; ctx.strokeStyle = pal.white(a * .74); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(0, size * 1.34,size * .47,size * .41,0,0,TAU); ctx.fill();
+      ctx.restore();
+      if (i % 2 === 0 || n > 12) bloom(ctx,x,y,.24,pal,a * .23);
+    }
+    ctx.restore();
+  }
+
+  function pressentir(ctx, t, seed, pal, n) {
+    var a = pulse(t, .21, .74), reach = .47 + out(t) * .56;
+    ctx.strokeStyle = pal.edge(a * .64); ctx.lineWidth = .018;
+    ring(ctx, 0, 0, reach, 1, 0, TAU);
+    for (var i = 0; i < 8; i++) {
+      ctx.save(); ctx.rotate(i * TAU / 8 + Math.sin(t * 5) * .19);
+      path(ctx, [[reach + .21,0],[reach-.09,-.09],[reach+.025,0],[reach-.09,.09]], true);
+      ctx.fillStyle = i % 2 ? pal.edge(a * .60) : pal.hot(a * .89); ctx.fill();
+      ctx.restore();
+    }
+    var h = .48 + .22 * Math.sin(t * Math.PI), w = .29;
+    path(ctx, [[0,-h], [w,0], [0,h], [-w,0]], true);
+    ctx.fillStyle = pal.deep(a * .71); ctx.fill();
+    ctx.strokeStyle = pal.hot(a); ctx.lineWidth = .027; ctx.stroke();
+    cross(ctx, 0, 0, .12, pal, a);
+    for (var j = 0; j < Math.min(n, 11); j++) {
+      var f = random(seed, j + 80) * TAU;
+      streak(ctx, Math.cos(f) * reach * 1.18, Math.sin(f) * reach * 1.18,
+        Math.cos(f) * .07, Math.sin(f) * .07, pal, .65 * a, .015);
+    }
+  }
+
+  function teleporte(ctx, t, seed, pal, n) {
+    var a = pulse(t, .20, .70), h = 1.18 * (.76 + out(t) * .24);
+    var stride = .52 + out(t * 1.3) * .38;
+    for (var k = -1; k <= 1; k += 2) {
+      var x = k * stride;
+      ctx.strokeStyle = pal.hot(a * .83); ctx.lineWidth = .019;
+      ring(ctx, x, .10, .29 + out(t) * .14, .29, 0, TAU);
+      var g = ctx.createLinearGradient(x,.15,x,-h);
+      g.addColorStop(0,pal.white(a * .71)); g.addColorStop(.33,pal.edge(a * .42)); g.addColorStop(1,pal.edge(0));
+      ctx.fillStyle = g;
+      path(ctx, [[x-.31,.13],[x+.31,.13],[x+.20,-h],[x-.20,-h]], true); ctx.fill();
+      // Laterais arredondadas, núcleo refletido e um segundo aro com atraso.
+      ctx.strokeStyle = pal.edge(a * .27); ctx.lineWidth = .078;
+      ctx.beginPath();ctx.moveTo(x-.30,.12);
+      ctx.bezierCurveTo(x-.36,-h*.41,x-.23,-h,x,-h);
+      ctx.bezierCurveTo(x+.23,-h,x+.36,-h*.41,x+.30,.12);ctx.stroke();
+      ctx.strokeStyle = pal.hot(a * .83);ctx.lineWidth=.017;ctx.stroke();
+      var bright = pulse(t,.35,.55) * (k>0 ? 1 : .74);
+      bloom(ctx,x,k>0 ? -.63 : -.48,.47,pal,bright*.50);
+      ctx.strokeStyle = pal.white(bright*.60);ctx.lineWidth=.013;
+      ring(ctx,x,.10,.27+t*.29,.30,.18,TAU-.15);
+    }
+    for (var i = 0; i < n; i++) {
+      var u = (t * 1.6 + random(seed, i+31)) % 1;
+      var dx = lerp(-stride,stride,out(u)), dy = -.39 - Math.sin(Math.PI*u) * .57 +
+        (random(seed,i+62)-.5)*.49;
+      streak(ctx, dx, dy, .18, -.035, pal, a * pulse(u,.18,.78), .012);
+    }
+  }
+
+  function correntes(ctx, t, seed, pal, n) {
+    var a = pulse(t, .18, .71), tighten = out(t * 3);
+    ground(ctx, .70 + (1-tighten)*.48, a, pal, .43);
+    for (var k = 0; k < 3; k++) {
+      var tilt = k * TAU / 3 + .31;
+      ctx.save(); ctx.rotate(tilt);
+      for (var i = 0; i < 5; i++) {
+        var r = .27 + i * .24 + (1-tighten) * .26, y = -Math.sin(i*.44)*.095;
+        var vertical = i % 2 === 0;
+        ctx.strokeStyle = pal.deep(a * .85); ctx.lineWidth = .058;
+        ring(ctx, r, y, .17, vertical ? .50 : .29, 0, TAU);
+        ctx.strokeStyle = pal.hot(a * (.78 - i * .06)); ctx.lineWidth = .019;
+        ring(ctx, r, y, .17, vertical ? .50 : .29, 0, TAU);
+        ctx.strokeStyle = pal.white(a*.41); ctx.lineWidth=.009;
+        ring(ctx,r,y,.171,vertical?.51:.30,3.6,5.42);
+      }
+      ctx.restore();
+    }
+    for (var j = 0; j < Math.min(n, 12); j++) {
+      var ang = random(seed,j+31)*TAU, rr = .42+random(seed,j+69)*.28;
+      streak(ctx, Math.cos(ang)*rr, Math.sin(ang)*rr, .055*Math.sin(ang),
+        .055*Math.cos(ang), pal, a * .73, .015);
+    }
+  }
+
+  function nevoeiro(ctx, t, seed, pal, n) {
+    var strength = pulse(t, .25, .74);
+    for (var i = 0; i < Math.min(14,n); i++) {
+      var u = random(seed,i+10), w = .34 + random(seed,i+63) * .52;
+      var x = (u-.5)*1.68 + .83*(t-.3), y = (random(seed,i+33)-.5)*.82;
+      var a = strength * (.12 + (1-u)*.24);
+      ctx.save(); ctx.translate(x,y); ctx.scale(1,.55);
+      bloom(ctx,0,0,w,pal,a);
+      ctx.restore();
+    }
+    for (var j = 0; j < 4; j++) {
+      var yy = -.28 + j*.16, edge = (t-.5)*.49;
+      ctx.strokeStyle = pal.hot(strength * (.28 - j * .04)); ctx.lineWidth = .017;
+      ctx.beginPath(); ctx.moveTo(-1.05+edge,yy);
+      ctx.bezierCurveTo(-.25+edge,yy-.13,.43+edge,yy+.25,1.08+edge,yy-.05); ctx.stroke();
+    }
+  }
+
+  function corte(ctx, t, seed, pal, n) {
+    var a = pulse(t,.10,.63), moved = out(t * 1.9), tilt = -.66 + (random(seed,103)-.5)*.36;
+    ctx.save(); ctx.rotate(tilt); ctx.translate((moved-.53)*.44,0);
+    var g = ctx.createLinearGradient(-1.48,0,1.47,0);
+    g.addColorStop(0, pal.edge(0)); g.addColorStop(.31,pal.hot(a*.58));
+    g.addColorStop(.62,pal.white(a*.91)); g.addColorStop(1,pal.edge(0));
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.moveTo(-1.50,.13);
+    ctx.bezierCurveTo(-.73,-.73,.58,-.64,1.47,.15);
+    ctx.bezierCurveTo(.55,-.25,-.59,-.42,-1.50,.13); ctx.fill();
+    ctx.strokeStyle = g; ctx.lineWidth = .017;
+    ctx.beginPath(); ctx.moveTo(-.97,.26); ctx.quadraticCurveTo(.10,-.24,1.19,.24); ctx.stroke();
+    for (var i = 0; i < Math.min(n, 18); i++) {
+      var x = (random(seed,i+27)-.5)*2.48, y = -.27 + t * (random(seed,i+65)-.5)*1.25;
+      streak(ctx,x,y,-.12,.03,pal,a*.61,.016);
+    }
+    ctx.restore();
+  }
+
+  function agua(ctx, t, seed, pal, n) {
+    var a = pulse(t,.16,.81), advance = .65 + out(t*1.2) * .47;
+    ground(ctx, .40 + out(t) * .83, a * .78, pal, .50);
+    var width = 1.24, x = out(t) * .51 - .16;
+    var g = ctx.createLinearGradient(x,-.75,x,.29);
+    g.addColorStop(0,pal.white(a*.72));g.addColorStop(.43,pal.hot(a*.52));g.addColorStop(1,pal.edge(0));
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.moveTo(x-width,.27);
+    ctx.bezierCurveTo(x-.35,.21,x-.38,-.67*advance,x+.37,-.64*advance);
+    ctx.bezierCurveTo(x+.64,-.69*advance,x+.86,-.57*advance,x+.93,-.35*advance);
+    ctx.bezierCurveTo(x+.68,-.57*advance,x+.40,-.36*advance,x+.64,-.17*advance);
+    ctx.quadraticCurveTo(x+.87,.08,x+width,.27); ctx.closePath();ctx.fill();
+    ctx.strokeStyle = pal.hot(a*.48);ctx.lineWidth=.041;
+    ctx.beginPath();ctx.moveTo(x-.72,.09);
+    ctx.bezierCurveTo(x-.31,-.12,x-.18,-.60*advance,x+.34,-.66*advance);
+    ctx.bezierCurveTo(x+.58,-.69*advance,x+.76,-.59*advance,x+.93,-.35*advance);ctx.stroke();
+    ctx.strokeStyle = pal.white(a*.83);ctx.lineWidth=.014;ctx.stroke();
+    bloom(ctx,x+.58,-.54*advance,.48,pal,a*.39);
+    for (var i = 0; i < n; i++) {
+      var r = random(seed,i+54), dx = .22 + out(t)*r*1.18;
+      var dy = -.57 + Math.sin(Math.PI*t)*-.41 + t*t*(.36+r*.74);
+      streak(ctx,dx,dy,-.094,.07,pal,a*(.30+r*.58),.014+r*.014);
+    }
+  }
+
+  function vendaval(ctx, t, seed, pal, n) {
+    var a = pulse(t,.21,.74), twist = t * 4.4;
+    for (var i = 0; i < 7; i++) {
+      var at = twist + i*1.19, r = .28+i*.110;
+      var yy = .20-i*.195;
+      ctx.strokeStyle = pal.edge(a*.30);ctx.lineWidth=.055;
+      ring(ctx,0,yy,r,.41,at-.3,at+2.31);
+      ctx.strokeStyle = pal.white(a*.59);ctx.lineWidth=.014;
+      ring(ctx,0,yy,r,.41,at,at+1.05);
+    }
+    for (var j = 0; j < n; j++) {
+      var u = (t*1.10+random(seed,j+10))%1, phi = twist + random(seed,j+51)*TAU;
+      var radius = .34 + u * .76;
+      streak(ctx,Math.cos(phi)*radius,.30-u*1.54+Math.sin(phi)*radius*.37,
+        -.106*Math.sin(phi),.050*Math.cos(phi),pal,a*pulse(u,.16,.80),.013);
+    }
+  }
+
+  function gravidade(ctx, t, seed, pal, n) {
+    var a = pulse(t,.17,.75), compress = 1-out(t)*.70, r = .37+compress*.51;
+    var g = ctx.createRadialGradient(0,0,0,0,0,r);
+    g.addColorStop(0,pal.deep(a*.97));g.addColorStop(.69,pal.deep(a*.83));g.addColorStop(1,pal.edge(0));
+    ctx.fillStyle = g; circle(ctx,0,0,r,true);
+    ctx.save();ctx.rotate(-.31);
+    for(var i=0;i<4;i++){
+      var disc = r+(.23+i*.23)*compress, theta = -t*4.6+i*1.72;
+      ctx.strokeStyle=pal.edge(a*(.34-i*.052));ctx.lineWidth=.093-i*.014;
+      ring(ctx,0,0,disc,.59,theta-.37,theta+3.99);
+      ctx.strokeStyle=pal.hot(a*(.87-i*.16));ctx.lineWidth=.025-i*.004;
+      ring(ctx,0,0,disc,.59,theta,theta+3.70);
+      ctx.strokeStyle=pal.white(a*(.70-i*.15));ctx.lineWidth=.010;
+      ring(ctx,0,0,disc,.59,theta+1.15,theta+2.47);
+    }
+    var curve = -.91 - t * 2.41, rim = r+.23*compress;
+    bloom(ctx,Math.cos(curve)*rim,Math.sin(curve)*rim*.59,.49,pal,a*.64);
+    ctx.restore();
+    for(var j=0;j<n;j++){
+      var phi=random(seed,j+71)*TAU-t*1.9;
+      var d=compress*(.49+random(seed,j+42)*1.14);
+      var x=Math.cos(phi)*d,y=Math.sin(phi)*d*.74;
+      streak(ctx,x,y,-x*.29,-y*.29,pal,a*.73,.015+random(seed,j+86)*.012);
+    }
+  }
+
+  function selo(ctx, t, seed, pal, n) {
+    var a = pulse(t,.21,.72), commit = out(t*2.1), r = .49 + commit * .44;
+    ground(ctx,r,a*.82,pal,.74);
+    ctx.strokeStyle=pal.hot(a*.79);ctx.lineWidth=.024;
+    ring(ctx,0,0,r,.74,.10,TAU-.10);
+    ctx.strokeStyle=pal.edge(a*.47);ctx.lineWidth=.014;
+    ring(ctx,0,0,r*.79,.74,.04,TAU-.04);
+    for(var d=0;d<8;d++){
+      var edge=d*TAU/8+t*.57, px=Math.cos(edge)*r, py=Math.sin(edge)*r*.74;
+      var ix=Math.cos(edge)*r*.85, iy=Math.sin(edge)*r*.63;
+      ctx.lineWidth=.014;ctx.strokeStyle=pal.hot(a*.70);
+      path(ctx,[[px,py],[ix,iy]],false);ctx.stroke();
+      if(d%2===0)bloom(ctx,px,py,.31,pal,a*.31);
+    }
+    bloom(ctx,0,0,.58,pal,pulse(t,.46,.49)*.62);
+    for(var i=0;i<2;i++){
+      var corners=[];
+      for(var j=0;j<3;j++){
+        var f = j*TAU/3 + i*Math.PI + .50*(1-commit);
+        corners.push([Math.cos(f)*r*.91,Math.sin(f)*r*.68]);
+      }
+      ctx.strokeStyle = i ? pal.hot(a*.78) : pal.edge(a*.77);ctx.lineWidth=.020;
+      path(ctx,corners,true);ctx.stroke();
+    }
+    for(var k=0;k<Math.min(n,18);k++){
+      var theta=random(seed,k+24)*TAU, d=r*(1.05+random(seed,k+49)*.34);
+      cross(ctx,Math.cos(theta)*d,Math.sin(theta)*d*.75,.024,pal,a*.50);
+    }
+  }
+
   function still(ctx, t, pal, icon) {
     var alpha = 1 - smooth((t - .67) / .33);
     ctx.lineWidth = .046;
@@ -417,6 +724,18 @@
         case 'sombra': portal(ctx, t, seed, pal, n, true); break;
         case 'luz': holy(ctx, t, seed, pal, n); break;
         case 'terra': facets(ctx, t, seed, pal, n, true); break;
+        case 'visao': visao(ctx, t, seed, pal, n); break;
+        case 'sonar': sonar(ctx, t, seed, pal, n); break;
+        case 'rastros': rastros(ctx, t, seed, pal, n); break;
+        case 'pressentir': pressentir(ctx, t, seed, pal, n); break;
+        case 'teleporte': teleporte(ctx, t, seed, pal, n); break;
+        case 'correntes': correntes(ctx, t, seed, pal, n); break;
+        case 'nevoeiro': nevoeiro(ctx, t, seed, pal, n); break;
+        case 'corte': corte(ctx, t, seed, pal, n); break;
+        case 'agua': agua(ctx, t, seed, pal, n); break;
+        case 'vendaval': vendaval(ctx, t, seed, pal, n); break;
+        case 'gravidade': gravidade(ctx, t, seed, pal, n); break;
+        case 'selo': selo(ctx, t, seed, pal, n); break;
       }
     } finally {
       ctx.restore();

@@ -252,9 +252,16 @@
       disconnectEvents();
       location.replace('/');
     });
-    es.addEventListener('open', function () { esRetry = 0; setConn('on'); });
+    es.addEventListener('open', function () {
+      if (es !== stream) return;
+      esRetry = 0; setConn('pending');
+    });
     es.addEventListener('state', function (ev) {
-      try { setState(JSON.parse(ev.data), 'sse'); } catch (e) {}
+      if (es !== stream) return;
+      try {
+        setState(JSON.parse(ev.data), 'sse');
+        if (state && session && state.code === session.code && state.you.memberId === session.memberId) setConn('on');
+      } catch (e) {}
     });
     es.addEventListener('chat', function (ev) {
       try {
@@ -278,6 +285,7 @@
             chat = chat.concat([msg]);
         });
         state = Object.assign({}, state, { initiative: d.initiative, chat: chat,
+          moveLimit: 'moveLimit' in d ? d.moveLimit : state.moveLimit,
           revision: d.revision != null ? d.revision : state.revision });
         listeners.slice().forEach(function (fn) { try { fn(state, 'initiative'); } catch (e) {} });
       } catch (e) {}
@@ -437,6 +445,7 @@
         var d = JSON.parse(ev.data);
         if (!state || !d || !('backpack' in d)) return;
         state = Object.assign({}, state, { backpack: d.backpack,
+          moveLimit: 'moveLimit' in d ? d.moveLimit : state.moveLimit,
           revision: d.revision != null ? d.revision : state.revision });
         listeners.slice().forEach(function (fn) { try { fn(state, 'backpack'); } catch (e) {} });
       } catch (e) {}
@@ -519,6 +528,7 @@
         var d = JSON.parse(ev.data);
         if (!state || !d || !Array.isArray(d.equipment)) return;
         state = Object.assign({}, state, { equipment: d.equipment,
+          moveLimit: 'moveLimit' in d ? d.moveLimit : state.moveLimit,
           revision: d.revision != null ? d.revision : state.revision });
         listeners.slice().forEach(function (fn) { try { fn(state, 'equipment'); } catch (e) {} });
       } catch (e) {}
@@ -703,8 +713,9 @@
           if (!state || !d) return;
           if (d.curtain && !d.token && !d.tokenId) { refreshState().catch(function () {}); return; }
           var tokens = state.tokens || [];
-          if (nome === 'token.remove' && d.tokenId) {
-            tokens = tokens.filter(function (t) { return t.id !== d.tokenId; });
+          var idRemovido = nome === 'token.remove' ? d.tokenId : d.hiddenTokenId;
+          if (idRemovido) {
+            tokens = tokens.filter(function (t) { return t.id !== idRemovido; });
           } else if (d.token && d.token.id) {
             var achou = false;
             tokens = tokens.map(function (t) {
@@ -719,6 +730,7 @@
           }
           state = Object.assign({}, state, { tokens: tokens, sheets: sheets,
             initiative: d.initiative || state.initiative,
+            moveLimit: 'moveLimit' in d ? d.moveLimit : state.moveLimit,
             revision: d.revision != null ? d.revision : state.revision });
           listeners.slice().forEach(function (fn) { try { fn(state, 'token'); } catch (e) {} });
         } catch (e) {}
@@ -728,9 +740,10 @@
     es.addEventListener('sheet.save', function (ev) {
       try {
         var d = JSON.parse(ev.data);
-        if (!state || !d || !d.sheet || !d.ownerId) return;
+        if (!state || !d || !('sheet' in d) || !d.ownerId || d.revision < state.revision) return;
         var sheets = Object.assign({}, state.sheets || {});
-        sheets[d.ownerId] = d.sheet;
+        if (d.sheet) sheets[d.ownerId] = d.sheet;
+        else delete sheets[d.ownerId];
         var tokens = state.tokens || [];
         (d.tokens || []).forEach(function (tk) {
           if (!tk || !tk.id) return;
@@ -753,6 +766,7 @@
       try { var d = JSON.parse(ev.data); if (d && (d.tokens || d.members || d.code)) setState(d, 'sse'); } catch (e) {}
     });
     es.addEventListener('error', function () {
+      if (es !== stream) return;
       setConn('off');
       if (es && es.readyState === EventSource.CLOSED) {
         esRetry = Math.min(esRetry + 1, 6);

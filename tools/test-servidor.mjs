@@ -8,7 +8,7 @@
 //   idempotência de chat/roll; mesas públicas.
 // Imprime PASS/FAIL por verificação e sai != 0 se algo falhar.
 
-import { spawn } from "node:child_process";
+import { spawn, spawn as spawnProcess } from "node:child_process";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import http from "node:http";
@@ -2173,6 +2173,54 @@ async function main() {
       desliga.status === 200 && desliga.json.plugins.movelimit === false &&
       desliga.json.plugins.combat === true);
 
+    // Privacidade de ficha, vida e iniciativa em uma mesa separada.
+    const sseConvidado = conectarSse(base, pronta.code, convidado.memberId);
+    sses.push(sseConvidado);
+    await sseConvidado.esperar(e => e.event === "state");
+    const folha = { name: "Ficha do coordenador", blocks: [{ id: "pessoal", type: "text", value: "Nota reservada QA" }] };
+    await acao(base, pronta.code, pronta.memberId, "sheet.save", { sheet: folha });
+    check("ficha pública continua visível para outro jogador",
+      !!(await estado(base, pronta.code, convidado.memberId)).sheets[pronta.memberId]);
+    await acao(base, pronta.code, pronta.memberId, "sheet.save", { sheet: { ...folha, private: true } });
+    const limpa = await sseConvidado.esperar(e => e.event === "sheet.save" &&
+      e.data.ownerId === pronta.memberId && e.data.sheet === null);
+    check("ficha privada é revogada via SSE e não retorna no estado do convidado",
+      !!limpa && !(await estado(base, pronta.code, convidado.memberId)).sheets[pronta.memberId]);
+    const salvaVelha = await acao(base, pronta.code, pronta.memberId, "sheet.save", { sheet: folha });
+    check("cliente que omite a privacidade não desprivatiza a ficha",
+      salvaVelha.json.sheet.private === true);
+    const alvoQA = await acao(base, pronta.code, pronta.memberId, "token.add",
+      { id: "qa-reserva", name: "Sentinela QA", x: 152, y: 126, hp: { current: 31, max: 43, visible: false } });
+    check("vida oculta não é entregue a outra pessoa pelo token",
+      alvoQA.json.token.hp.current === 31 &&
+      !(await estado(base, pronta.code, convidado.memberId)).tokens.find(t=>t.id==="qa-reserva")?.hp);
+    await acao(base, pronta.code, pronta.memberId, "initiative.add", { tokenId: "qa-reserva", modifier: 0 });
+    await acao(base, pronta.code, pronta.memberId, "initiative.timer", { on: true, seconds: 60 });
+    await acao(base, pronta.code, pronta.memberId, "token.move", { id: "qa-reserva", layer: "secreta" });
+    const revogacao = await sseConvidado.esperar(e => e.event === "token.move" &&
+      e.data.hiddenTokenId === "qa-reserva" && !e.data.token && !e.data.initiative.turnId);
+    check("mudar para camada secreta revoga peça e turno sem enviar seus dados", !!revogacao);
+    const anteriorQ = await estado(base, pronta.code, convidado.memberId);
+    check("iniciativa e timer não identificam o turno oculto",
+      anteriorQ.initiative.turnId === null && anteriorQ.initiative.timer.turnId === null &&
+      anteriorQ.initiative.timer.endsAt === null && !anteriorQ.tokens.some(t=>t.id==="qa-reserva"));
+    const arqQA = (await acao(base, pronta.code, pronta.memberId, "campaign.export", {})).json.campaign;
+    arqQA.quests = [{ id: "quest-backup", title: "Missão recuperada", secret: true }];
+    arqQA.terrain = [{ id: "zona-backup", kind: "dificil", x: 0, y: 0, w: 100, h: 100 }];
+    arqQA.skillTree = { nodes: [{ id: "habilidade-backup", name: "Bônus recuperado" }], unlocked: { [pronta.memberId]: ["habilidade-backup"] } };
+    arqQA.moveLimit = { cells: 9, used: {} };
+    arqQA.plugins.movelimit = true;
+    const originalTurn = arqQA.initiative.turnId;
+    await acao(base, pronta.code, pronta.memberId, "campaign.import", { campaign: arqQA });
+    const voltaQA = await estado(base, pronta.code, pronta.memberId);
+    check("restaurar campanha mantém turno ativo, ficha privada e configurações correntes",
+      !!originalTurn && voltaQA.initiative.turnId === originalTurn &&
+      voltaQA.initiative.timer.endsAt === null && voltaQA.sheets[pronta.memberId]?.private === true &&
+      voltaQA.quests.some(q=>q.id==="quest-backup") && voltaQA.terrain.some(t=>t.id==="zona-backup") &&
+      voltaQA.moveLimit.cells===9 && voltaQA.skillTree.unlocked[pronta.memberId].includes("habilidade-backup"));
+    check("missão secreta continua privada após restaurar",
+      !(await estado(base, pronta.code, convidado.memberId)).quests.some(q=>q.id==="quest-backup"));
+
     // --- exportar/importar campanha (plugin) -------------------------------
     const expSem = await acao(base, code, mestre, "campaign.export", {});
     check("exportar sem plugin é recusado", expSem.status === 403);
@@ -2218,7 +2266,7 @@ async function main() {
       health2.json.persistence.fileExists && !health2.json.persistence.loadError);
     const gradeRestart = await estado(base, pronta.code, convidado.memberId);
     check("grade vazia e plugins sobrevivem ao reinício", gradeRestart.map.blank === true &&
-      gradeRestart.plugins.combat === true && !gradeRestart.plugins.movelimit);
+      gradeRestart.plugins.combat === true && gradeRestart.plugins.movelimit === true);
     const stMapaRestart = await estado(base, code, ana.memberId);
     check("mapa importado sobrevive ao reinício e outro jogador vê",
       stMapaRestart.map?.image === mapaImportado);
@@ -2286,6 +2334,24 @@ async function main() {
       { name: "Mestre", hostKey });
     check("hostKey continua valendo após reiniciar", voltaMestre.json.role === "mestre");
 
+    await derrubar(servidor.proc);
+
+    // Exercer o procedimento de restauração em outro diretório, sem editar a origem.
+    const baseCopia = path.join(tmp, "copia-restaurada");
+    const restaurador = path.join(RAIZ, "tools", "restaurar-backup.mjs");
+    const restaurar = () => new Promise((resolve) => {
+      const p = spawnProcess(process.execPath, [restaurador, path.join(dataDir, "frontiers-v2.json"), baseCopia], { stdio: "ignore" });
+      p.on("exit", resolve);
+    });
+    check("backup completo restaura só em diretório novo, nunca substitui o existente",
+      (await restaurar()) === 0 && (await restaurar()) === 1);
+    servidor = await subirServidor(baseCopia, publicDir);
+    const recuperado = await estado(servidor.base, code, beto.memberId);
+    const qaRecuperada = await estado(servidor.base, pronta.code, convidado.memberId);
+    check("cópia isolada abre com chat dos seis jogadores, mapa e sigilo preservados",
+      autores.every(([,texto])=>recuperado.chat.some(m=>m.text===texto)) &&
+      recuperado.map?.image === mapaImportado &&
+      !qaRecuperada.sheets[pronta.memberId] && qaRecuperada.initiative.turnId === null);
     await derrubar(servidor.proc);
 
     // --- formato antigo/desconhecido no volume: começa limpo -------------------

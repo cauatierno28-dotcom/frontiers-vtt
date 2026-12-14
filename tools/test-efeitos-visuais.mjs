@@ -6,7 +6,7 @@ import { Script, createContext } from 'node:vm';
 const sandbox = createContext({});
 new Script(readFileSync(new URL('../public/js/efeitos-visuais.js', import.meta.url), 'utf8')).runInContext(sandbox);
 const fx = sandbox.FrontiersVfx;
-const families = ['fogo', 'gelo', 'raio', 'cura', 'escudo', 'veneno', 'explosao', 'portal', 'flechas', 'sombra', 'luz', 'terra'];
+const families = ['fogo', 'gelo', 'raio', 'cura', 'escudo', 'veneno', 'explosao', 'portal', 'flechas', 'sombra', 'luz', 'terra', 'visao', 'sonar', 'rastros', 'pressentir', 'teleporte', 'correntes', 'nevoeiro', 'corte', 'agua', 'vendaval', 'gravidade', 'selo'];
 const variants = [[1, 0], [1.5, 18], [.7, -18], [1.25, 36], [1.8, -36], [2.2, 54]];
 const times = [0, .05, .12, .24, .45, .66, .85, .99, 1];
 
@@ -83,7 +83,7 @@ for (const family of families) {
   }
   assert.equal(variantsAtMidpoint.size, 6, family + ' six distinctive variants');
 }
-assert.equal(mids.size, 12, '12 distinctive family choreographies');
+assert.equal(mids.size, families.length, '24 distinctive family choreographies');
 assert.ok(reducedOps < normalOps * .75, 'reduced quality materially reduces draw operations');
 assert.equal(fx.duration('constructor', false), fx.duration('fogo', false));
 const badInput = probe();

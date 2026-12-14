@@ -164,6 +164,7 @@ const FichaLogica = (() => {
     return {
       id: memberId || f.id || null,
       nome: String(f.nome || 'Meu personagem').slice(0, 80),
+      private: f.private === true,
       // Só imagem pronta: retrato antigo do gerador desenhado mantém a imagem
       // já exportada; sem imagem, cai para o placeholder (config é descartada).
       retrato: {
@@ -331,6 +332,10 @@ if (typeof document !== 'undefined') {
     registradoOnState = true;
     a.onState((state) => {
       const me = eu(); if (!me.id) return;
+      if (fichaAlheia && !(state && state.sheets && state.sheets[fichaAlheia.memberId])) {
+        fechar(); conteudo().replaceChildren();
+        toast('Esta ficha não está mais compartilhada com você.');
+      }
       const doServidor = state && state.sheets ? state.sheets[me.id] : null;
       if (!doServidor) return;
       const normalizada = L.normalizarFicha(doServidor, me.id);
@@ -415,11 +420,13 @@ if (typeof document !== 'undefined') {
     el.querySelector('img').src = token.image;
   }
   function abrirFichaDe(memberId) {
+    registrarOnState();
     const me = eu();
     if (!memberId || memberId === me.id) return abrirFicha();
     const state = estado();
     const dele = state.sheets ? state.sheets[memberId] : null;
-    fichaAlheia = { memberId, ficha: L.normalizarFicha(dele || L.fichaEmBranco(memberId, 'Personagem'), memberId) };
+    if (!dele) { toast('Esta ficha não está compartilhada.'); return; }
+    fichaAlheia = { memberId, ficha: L.normalizarFicha(dele, memberId) };
     abrir('ficha');
   }
   function abrirImagem() {
@@ -513,6 +520,9 @@ if (typeof document !== 'undefined') {
           '<button type="button" class="fch-btn" data-acao="colocar-na-mesa" title="Criar o token deste personagem na cena ao vivo">⬤ Colocar na mesa</button>' +
           btnSimbolo('imagem', '▣', 'Minha imagem: importar PNG, JPG ou WebP') +
           btnSimbolo('modelos', '▦', 'Modelos de ficha') +
+          '<button type="button" class="fch-btn" data-acao="privacidade" aria-pressed="' + (f.private === true) +
+          '" title="Alternar acesso à ficha. A vida visível do token é separada.">' +
+          (f.private ? '🔒 Só você e mestre' : '👥 Ficha compartilhada') + '</button>' +
         '</div>') +
       (temMagia ?
         '<div class="fch-busca-magia"><input type="search" data-campo="busca-magia" value="' + esc(buscaMagia) +
@@ -871,6 +881,14 @@ if (typeof document !== 'undefined') {
     const indice = bloco ? ficha.blocos.indexOf(bloco) : -1;
     switch (acao) {
       case 'fechar': fechar(); break;
+      case 'privacidade':
+        if (!fichaAlheia) {
+          const virarPrivada = !ficha.private;
+          if (!virarPrivada && !confirm('Compartilhar o conteúdo completo desta ficha com a mesa?')) break;
+          ficha.private = virarPrivada;
+          salvar(true); renderFicha();
+        }
+        break;
       case 'voltar': visao = 'ficha'; renderFicha(); break;
       case 'imagem': abrirImagem(); break;
       case 'usar-minha-imagem':

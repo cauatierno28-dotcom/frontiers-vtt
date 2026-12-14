@@ -238,10 +238,10 @@ teste('combate semi-automático: alvos, área, defesa e cura atrás do plugin', 
   assert.ok(js.includes('macro-kind') && js.includes('vs defesa'));
 });
 
-teste('biblioteca de VFX: 72 efeitos próprios com seletor e prévia', () => {
+teste('biblioteca de VFX: catálogo ampliado com sentidos, seletor e prévia', () => {
   assert.ok(js.includes('VFX_FAMILIES') && js.includes('VFX_VARIANTS'));
   assert.ok((js.match(/\['(fogo|gelo|raio|cura|escudo|veneno|explosao|portal|flechas|sombra|luz|terra)'/g) || []).length >= 12);
-  assert.ok(js.includes('72 efeitos próprios') && js.includes('data-vfx-pick'));
+  assert.ok(js.includes('data-vfx-pick') && js.includes('visao') && js.includes('sonar'));
   assert.ok(js.includes('function tocarVfx') && js.includes('frontiers:vfx'));
   assert.ok(html.includes('id="vfx-canvas"') && css.includes('.vfx-grid'));
 });
