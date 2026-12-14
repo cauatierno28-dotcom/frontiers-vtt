@@ -405,7 +405,7 @@
         if (d.sheet && d.ownerId) {
           sheets = Object.assign({}, sheets); sheets[d.ownerId] = d.sheet;
         }
-        state = Object.assign({}, state, { shop: d.shop, chat: chat, sheets: sheets,
+        state = Object.assign({}, state, { shop: d.shop, chat: chat, sheets: sheets, history: d.history || state.history || [],
           revision: d.revision != null ? d.revision : state.revision });
         listeners.slice().forEach(function (fn) { try { fn(state, 'shop'); } catch (e) {} });
       } catch (e) {}

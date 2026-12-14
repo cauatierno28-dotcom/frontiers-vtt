@@ -292,4 +292,9 @@ teste('busca na mesa atrás do plugin, só no que a pessoa vê', () => {
   assert.ok(js.includes('no que você pode ver'));
 });
 
+teste('histórico da sessão atrás do plugin', () => {
+  assert.ok(js.includes("pluginOn('history')") && js.includes('historySectionHtml'));
+  assert.ok(css.includes('.history-row'));
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');

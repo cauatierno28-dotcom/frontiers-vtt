@@ -668,3 +668,6 @@ input[type="range"]{width:100%;min-height:44px;accent-color:var(--purple)}
   border:1px solid rgba(166,139,255,.75);border-radius:999px;padding:.12rem .5rem;font-size:.78rem;cursor:pointer;white-space:nowrap}
 .worldmap-pin span{font-weight:700}
 .worldmap-pin:hover,.worldmap-pin:focus-visible{background:rgba(80,50,160,.95)}
+
+.history-row{display:flex;gap:.6rem;padding:.42rem .2rem;border-bottom:1px solid rgba(166,139,255,.16);line-height:1.4}
+.history-time{color:var(--muted);font-size:.82rem;flex:none;padding-top:.1rem}

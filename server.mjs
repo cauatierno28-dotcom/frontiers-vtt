@@ -1094,7 +1094,7 @@ const PLUGINS = {
   combat: "Combate semi-automático", effects: "Efeitos e dano flutuante",
   ambush: "Emboscada num clique", level: "Subir de nível",
   equipment: "Equipamento na ficha", bestiary: "Bestiário",
-  worldmap: "Mapa-múndi", search: "Busca na mesa", abilities: "Habilidades e magias custom",
+  worldmap: "Mapa-múndi", search: "Busca na mesa", history: "Histórico da sessão", abilities: "Habilidades e magias custom",
   vfx: "Biblioteca de VFX", skilltree: "Árvore de habilidades",
   quests: "Missões da campanha", qrinvite: "Convite com QR code",
   movelimit: "Movimento limitado por turno", reaction: "Reação e contra-ataque",
@@ -1184,6 +1184,7 @@ function registrarHistorico(room, kind, text, extra = {}) {
   if (room.history.length > 500) room.history.splice(0, room.history.length - 500);
 }
 function historicoPara(member, room) {
+  if (!normalizarPlugins(room.plugins).history) return [];
   return normalizarHistorico(room.history).filter((h) => {
     if (h.secret && !ehMestre(member)) return false;
     if (Array.isArray(h.onlyIds) && !h.onlyIds.includes(member.id)) return false;
@@ -1472,6 +1473,10 @@ function registrarRolagem(room, member, roll, textoChat) {
   };
   room.chat.push(msg);
   if (room.chat.length > MAX_CHAT) room.chat.splice(0, room.chat.length - MAX_CHAT);
+  const dadosTxt = roll.dice.map((g) => `${g.count}d${g.sides}`).join(" + ");
+  registrarHistorico(room, "rolagem",
+    `🎲 ${member.name} rolou ${roll.label || dadosTxt}: ${roll.total}.`,
+    roll.mode === "publica" ? {} : { onlyIds: [member.id], secret: true });
   return msg;
 }
 
@@ -2083,8 +2088,10 @@ function aplicarAcao(room, member, type, payload) {
         existente.revealedTo = [...new Set([...(existente.revealedTo || []), ...revealedTo])];
       }
       existente.revealedRevision = room.revision;
+      registrarHistorico(room, "pista", `🃏 Pista revelada: ${existente.title}.`,
+        existente.revealedTo === "todos" ? {} : { onlyIds: [...existente.revealedTo] });
       return {
-        resposta: { handout: handoutPara(existente), handoutId: id },
+        resposta: { handout: handoutPara(existente), handoutId: id, history: historicoPara(member, room) },
         evento: type,
         montar: (m) => (handoutVisivel(m, room, existente) ? { handout: handoutPara(existente) } : null),
       };
@@ -2146,6 +2153,7 @@ function aplicarAcao(room, member, type, payload) {
         };
         room.chat.push(message);
         if (room.chat.length > MAX_CHAT) room.chat.splice(0, room.chat.length - MAX_CHAT);
+        registrarHistorico(room, "segredo", message.text);
       }
       return {
         resposta: { secret: segredoPara(existente), secretId: id,
@@ -2984,7 +2992,8 @@ function aplicarAcao(room, member, type, payload) {
       let handouts;
       if (regiao.handoutId) {
         const pista = room.handouts.find((h) => h.id === regiao.handoutId);
-        if (pista) { pista.revealedTo = "todos"; pista.revealedRevision = room.revision; handouts = true; abriu = true; }
+        if (pista) { pista.revealedTo = "todos"; pista.revealedRevision = room.revision; handouts = true; abriu = true;
+          registrarHistorico(room, "pista", `🃏 Pista revelada: ${pista.title}.`); }
       }
       registrarHistorico(room, "mapa-mundi", `🌍 Região aberta: ${regiao.name}.`);
       return respostaMundo({ regionId: id, opened: abriu,
@@ -3407,6 +3416,7 @@ function aplicarAcao(room, member, type, payload) {
             ? { message: filtrarMensagem(m, room, msg) } : {}),
           ...(sheet && (ehMestre(m) || m.id === member.id)
             ? { sheet: clone(sheet), ownerId: member.id } : {}),
+          history: historicoPara(m, room),
         }),
       });
       if (type === "shop.add") { // só mestre (ACOES_MESTRE)
@@ -3470,6 +3480,7 @@ function aplicarAcao(room, member, type, payload) {
       };
       room.chat.push(msg);
       if (room.chat.length > MAX_CHAT) room.chat.splice(0, room.chat.length - MAX_CHAT);
+      registrarHistorico(room, "compra", msg.text);
       return respostaLoja(
         { item: clone(item), sale: clone(venda), balanceAfter: restante,
           sheet: clone(ficha), ownerId: member.id }, msg, ficha);

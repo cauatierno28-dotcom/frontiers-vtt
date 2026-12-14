@@ -3494,7 +3494,8 @@
     ['equipment', '🎒 Equipamento na ficha', 'Item equipado soma bônus sozinho'],
     ['bestiary', '🐉 Bestiário', 'Monstros salvos do mestre pra pôr na mesa'],
     ['worldmap', '🌍 Mapa-múndi', 'Regiões clicáveis sobre a imagem do mundo'],
-    ['search', '🔎 Busca na mesa', 'Achar token, item, pista e prop pelo nome']
+    ['search', '🔎 Busca na mesa', 'Achar token, item, pista e prop pelo nome'],
+    ['history', '🕘 Histórico da sessão', 'Linha do tempo do que aconteceu na mesa']
   ];
   function pluginOn(id) { return !!((S().plugins || {})[id]); }
   function pluginsSectionHtml() {
@@ -3697,6 +3698,18 @@
       });
     });
   }
+  function historySectionHtml() {
+    if (!pluginOn('history')) return '';
+    var lista = (S().history || []).slice().reverse();
+    return '<section class="hub-section"><h3>🕘 Histórico da sessão</h3>' +
+      (lista.length ? lista.map(function (h) {
+        var hora = '';
+        try { hora = new Date(h.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); } catch (e) {}
+        return '<div class="history-row"><span class="history-time">' + esc(hora) + '</span>' +
+          '<span>' + esc(h.text) + '</span></div>';
+      }).join('') : '<p class="muted">Nada registrado ainda. Rola um dado, compra algo ou revela uma pista.</p>') +
+      '<p class="muted" style="margin:.2rem 0">Sussurro e segredo não entram aqui pra quem não pode ver.</p></section>';
+  }
   function buildHub(force) {
     var st = S(), master = isMaster();
     var sig = JSON.stringify([master, isSpectator(), members().map(function (m) { return m.id + m.role; }),
@@ -3724,6 +3737,7 @@
         '<div class="hub-row"><button type="button" class="btn primary" id="hub-ambush">' +
         'Revelar emboscada</button></div></section>';
     }
+    html += historySectionHtml();
     html += searchSectionHtml();
     html += worldMapSectionHtml();
     html += vfxSectionHtml();

@@ -1848,6 +1848,25 @@ async function main() {
       abrir.status === 200 && st.map.image.includes("porto-secreto") &&
       st.handouts.some((h) => h.title === "Segredo do porto"));
 
+    // --- histórico da sessão (plugin) --------------------------------------
+    st = await estado(base, code, ana.memberId);
+    check("histórico desligado não aparece", (st.history || []).length === 0);
+    await acao(base, code, mestre, "plugin.set", { plugin: "history", on: true });
+    await acao(base, code, ana.memberId, "roll",
+      { dice: [{ sides: 20, count: 1 }], label: "teste-publico-historico" });
+    await acao(base, code, ana.memberId, "roll",
+      { dice: [{ sides: 20, count: 1 }], mode: "cega", label: "teste-cego-historico" });
+    st = await estado(base, code, beto.memberId);
+    check("histórico mostra rolagem pública e esconde a cega de terceiro",
+      st.history.some((h) => h.text.includes("teste-publico-historico")) &&
+      !JSON.stringify(st.history).includes("teste-cego-historico"));
+    const stAnaHist = await estado(base, code, ana.memberId);
+    check("histórico não entrega total da cega nem pra autora",
+      !JSON.stringify(stAnaHist.history).includes("teste-cego-historico"));
+    check("histórico guarda compra e pista revelada",
+      st.history.some((h) => h.kind === "compra") &&
+      st.history.some((h) => h.text.includes("Segredo do porto")));
+
     // --- persistência: reiniciar o processo ------------------------------------
     for (const sse of sses) sse.fechar();
     await derrubar(servidor.proc);
