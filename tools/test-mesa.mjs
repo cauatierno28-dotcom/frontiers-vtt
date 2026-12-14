@@ -311,4 +311,9 @@ teste('missões da campanha atrás do plugin', () => {
   assert.ok(js.includes("pluginOn('quests')") && js.includes('questsSectionHtml'));
 });
 
+teste('convite QR atrás do plugin, gerado no aparelho', () => {
+  assert.ok(js.includes("pluginOn('qrinvite')") && js.includes('FrontiersQR.desenhar'));
+  assert.ok(js.includes('link não passa por serviço nenhum'));
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');

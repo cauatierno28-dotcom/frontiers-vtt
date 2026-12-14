@@ -3498,7 +3498,8 @@
     ['history', '🕘 Histórico da sessão', 'Linha do tempo do que aconteceu na mesa'],
     ['export', '📦 Exportar e importar campanha', 'Arquivo da campanha pra guardar ou trocar de mesa'],
     ['skilltree', '🌿 Árvore de habilidades', 'Nós custom do mestre; desbloquear gasta ponto'],
-    ['quests', '📜 Missões da campanha', 'Objetivos com recompensa pra mesa']
+    ['quests', '📜 Missões da campanha', 'Objetivos com recompensa pra mesa'],
+    ['qrinvite', '🔳 Convite com QR code', 'Aponta a câmera e entra na mesa']
   ];
   function pluginOn(id) { return !!((S().plugins || {})[id]); }
   function pluginsSectionHtml() {
@@ -3821,6 +3822,26 @@
       }, 'Não criou a missão.').then(function () { buildHub(true); }).catch(function () {});
     });
   }
+  function qrSectionHtml() {
+    if (!pluginOn('qrinvite')) return '';
+    return '<section class="hub-section"><h3>🔳 Convite com QR code</h3>' +
+      '<p class="muted" style="margin:.2rem 0">Mostra pra galera apontar a câmera. ' +
+      'Gerado no teu aparelho — o link não passa por serviço nenhum.</p>' +
+      '<div style="text-align:center"><canvas id="hub-qr" width="240" height="240" ' +
+      'style="max-width:78vw;height:auto;border-radius:14px" aria-label="QR code do link da sala"></canvas>' +
+      '<p class="muted">' + esc(location.origin + '/sala/' + App.roomCode()) + '</p>' +
+      '<button type="button" class="btn primary" id="hub-qr-copy">Copiar link</button></div></section>';
+  }
+  function wireQr() {
+    var canvas = $('#hub-qr');
+    if (canvas && window.FrontiersQR) {
+      try { FrontiersQR.desenhar(canvas, location.origin + '/sala/' + App.roomCode(), 264); }
+      catch (e) {}
+    }
+    on('hub-qr-copy', 'click', function () {
+      App.copyText(location.origin + '/sala/' + App.roomCode(), 'Link copiado! Manda pra galera.');
+    });
+  }
   function historySectionHtml() {
     if (!pluginOn('history')) return '';
     var lista = (S().history || []).slice().reverse();
@@ -3894,6 +3915,7 @@
         '<div class="hub-row"><button type="button" class="btn primary" id="hub-ambush">' +
         'Revelar emboscada</button></div></section>';
     }
+    html += qrSectionHtml();
     html += questsSectionHtml();
     html += skillTreeSectionHtml();
     html += exportSectionHtml();
@@ -4238,6 +4260,7 @@
     wireExport();
     wireSkillTree();
     wireQuests();
+    wireQr();
     on('hub-ambush', 'click', function () {
       App.act('ambush.reveal', {}, 'Não consegui revelar a emboscada.')
         .then(function (r) { App.toast('👁 ' + (r.revealed || 0) + ' token(s) revelados!'); buildHub(true); })
