@@ -110,7 +110,7 @@ label.check input{width:22px;height:22px;min-height:0;margin:0;accent-color:var(
 #world{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
 #map-canvas{position:absolute;left:0;top:0;display:block;border-radius:4px;
   box-shadow:0 0 0 1px rgba(139,92,246,.25),0 30px 80px rgba(0,0,0,.55)}
-#door-layer,#token-layer{position:absolute;left:0;top:0;width:100%;height:100%}
+#prop-layer,#door-layer,#token-layer{position:absolute;left:0;top:0;width:100%;height:100%}
 #light-canvas,#fog-canvas,#weather-canvas{position:absolute;inset:0;pointer-events:none}
 #weather-canvas{z-index:6}#fog-canvas{z-index:5}#light-canvas{z-index:4}
 #empty-map{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;z-index:2}
@@ -133,6 +133,27 @@ label.check input{width:22px;height:22px;min-height:0;margin:0;accent-color:var(
 .token.dragging{cursor:grabbing;z-index:30!important}
 .token:not(.draggable){cursor:default}
 
+/* props de mapa: objetos de cena sob os tokens, sem círculo de token */
+.prop{position:absolute;transform:translate(-50%,-50%);cursor:grab;user-select:none;
+  -webkit-user-select:none;touch-action:none;display:grid;place-items:center;z-index:8;
+  filter:drop-shadow(0 10px 14px rgba(0,0,0,.45))}
+.prop svg,.prop img{width:100%;height:100%;object-fit:contain;pointer-events:none;display:block}
+.prop.secret{opacity:.62;outline:2px dashed var(--purple2);outline-offset:-8px;border-radius:18px}
+.prop.selected{outline:3px solid var(--purple2);outline-offset:-6px;border-radius:18px;
+  filter:drop-shadow(0 0 12px rgba(166,139,255,.75))}
+.prop.dragging{cursor:grabbing;z-index:29!important}
+.prop:not(.draggable){cursor:default}
+#prop-tools{position:absolute;z-index:45;left:50%;transform:translateX(-50%);
+  bottom:calc(5.6rem + var(--safe-b));display:flex;align-items:center;gap:.45rem;
+  background:rgba(13,7,32,.94);border:1px solid var(--line);border-radius:18px;
+  padding:.45rem .6rem;box-shadow:var(--shadow);max-width:94vw}
+#prop-tools-name{font-weight:700;padding:0 .4rem;max-width:32vw;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.prop-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:.45rem;margin:.45rem 0}
+.prop-btn{aspect-ratio:1;border-radius:14px;background:var(--panel2);border:1px solid var(--line);
+  display:grid;place-items:center;padding:.3rem;color:var(--ink)}
+.prop-btn:hover{border-color:var(--purple2)}
+.prop-btn svg{width:100%;height:100%}
 .door{position:absolute;transform:translate(-50%,-50%);width:44px;height:44px;border-radius:12px;
   display:grid;place-items:center;background:rgba(26,16,48,.88);border:2px solid var(--copper);
   color:var(--copper2);z-index:12;touch-action:none}

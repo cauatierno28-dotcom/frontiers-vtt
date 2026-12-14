@@ -1158,6 +1158,81 @@ async function main() {
     await acao(base, code, ana.memberId, "draw.add",
       { id: "texto-persistente", kind: "text", text: "Perigo!", x: 64, y: 64 });
 
+    // --- props de mapa ---------------------------------------------------------
+    const propBau = await acao(base, code, ana.memberId, "prop.add",
+      { id: "prop-persistente", kind: "bau", style: "medieval", name: "Baú do tesouro",
+        x: 420, y: 300, size: 96 });
+    check("jogadora põe prop medieval e recebe a lista",
+      propBau.status === 200 && propBau.json.propId === "prop-persistente" &&
+      propBau.json.props.some((p) => p.id === "prop-persistente" &&
+        p.kind === "bau" && p.style === "medieval" && p.ownerId === ana.memberId));
+    const evPropBeto = await sseBeto.esperar((e) => e.event === "props" &&
+      e.data.props?.some((p) => p.id === "prop-persistente"));
+    check("prop sincroniza por SSE para outro jogador", !!evPropBeto);
+    const propMovido = await acao(base, code, ana.memberId, "prop.move",
+      { id: "prop-persistente", x: 460, y: 340, size: 144 });
+    check("dona move e redimensiona o próprio prop",
+      propMovido.status === 200 && propMovido.json.prop.x === 460 &&
+      propMovido.json.prop.size === 144);
+    const propAlheio = await acao(base, code, beto.memberId, "prop.move",
+      { id: "prop-persistente", x: 0, y: 0 });
+    const propApagarAlheio = await acao(base, code, beto.memberId, "prop.remove",
+      { id: "prop-persistente" });
+    check("jogador não move nem apaga prop alheio (403)",
+      propAlheio.status === 403 && propApagarAlheio.status === 403);
+    const propCartoon = await acao(base, code, mestre, "prop.add",
+      { kind: "fogueira", style: "cartoon", name: "Fogueira do acampamento",
+        x: 200, y: 500, size: 120 });
+    const propImagem = await acao(base, code, ana.memberId, "prop.add",
+      { kind: "imagem", name: "Minha estátua", x: 600, y: 200, size: 110,
+        image: "data:image/png;base64,iVBORw0KGgo=" });
+    check("prop cartoon do mestre e imagem importada entram",
+      propCartoon.status === 200 && propCartoon.json.prop.style === "cartoon" &&
+      propImagem.status === 200 && propImagem.json.prop.style === "propria");
+    const propSecreto = await acao(base, code, mestre, "prop.add",
+      { kind: "armadilha", style: "medieval", name: "Armadilha escondida",
+        x: 90, y: 90, size: 96, layer: "secreta" });
+    st = await estado(base, code, beto.memberId);
+    const stEspiaProp = await estado(base, code, espia.memberId);
+    check("prop secreto não vaza para jogador nem espectador",
+      propSecreto.status === 200 &&
+      !st.props.some((p) => p.id === propSecreto.json.propId) &&
+      !JSON.stringify(st).includes("Armadilha escondida") &&
+      !JSON.stringify(stEspiaProp).includes("Armadilha escondida") &&
+      stEspiaProp.props.some((p) => p.id === "prop-persistente"));
+    const propSecretoJogador = await acao(base, code, ana.memberId, "prop.add",
+      { kind: "pedra", style: "cartoon", x: 0, y: 0, layer: "secreta" });
+    const propEspia = await acao(base, code, espia.memberId, "prop.add",
+      { kind: "mesa", style: "medieval", x: 0, y: 0 });
+    check("jogador não põe prop secreto e espectador não põe prop (403)",
+      propSecretoJogador.status === 403 && propEspia.status === 403);
+    const propTipoRuim = await acao(base, code, ana.memberId, "prop.add",
+      { kind: "dragao", style: "medieval", x: 0, y: 0 });
+    const propEstiloRuim = await acao(base, code, ana.memberId, "prop.add",
+      { kind: "bau", style: "realista", x: 0, y: 0 });
+    const propImagemRuim = await acao(base, code, ana.memberId, "prop.add",
+      { kind: "imagem", x: 0, y: 0, image: "javascript:alert(1)" });
+    const propTamanhoRuim = await acao(base, code, ana.memberId, "prop.move",
+      { id: "prop-persistente", x: 460, y: 340, size: 9999 });
+    check("prop com tipo/estilo/imagem/tamanho inválido é 400",
+      propTipoRuim.status === 400 && propEstiloRuim.status === 400 &&
+      propImagemRuim.status === 400 && propTamanhoRuim.status === 400);
+    const propCamada = await acao(base, code, mestre, "prop.move",
+      { id: propCartoon.json.propId, x: 200, y: 500, layer: "secreta" });
+    st = await estado(base, code, beto.memberId);
+    check("mestre esconde prop na camada secreta",
+      propCamada.status === 200 &&
+      !st.props.some((p) => p.id === propCartoon.json.propId));
+    await acao(base, code, mestre, "prop.move",
+      { id: propCartoon.json.propId, x: 200, y: 500, layer: "publica" });
+    const propDesfeito = await acao(base, code, ana.memberId, "prop.remove",
+      { id: propImagem.json.propId });
+    const propRefeito = await acao(base, code, ana.memberId, "prop.add",
+      { id: propImagem.json.propId, kind: "imagem", name: "Minha estátua",
+        x: 600, y: 200, size: 110, image: "data:image/png;base64,iVBORw0KGgo=" });
+    check("voltar pôr prop = apagar; voltar apagar = recolocar com o mesmo id",
+      propDesfeito.status === 200 && propRefeito.status === 200);
+
     // --- condições no token ---------------------------------------------------
     const condVeneno = await acao(base, code, ana.memberId, "token.condition",
       { tokenId: "tok-ana", condition: { id: "veneno", nome: "Veneno", icone: "veneno" } });
@@ -1366,7 +1441,7 @@ async function main() {
     check("cortina: jogador recebe curtain:true sem mapa/tokens/paredes",
       st.curtain === true && st.map === null && st.tokens.length === 0 &&
       st.walls.length === 0 && st.doors.length === 0 && st.areas.length === 0 &&
-      st.drawings.length === 0 &&
+      st.drawings.length === 0 && st.props.length === 0 &&
       !JSON.stringify(st).includes("Zona") && !JSON.stringify(st).includes("Perigo!"));
     check("cortina: handout novo não vaza, antigo continua",
       !st.handouts.some((h) => h.id === "novo") &&
@@ -1392,6 +1467,7 @@ async function main() {
       st.tokens.some((t) => t.id === "tok-ana") &&
       st.areas.some((a) => a.id === "area-persistente") &&
       st.drawings.some((d) => d.id === "texto-persistente") &&
+      st.props.some((p) => p.id === "prop-persistente") &&
       st.handouts.some((h) => h.id === "novo"));
 
     // --- kick bloqueia retorno -------------------------------------------------
@@ -1443,6 +1519,9 @@ async function main() {
       stAna2.drawings.some((d) => d.id === "desenho-persistente") &&
       stAna2.drawings.some((d) => d.id === "texto-persistente" && d.text === "Perigo!") &&
       !JSON.stringify(stAna2).includes("Armadilha aqui"));
+    check("props sobrevivem ao reinício e secreto segue oculto",
+      stAna2.props.some((p) => p.id === "prop-persistente" && p.size === 144) &&
+      !JSON.stringify(stAna2).includes("Armadilha escondida"));
     check("condições do token sobrevivem ao reinício",
       stAna2.tokens.find((t) => t.id === "tok-ana")?.conditions?.length === 3 &&
       !JSON.stringify(stAna2).includes("Emboscada pronta"));

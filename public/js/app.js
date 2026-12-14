@@ -261,6 +261,15 @@
         if (d && d.reaction) window.dispatchEvent(new CustomEvent('frontiers:reaction', { detail: d.reaction }));
       } catch (e) {}
     });
+    es.addEventListener('props', function (ev) {
+      try {
+        var d = JSON.parse(ev.data);
+        if (!state || !d || !Array.isArray(d.props)) return;
+        state = Object.assign({}, state, { props: d.props,
+          revision: d.revision != null ? d.revision : state.revision });
+        listeners.slice().forEach(function (fn) { try { fn(state, 'props'); } catch (e) {} });
+      } catch (e) {}
+    });
     es.addEventListener('drawings', function (ev) {
       try {
         var d = JSON.parse(ev.data);

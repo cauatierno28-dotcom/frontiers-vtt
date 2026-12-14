@@ -13,6 +13,10 @@
   var world = { w: 1600, h: 1000 };
   var mapImg = null, mapImgSrc = null;
   var tokenEls = {};           // id -> elemento
+  var propEls = {};            // id -> elemento do prop
+  var selectedPropId = null, propDragging = null;
+  var propStyle = 'medieval';  // estilo dos props no hub
+  try { propStyle = localStorage.getItem('fvtt:prop-style') === 'cartoon' ? 'cartoon' : 'medieval'; } catch (e) {}
   var selectedId = null;
   var dragging = null;         // {id, dx, dy, lastSent}
   var activeLayer = 'tokens';  // camada de trabalho do mestre: map | tokens | secret
@@ -272,7 +276,7 @@
       }
     }
     var empty = $('#empty-map');
-    empty.hidden = !!(mapImg || (S().tokens || []).length);
+    empty.hidden = !!(mapImg || (S().tokens || []).length || (S().props || []).length);
     if (!empty.hidden) $('#empty-map-text').textContent = isMaster()
       ? 'Mapa vazio. Em “Mais” você importa um mapa, põe tokens e desenha paredes.'
       : 'O mestre ainda está montando o mapa…';
@@ -889,6 +893,7 @@
   }
   function select(id) {
     selectedId = id;
+    if (id && selectedPropId) { selectedPropId = null; var pt = $('#prop-tools'); if (pt) pt.hidden = true; renderProps(); }
     var tools = $('#token-tools'), t = id ? currentToken(id) : null;
     if (!t || isSpectator()) {
       tools.hidden = true; conditionOpen = false; hpOpen = false; lightOpen = false; npcOpen = false;
@@ -1177,6 +1182,171 @@
         ajustarLuz({ on: true, radius: radius }, 'mudar o tamanho da luz');
       });
     });
+  }
+
+  /* ================= props de mapa =================
+     Objetos de cena sob os tokens: medieval/cartoon (SVG próprio) ou imagem
+     importada. Dono e mestre movem/redimensionam/apagam; secreta é do mestre;
+     espectador só vê. Alt+Z desfaz pôr/mover/redimensionar/camada/apagar. */
+  function props() { return S().props || []; }
+  function currentProp(id) {
+    return props().filter(function (p) { return p.id === id; })[0] || null;
+  }
+  function canEditProp(prop) {
+    return !!prop && !isSpectator() && (isMaster() || prop.ownerId === me().id);
+  }
+  function renderProps() {
+    var layer = $('#prop-layer'); if (!layer) return;
+    var lista = props().filter(function (prop) {
+      return isMaster() || prop.layer !== 'secreta';
+    });
+    var seen = {};
+    lista.forEach(function (prop) {
+      seen[prop.id] = true;
+      var el = propEls[prop.id];
+      if (!el) { el = buildProp(prop); propEls[prop.id] = el; layer.appendChild(el); }
+      var size = Math.max(24, Math.min(600, +prop.size || 96));
+      el.style.width = size + 'px'; el.style.height = size + 'px';
+      if (!propDragging || propDragging.id !== prop.id) {
+        el.style.left = prop.x + 'px'; el.style.top = prop.y + 'px';
+      }
+      el.classList.toggle('secret', prop.layer === 'secreta');
+      el.classList.toggle('draggable', canEditProp(prop));
+      el.classList.toggle('selected', prop.id === selectedPropId);
+      el.style.opacity = (prop.layer === 'secreta' && activeLayer !== 'secret') ? .62 : 1;
+      var sig = prop.kind + '|' + prop.style + '|' + (prop.image || '');
+      if (el._sig !== sig) {
+        el._sig = sig;
+        el.innerHTML = '';
+        if (prop.kind === 'imagem' && prop.image) {
+          var img = document.createElement('img');
+          img.src = prop.image; img.alt = ''; img.draggable = false;
+          el.appendChild(img);
+        } else if (window.FrontiersAssets) {
+          el.innerHTML = window.FrontiersAssets.svgProp(prop.kind, prop.style);
+        }
+      }
+      el.title = prop.name || 'Prop';
+      el.setAttribute('aria-label', 'Prop ' + (prop.name || prop.kind) +
+        (prop.layer === 'secreta' ? ' (camada secreta)' : ''));
+    });
+    Object.keys(propEls).forEach(function (id) {
+      if (!seen[id]) {
+        propEls[id].remove(); delete propEls[id];
+        if (selectedPropId === id) selectProp(null);
+      }
+    });
+  }
+  function buildProp(prop) {
+    var el = document.createElement('div');
+    el.className = 'prop'; el.setAttribute('role', 'button'); el.tabIndex = 0;
+    el.addEventListener('pointerdown', function (ev) {
+      if (drawOn || fogOn) return;
+      ev.stopPropagation();
+      if (pingOn) { pingDrag = true; enviarPing(screenToWorld(ev.clientX, ev.clientY)); return; }
+      var atual = currentProp(prop.id); if (!atual) return;
+      selectProp(prop.id);
+      if (!canEditProp(atual) || tool !== 'move' || measureOn) return;
+      el.setPointerCapture(ev.pointerId);
+      var p = screenToWorld(ev.clientX, ev.clientY);
+      propDragging = { id: prop.id, dx: atual.x - p.x, dy: atual.y - p.y,
+        moved: false, lastSent: 0, x: atual.x, y: atual.y,
+        prevX: atual.x, prevY: atual.y, nome: atual.name || 'prop' };
+      el.classList.add('dragging');
+    });
+    el.addEventListener('pointermove', function (ev) {
+      if (!propDragging || propDragging.id !== prop.id) return;
+      var p = screenToWorld(ev.clientX, ev.clientY);
+      var x = p.x + propDragging.dx, y = p.y + propDragging.dy;
+      if (snap && grid().visible) {
+        var g = grid();
+        x = Math.round((x - g.offsetX) / g.size) * g.size + g.offsetX;
+        y = Math.round((y - g.offsetY) / g.size) * g.size + g.offsetY;
+      }
+      propDragging.x = x; propDragging.y = y; propDragging.moved = true;
+      el.style.left = x + 'px'; el.style.top = y + 'px';
+      var agora = Date.now();
+      if (agora - propDragging.lastSent > 160) {
+        propDragging.lastSent = agora;
+        App.api('prop.move', { id: prop.id, x: Math.round(x), y: Math.round(y) })
+          .catch(function () {});
+      }
+    });
+    function endPropDrag() {
+      if (!propDragging || propDragging.id !== prop.id) return;
+      var d = propDragging; propDragging = null;
+      el.classList.remove('dragging');
+      if (d.moved) App.act('prop.move',
+        { id: prop.id, x: Math.round(d.x), y: Math.round(d.y) },
+        'Não consegui mover o prop.').then(function () {
+          registrarDesfazer('mover ' + d.nome, function () {
+            return App.api('prop.move', { id: prop.id,
+              x: Math.round(d.prevX), y: Math.round(d.prevY) });
+          });
+        }).catch(function () {});
+    }
+    el.addEventListener('pointerup', endPropDrag);
+    el.addEventListener('pointercancel', endPropDrag);
+    el.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); selectProp(prop.id); }
+    });
+    return el;
+  }
+  function selectProp(id) {
+    selectedPropId = id;
+    var tools = $('#prop-tools'), prop = id ? currentProp(id) : null;
+    if (!prop || !canEditProp(prop)) {
+      if (tools) tools.hidden = true;
+    } else {
+      if (selectedId) select(null);
+      tools.hidden = false;
+      $('#prop-tools-name').textContent = prop.name || 'Prop';
+      $('#pt-layer').hidden = !isMaster();
+    }
+    renderProps();
+  }
+  function wireProps() {
+    function resizeProp(factor) {
+      var prop = currentProp(selectedPropId); if (!prop) return;
+      var antes = JSON.parse(JSON.stringify(prop));
+      var size = Math.max(24, Math.min(600, Math.round((+prop.size || 96) * factor)));
+      App.act('prop.move', { id: prop.id, x: prop.x, y: prop.y, size: size },
+        'Não consegui redimensionar o prop.').then(function () {
+          registrarDesfazer('redimensionar ' + (antes.name || 'prop'), function () {
+            return App.api('prop.move', { id: antes.id, x: antes.x, y: antes.y,
+              size: antes.size });
+          });
+        }).catch(function () {});
+    }
+    $('#pt-bigger').addEventListener('click', function () { resizeProp(1.25); });
+    $('#pt-smaller').addEventListener('click', function () { resizeProp(0.8); });
+    $('#pt-layer').addEventListener('click', function () {
+      var prop = currentProp(selectedPropId); if (!prop) return;
+      var antes = JSON.parse(JSON.stringify(prop));
+      var next = prop.layer === 'secreta' ? 'publica' : 'secreta';
+      App.act('prop.move', { id: prop.id, x: prop.x, y: prop.y, layer: next },
+        'Não consegui trocar a camada do prop.').then(function () {
+          registrarDesfazer('trocar camada de ' + (antes.name || 'prop'), function () {
+            return App.api('prop.move', { id: antes.id, x: antes.x, y: antes.y,
+              layer: antes.layer });
+          });
+          App.toast(next === 'secreta' ? 'Prop escondido na camada secreta.'
+            : 'Prop visível pra mesa.');
+        }).catch(function () {});
+    });
+    $('#pt-remove').addEventListener('click', function () {
+      var prop = currentProp(selectedPropId); if (!prop) return;
+      if (!confirm('Remover o prop ' + (prop.name || '') + ' do mapa?')) return;
+      var copia = JSON.parse(JSON.stringify(prop));
+      App.act('prop.remove', { id: prop.id }, 'Não consegui remover o prop.')
+        .then(function () {
+          registrarDesfazer('remover ' + (copia.name || 'prop'), function () {
+            return App.api('prop.add', copia);
+          });
+          selectProp(null);
+        }).catch(function () {});
+    });
+    $('#pt-close').addEventListener('click', function () { selectProp(null); });
   }
 
   /* ================= portas ================= */
@@ -2670,7 +2840,7 @@
     var sig = JSON.stringify([master, isSpectator(), members().map(function (m) { return m.id + m.role; }),
       (st.handouts || []).map(function (h) { return h.id + clueKind(h) + JSON.stringify(h.revealedTo || []); }),
       st.curtain, normWeather(st.weather), weatherOn, JSON.stringify(st.calendar || null), JSON.stringify(st.journal || null), st.public, grid(), activeLayer, tool, visionOn(),
-      !!(st.music && (st.music.url || st.music.src || typeof st.music === 'string')), JSON.stringify(st.shop || {}), meuDinheiro(), !!(st.ambience && st.ambience.url), st.ambience && st.ambience.name]);
+      !!(st.music && (st.music.url || st.music.src || typeof st.music === 'string')), JSON.stringify(st.shop || {}), meuDinheiro(), !!(st.ambience && st.ambience.url), st.ambience && st.ambience.name, propStyle]);
     if (!force && sig === hubSig) return;
     var focused = document.activeElement;
     if (!force && focused && $('#drawer-more').contains(focused) &&
@@ -2748,6 +2918,20 @@
       html += '<section class="hub-section"><h3>Marcadores</h3>' +
         '<p class="muted" style="margin:.2rem 0">Ícones de condição e magia: um toque põe no centro da sua tela. Depois arrasta.</p>' +
         grade(A.ICONES, 'icone') + '</section>';
+    }
+
+    if (!isSpectator() && window.FrontiersAssets) {
+      var PA = window.FrontiersAssets;
+      html += '<section class="hub-section"><h3>Props de mapa</h3>' +
+        segRow('hub-prop-style', [['medieval', 'Medieval'], ['cartoon', 'Cartoon']], propStyle) +
+        '<p class="muted" style="margin:.2rem 0">Baú, fogueira, mesa e companhia: um toque põe no centro da sua tela. Depois arrasta, aumenta, diminui ou apaga tocando nele.</p>' +
+        '<div class="prop-grid">' + PA.PROPS.map(function (prop) {
+          return '<button type="button" class="prop-btn" data-prop-add="' + esc(prop.id) +
+            '" aria-label="Pôr ' + esc(prop.nome) + ' no mapa" data-label="' + esc(prop.nome) +
+            '" title="' + esc(prop.nome) + '">' + PA.svgProp(prop.id, propStyle) + '</button>';
+        }).join('') + '</div>' +
+        '<div class="hub-row">' + fileBtn('hub-prop-file', 'Imagem minha como prop', 'image/*') + '</div>' +
+        '<p class="muted" style="margin:.2rem 0">PNG com fundo transparente fica melhor. A imagem entra como objeto da cena, igual aos outros props.</p></section>';
     }
 
     // cartas de pista
@@ -3072,6 +3256,66 @@
           openDrawer(null);
         } catch (e) { App.toast(e.message || 'Não consegui pôr na mesa.'); }
       });
+    });
+
+    segWire('hub-prop-style', function (v) {
+      propStyle = v === 'cartoon' ? 'cartoon' : 'medieval';
+      try { localStorage.setItem('fvtt:prop-style', propStyle); } catch (e) {}
+      buildHub(true);
+    });
+    $$('[data-prop-add]').forEach(function (b) {
+      b.addEventListener('click', async function () {
+        var A = window.FrontiersAssets; if (!A) return;
+        var kind = b.getAttribute('data-prop-add');
+        var item = A.PROPS.filter(function (x) { return x.id === kind; })[0];
+        if (!item) return;
+        var c = centerWorld();
+        try {
+          var criado = await App.api('prop.add', {
+            kind: kind, style: propStyle, name: item.nome,
+            x: Math.round(c.x), y: Math.round(c.y),
+            size: Math.round(grid().size * 1.5),
+            layer: isMaster() && activeLayer === 'secret' ? 'secreta' : 'publica'
+          });
+          var criadoId = criado.propId || (criado.prop && criado.prop.id);
+          if (criadoId) registrarDesfazer('colocar ' + item.nome, function () {
+            return App.api('prop.remove', { id: criadoId });
+          });
+          App.toast(item.nome + ' entrou no mapa' +
+            (isMaster() && activeLayer === 'secret' ? ' (camada secreta)' : '') + '.');
+          openDrawer(null);
+        } catch (e) { App.toast(e.message || 'Não consegui pôr o prop.'); }
+      });
+    });
+    on('hub-prop-file', 'change', async function (ev) {
+      var f = ev.target.files[0]; if (!f) return;
+      var nome = f.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim().slice(0, 60) || 'Prop';
+      try {
+        var imagem;
+        if (/image\/(png|webp|svg\+xml)/.test(f.type) && f.size <= 650000) {
+          imagem = await new Promise(function (resolve, reject) {
+            var reader = new FileReader();
+            reader.onload = function () { resolve(reader.result); };
+            reader.onerror = reject;
+            reader.readAsDataURL(f);
+          });
+        } else {
+          imagem = await readImage(f, 512, .88);
+        }
+        var c = centerWorld();
+        var criado = await App.api('prop.add', {
+          kind: 'imagem', style: 'propria', name: nome, image: imagem,
+          x: Math.round(c.x), y: Math.round(c.y),
+          size: Math.round(grid().size * 1.5),
+          layer: isMaster() && activeLayer === 'secret' ? 'secreta' : 'publica'
+        });
+        var criadoId = criado.propId || (criado.prop && criado.prop.id);
+        if (criadoId) registrarDesfazer('colocar ' + nome, function () {
+          return App.api('prop.remove', { id: criadoId });
+        });
+        App.toast(nome + ' entrou no mapa como prop.');
+        openDrawer(null);
+      } catch (e) { App.toast(e.message || 'Não consegui importar essa imagem como prop.'); }
     });
 
     $$('[data-handout-view]').forEach(function (b) {
@@ -3426,7 +3670,7 @@
       if (Object.keys(pointers).length < 2) pinch = null;
       if (!Object.keys(pointers).length) { panStart = null; stage.classList.remove('panning'); }
       if (wasTap && ev.type === 'pointerup' && !drawOn) {
-        if (!stageTap(screenToWorld(ev.clientX, ev.clientY))) select(null);
+        if (!stageTap(screenToWorld(ev.clientX, ev.clientY))) { select(null); selectProp(null); }
       }
       tapStart = null;
     }
@@ -3466,6 +3710,7 @@
     renderTop();
     drawMap();
     renderTokens();
+    renderProps();
     renderAreas();
     renderDrawings();
     renderDoors();
@@ -3667,6 +3912,7 @@
     wirePing();
     wireDraw();
     wireReactions();
+    wireProps();
     atualizarUndo();
     App.onState(render);
     render();

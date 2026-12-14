@@ -1,5 +1,5 @@
 /* Frontiers VTT — pacote de assets de mesa (arte própria em SVG).
-   Ícones de condição/magia (objetos de mesa ficam para depois, a pedido do Cauã).
+   Ícones de condição/magia e props de mapa em dois estilos.
    Só o necessário: um toque põe a peça na mesa, sem poluir a navegação. */
 const FrontiersAssets = (() => {
   const INK = '#241433';
@@ -62,6 +62,162 @@ const FrontiersAssets = (() => {
   const dataUrl = (svg) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 
 
+  /* Props de mapa: arte própria em SVG, dois estilos p/ gostos diferentes.
+     Medieval = madeira/pedra/ferro gastos, traço fino. Cartoon = cores vivas,
+     contorno grosso e brilho. Sem prometer ilustração humana: é vetor limpo. */
+  const PROPS = [
+    { id: 'bau', nome: 'Baú' }, { id: 'fogueira', nome: 'Fogueira' },
+    { id: 'mesa', nome: 'Mesa' }, { id: 'barril', nome: 'Barril' },
+    { id: 'arvore', nome: 'Árvore' }, { id: 'pedra', nome: 'Pedra' },
+    { id: 'porta', nome: 'Porta' }, { id: 'armadilha', nome: 'Armadilha' },
+  ];
+  const ESTILOS_PROP = [
+    { id: 'medieval', nome: 'Medieval' }, { id: 'cartoon', nome: 'Cartoon' },
+  ];
+  function svgProp(id, estilo) {
+    const cartoon = estilo === 'cartoon';
+    const P = cartoon
+      ? { ink: '#241433', sw: 7, wood: '#d97b36', wood2: '#f2a65a', wood3: '#a8551f',
+          metal: '#b9c4d6', metal2: '#7f8ca3', gold: '#ffd166', stone: '#a7b4c8',
+          stone2: '#7d8ca3', leaf: '#35b558', leaf2: '#7ee081', leaf3: '#1f7a3d',
+          red: '#ef476f', flame: '#ff8c42', flame2: '#ffd166', cream: '#fff3d6' }
+      : { ink: '#2a1a12', sw: 4, wood: '#7a4a2b', wood2: '#9a6538', wood3: '#54301a',
+          metal: '#8a8f98', metal2: '#5d6169', gold: '#c9a227', stone: '#7c828c',
+          stone2: '#565c66', leaf: '#3f6b3a', leaf2: '#5c8a4d', leaf3: '#2c4a28',
+          red: '#8e3b32', flame: '#d96f26', flame2: '#e8b34b', cream: '#e8dcc0' };
+    const s = ' stroke="' + P.ink + '" stroke-width="' + P.sw +
+      '" stroke-linejoin="round" stroke-linecap="round"';
+    const sombra = '<ellipse cx="100" cy="172" rx="62" ry="12" fill="#000" opacity=".28"/>';
+    const brilho = cartoon
+      ? '<ellipse cx="72" cy="58" rx="20" ry="9" fill="#fff" opacity=".35" transform="rotate(-24 72 58)"/>' : '';
+    const arte = {
+      bau: sombra +
+        '<path d="M38 96 a62 42 0 0 1 124 0 Z" fill="' + P.wood2 + '"' + s + '/>' +
+        '<rect x="34" y="94" width="132" height="68" rx="10" fill="' + P.wood + '"' + s + '/>' +
+        '<path d="M34 116h132M62 62v100M138 62v100" fill="none" stroke="' + P.wood3 +
+          '" stroke-width="' + (P.sw + 2) + '"/>' +
+        '<rect x="54" y="58" width="16" height="104" fill="' + P.metal2 + '"' + s + '/>' +
+        '<rect x="130" y="58" width="16" height="104" fill="' + P.metal2 + '"' + s + '/>' +
+        '<rect x="84" y="88" width="32" height="38" rx="7" fill="' + P.gold + '"' + s + '/>' +
+        '<circle cx="100" cy="104" r="7" fill="' + P.ink + '"/>' +
+        '<rect x="97" y="104" width="6" height="13" rx="3" fill="' + P.ink + '"/>' + brilho,
+      fogueira: sombra +
+        '<g fill="' + P.stone + '"' + s + '>' +
+        '<circle cx="48" cy="154" r="15"/><circle cx="76" cy="166" r="16"/>' +
+        '<circle cx="108" cy="168" r="15"/><circle cx="138" cy="160" r="16"/>' +
+        '<circle cx="156" cy="142" r="13"/><circle cx="42" cy="136" r="12"/></g>' +
+        '<g fill="' + P.wood + '"' + s + '>' +
+        '<rect x="52" y="138" width="96" height="18" rx="9" transform="rotate(14 100 147)"/>' +
+        '<rect x="52" y="138" width="96" height="18" rx="9" transform="rotate(-16 100 147)"/></g>' +
+        '<circle cx="58" cy="132" r="8" fill="' + P.cream + '"' + s + '/>' +
+        '<circle cx="143" cy="132" r="8" fill="' + P.cream + '"' + s + '/>' +
+        '<path d="M100 30 C122 66 140 84 132 116 C126 140 112 150 100 150 ' +
+          'C88 150 74 140 68 116 C60 84 80 64 100 30 Z" fill="' + P.flame + '"' + s + '/>' +
+        '<path d="M100 74 C114 94 120 106 114 124 C110 138 90 138 86 124 ' +
+          'C80 106 88 92 100 74 Z" fill="' + P.flame2 + '"/>' +
+        '<circle cx="66" cy="58" r="5" fill="' + P.flame2 + '"/>' +
+        '<circle cx="136" cy="44" r="4" fill="' + P.flame + '"/>' +
+        '<circle cx="122" cy="76" r="3.5" fill="' + P.flame2 + '"/>',
+      mesa: sombra +
+        '<path d="M28 82 L172 82 L156 108 L44 108 Z" fill="' + P.wood2 + '"' + s + '/>' +
+        '<rect x="44" y="108" width="112" height="14" fill="' + P.wood3 + '"' + s + '/>' +
+        '<path d="M54 122 L48 168 M146 122 L152 168" stroke="' + P.wood +
+          '" stroke-width="15" stroke-linecap="round"/>' +
+        '<path d="M54 122 L48 168 M146 122 L152 168" fill="none" stroke="' + P.ink +
+          '" stroke-width="3" stroke-linecap="round" opacity=".45"/>' +
+        '<rect x="62" y="58" width="38" height="24" rx="4" fill="' + P.red + '"' + s +
+          ' transform="rotate(-6 81 70)"/>' +
+        '<path d="M68 64h26M68 72h20" stroke="' + P.cream + '" stroke-width="4" stroke-linecap="round"/>' +
+        '<path d="M126 52h20v26h-20z" fill="' + P.metal + '"' + s + '/>' +
+        '<path d="M146 58c10-2 12 12 0 14" fill="none"' + s + '/>' +
+        '<path d="M128 52c4-6 14-6 16 0" fill="' + P.cream + '"/>' + brilho,
+      barril: sombra +
+        '<path d="M58 42 C44 84 44 122 58 164 L142 164 C156 122 156 84 142 42 Z" fill="' +
+          P.wood + '"' + s + '/>' +
+        '<ellipse cx="100" cy="42" rx="42" ry="12" fill="' + P.wood2 + '"' + s + '/>' +
+        '<path d="M78 34 C68 82 68 124 78 172 M100 32v140 M122 34 C132 82 132 124 122 172" ' +
+          'fill="none" stroke="' + P.wood3 + '" stroke-width="' + (P.sw + 1) + '"/>' +
+        '<path d="M50 76 C76 88 124 88 150 76 L150 94 C124 106 76 106 50 94 Z" fill="' +
+          P.metal2 + '"' + s + '/>' +
+        '<path d="M50 128 C76 140 124 140 150 128 L148 146 C122 157 78 157 52 146 Z" fill="' +
+          P.metal2 + '"' + s + '/>' +
+        '<circle cx="100" cy="86" r="5" fill="' + P.gold + '"/>' + brilho,
+      arvore: sombra +
+        '<path d="M92 168 C94 138 92 118 84 98 L72 78 M108 168 C106 140 110 120 120 100 ' +
+          'L132 82 M100 168 L100 104" fill="none" stroke="' + P.wood3 +
+          '" stroke-width="17" stroke-linecap="round"/>' +
+        '<path d="M92 168 C94 138 92 118 84 98 M108 168 C106 140 110 120 120 100" fill="none" stroke="' +
+          P.wood + '" stroke-width="9" stroke-linecap="round"/>' +
+        '<g fill="' + P.leaf + '"' + s + '>' +
+        '<circle cx="62" cy="76" r="34"/><circle cx="100" cy="52" r="40"/>' +
+        '<circle cx="138" cy="76" r="34"/><circle cx="80" cy="92" r="30"/>' +
+        '<circle cx="122" cy="92" r="30"/></g>' +
+        '<g fill="' + P.leaf2 + '"><circle cx="84" cy="48" r="17"/>' +
+        '<circle cx="126" cy="66" r="14"/><circle cx="62" cy="82" r="12"/></g>' +
+        '<g fill="' + P.leaf3 + '" opacity=".55"><circle cx="104" cy="96" r="15"/>' +
+        '<circle cx="140" cy="94" r="11"/></g>' +
+        (cartoon
+          ? '<g fill="' + P.red + '"><circle cx="74" cy="70" r="7"/><circle cx="118" cy="44" r="7"/>' +
+            '<circle cx="136" cy="88" r="7"/><circle cx="96" cy="84" r="6"/></g>'
+          : '<g fill="' + P.gold + '" opacity=".8"><circle cx="74" cy="70" r="4"/>' +
+            '<circle cx="128" cy="58" r="4"/></g>'),
+      pedra: sombra +
+        '<path d="M34 164 L48 104 L86 72 L128 82 L162 122 L168 164 Z" fill="' +
+          P.stone + '"' + s + '/>' +
+        '<path d="M48 104 L86 72 L96 164 L34 164 Z" fill="' + P.stone2 + '" opacity=".55"/>' +
+        '<path d="M86 72 L128 82 L118 124 L84 112 Z" fill="#fff" opacity=".16"/>' +
+        '<path d="M96 92 L88 118 L104 132 M126 96 L116 120" fill="none" stroke="' + P.ink +
+          '" stroke-width="3.5" stroke-linecap="round" opacity=".55"/>' +
+        '<path d="M132 164 L146 122 L168 138 L172 164 Z" fill="' + P.stone2 + '"' + s + '/>' +
+        '<path d="M52 164 L40 136 L62 128 L72 164 Z" fill="' + P.stone + '"' + s + '/>' +
+        '<g fill="' + P.leaf2 + '"><ellipse cx="70" cy="92" rx="16" ry="7"/>' +
+        '<ellipse cx="132" cy="108" rx="13" ry="6"/></g>' +
+        (cartoon
+          ? '<path d="M150 84 l8-24 10 22-9 12z" fill="#8b6cff"' + s + '/>' +
+            '<path d="M158 60v36" stroke="#d9ccff" stroke-width="4"/>'
+          : '<path d="M150 96 l6-18 8 16-7 10z" fill="#6d5aa8"' + s + '/>'),
+      porta: sombra +
+        '<path d="M42 172 L42 76 C42 42 70 24 100 24 C130 24 158 42 158 76 L158 172 ' +
+          'L138 172 L138 78 C138 56 122 44 100 44 C78 44 62 56 62 78 L62 172 Z" fill="' +
+          P.stone + '"' + s + '/>' +
+        '<path d="M62 172 L62 78 C62 56 78 44 100 44 C122 44 138 56 138 78 L138 172 Z" fill="' +
+          P.wood + '"' + s + '/>' +
+        '<path d="M82 50v122M100 44v128M118 50v122" stroke="' + P.wood3 +
+          '" stroke-width="' + (P.sw + 1) + '"/>' +
+        '<path d="M62 92h76M62 140h76" stroke="' + P.metal2 + '" stroke-width="11"/>' +
+        '<g fill="' + P.gold + '"><circle cx="72" cy="92" r="4"/><circle cx="128" cy="92" r="4"/>' +
+        '<circle cx="72" cy="140" r="4"/><circle cx="128" cy="140" r="4"/></g>' +
+        '<circle cx="124" cy="116" r="11" fill="none" stroke="' + P.gold +
+          '" stroke-width="6"/>' +
+        '<circle cx="124" cy="104" r="6" fill="' + P.metal2 + '"' + s + '/>' +
+        '<path d="M30 172h140" stroke="' + P.stone2 + '" stroke-width="10" stroke-linecap="round"/>',
+      armadilha: sombra +
+        '<ellipse cx="100" cy="150" rx="70" ry="20" fill="' + P.stone2 + '"' + s + '/>' +
+        '<ellipse cx="100" cy="146" rx="52" ry="14" fill="' + P.metal2 + '"' + s + '/>' +
+        '<circle cx="100" cy="146" r="17" fill="' + P.metal + '"' + s + '/>' +
+        '<circle cx="100" cy="146" r="7" fill="' + P.red + '"' + s + '/>' +
+        '<path d="M42 146 C42 104 66 78 100 78 C134 78 158 104 158 146" fill="none" stroke="' +
+          P.metal + '" stroke-width="13" stroke-linecap="round"/>' +
+        '<path d="M42 146 C42 104 66 78 100 78 C134 78 158 104 158 146" fill="none" stroke="' +
+          P.ink + '" stroke-width="3" opacity=".5"/>' +
+        '<g fill="' + P.cream + '"' + s + '>' +
+        '<path d="M56 112 l12 20 10-24z"/><path d="M82 88 l8 24 12-22z"/>' +
+        '<path d="M112 86 l4 26 14-20z"/><path d="M136 108 l-2 26 16-16z"/></g>' +
+        '<path d="M158 150 C176 158 178 170 164 176" fill="none" stroke="' + P.metal2 +
+          '" stroke-width="7" stroke-linecap="round" stroke-dasharray="3 9"/>' +
+        (cartoon
+          ? '<path d="M100 24 l22 36h-44z" fill="' + P.gold + '"' + s + '/>' +
+            '<path d="M100 38v11" stroke="' + P.ink + '" stroke-width="6" stroke-linecap="round"/>' +
+            '<circle cx="100" cy="55" r="3.5" fill="' + P.ink + '"/>'
+          : '<circle cx="100" cy="44" r="13" fill="none" stroke="' + P.red +
+            '" stroke-width="4"/><path d="M92 44h16M100 36v16" stroke="' + P.red +
+            '" stroke-width="4" stroke-linecap="round"/>'),
+    };
+    if (!arte[id]) return '';
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" role="img">' +
+      arte[id] + '</svg>';
+  }
+
   /* Reações pixel art do próprio Cauã (BaKz), embutidas em base64 pequeno:
      10 PNGs transparentes de ~3 KB cada. */
   const REACOES = [
@@ -77,7 +233,7 @@ const FrontiersAssets = (() => {
     { id: 'decepcionado', nome: 'Decepcionado', img: 'data:image/png;base64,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' },
   ];
 
-  return { ICONES, REACOES, svgIcone, dataUrl };
+  return { ICONES, PROPS, ESTILOS_PROP, REACOES, svgIcone, svgProp, dataUrl };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = FrontiersAssets;

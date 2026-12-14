@@ -36,4 +36,21 @@ teste('dataUrl pronta para token', () => {
   assert.ok(url.length < 900000, 'cabe no teto do servidor');
 });
 
+teste('props: 8 objetos nos dois estilos, SVG válido', () => {
+  assert.equal(A.PROPS.map((p) => p.id).join(','),
+    'bau,fogueira,mesa,barril,arvore,pedra,porta,armadilha');
+  assert.equal(A.ESTILOS_PROP.map((e) => e.id).join(','), 'medieval,cartoon');
+  for (const prop of A.PROPS) {
+    for (const estilo of ['medieval', 'cartoon']) {
+      const svg = A.svgProp(prop.id, estilo);
+      assert.ok(svg.startsWith('<svg') && svg.endsWith('</svg>'), prop.id + '/' + estilo);
+      assert.ok(!/NaN|undefined/.test(svg), prop.id + '/' + estilo);
+      assert.ok(svg.length > 400, prop.id + '/' + estilo + ' tem arte de verdade');
+    }
+    assert.notEqual(A.svgProp(prop.id, 'medieval'), A.svgProp(prop.id, 'cartoon'),
+      prop.id + ' muda de verdade entre estilos');
+  }
+  assert.equal(A.svgProp('nao-existe', 'medieval'), '');
+});
+
 console.log('\n' + passaram + ' testes de assets passaram.');

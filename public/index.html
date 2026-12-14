@@ -8,7 +8,7 @@
 <title>Frontiers VTT</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M32 6c10 12 20 20 20 32a20 20 0 1 1-40 0C12 26 22 18 32 6z' fill='%231a1030' stroke='%237b5cff' stroke-width='3'/%3E%3Ccircle cx='25' cy='38' r='3.4' fill='%23fff'/%3E%3Ccircle cx='39' cy='38' r='3.4' fill='%23fff'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="/css/app.css?v=21">
+<link rel="stylesheet" href="/css/app.css?v=22">
 <link rel="stylesheet" href="/css/ficha.css?v=2">
 <link rel="stylesheet" href="/css/dados.css?v=1">
 </head>
@@ -106,6 +106,7 @@
       <canvas id="map-canvas"></canvas>
       <svg id="area-layer" aria-label="Régua e áreas de magia"></svg>
       <svg id="draw-layer" aria-label="Desenhos e textos no mapa"></svg>
+      <div id="prop-layer"></div>
       <div id="door-layer"></div>
       <div id="token-layer"></div>
       <div id="ping-layer" aria-hidden="true"></div>
@@ -215,6 +216,16 @@
     <button type="button" class="icon-btn" id="tt-close" aria-label="Fechar ações do token" data-label="Fechar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
   </div>
 
+  <!-- prop selecionado -->
+  <div id="prop-tools" hidden role="toolbar" aria-label="Ações do prop selecionado">
+    <span id="prop-tools-name"></span>
+    <button type="button" class="icon-btn" id="pt-bigger" aria-label="Aumentar prop" data-label="Maior"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 9v6M9 12h6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+    <button type="button" class="icon-btn" id="pt-smaller" aria-label="Diminuir prop" data-label="Menor"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9 12h6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+    <button type="button" class="icon-btn master-only" id="pt-layer" aria-label="Mover prop para camada secreta ou visível" data-label="Camada"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 4.5-9 4.5-9-4.5L12 4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M3.5 13.5L12 17.7l8.5-4.2M3.5 17.5L12 21.7l8.5-4.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" transform="translate(0,-2.4)"/></svg></button>
+    <button type="button" class="icon-btn danger" id="pt-remove" aria-label="Remover prop" data-label="Remover"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13M10.5 11v5M13.5 11v5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <button type="button" class="icon-btn" id="pt-close" aria-label="Fechar ações do prop" data-label="Fechar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+  </div>
+
   <!-- condições do token selecionado (mesa.js monta os símbolos) -->
   <div id="condition-panel" hidden role="toolbar" aria-label="Condições do token"></div>
 
@@ -319,9 +330,9 @@
 
 <div id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="/js/app.js?v=15" defer></script>
-<script src="/js/assets.js?v=2" defer></script>
-<script src="/js/mesa.js?v=25" defer></script>
+<script src="/js/app.js?v=16" defer></script>
+<script src="/js/assets.js?v=3" defer></script>
+<script src="/js/mesa.js?v=26" defer></script>
 <script src="/js/ficha.js?v=4" defer></script>
 <script src="/js/dados.js?v=1" defer></script>
 </body>

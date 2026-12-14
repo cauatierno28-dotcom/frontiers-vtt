@@ -164,4 +164,16 @@ teste('diário duplo: resumo da mesa + pessoal privado', () => {
   assert.ok(css.includes('.journal-summary') && css.includes('.journal-entry'));
 });
 
+teste('props: grade medieval/cartoon, imagem própria e Alt+Z', () => {
+  assert.ok(html.includes('id="prop-layer"') && html.includes('id="prop-tools"'));
+  assert.ok(js.includes('function renderProps') && js.includes('function selectProp') &&
+    js.includes('function wireProps'));
+  assert.ok(js.includes('hub-prop-style') && js.includes('data-prop-add') &&
+    js.includes('hub-prop-file') && js.includes('Imagem minha como prop'));
+  assert.ok(js.includes("'prop.add'") && js.includes("'prop.move'") &&
+    js.includes("'prop.remove'") && js.includes('registrarDesfazer'));
+  assert.ok(css.includes('.prop{') && css.includes('.prop-grid') &&
+    css.includes('#prop-tools'));
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');

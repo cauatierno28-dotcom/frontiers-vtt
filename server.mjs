@@ -128,6 +128,7 @@ function novaSala(name, pub) {
     shop: { items: [], sales: [] }, // loja simples: itens do mestre + vendas (só mestre vê)
     areas: [], // áreas de magia {id,ownerId,shape,x,y,x2,y2,layer,label}
     drawings: [], // desenho/texto no mapa {id,kind,ownerId,layer,color,points?|text,x,y}
+    props: [], // objetos de cena {id,ownerId,kind,style,name,image,x,y,size,layer}
     processed: {}, // "memberId:clientId" -> {revision,type,...ids} (idempotência)
   };
 }
@@ -212,6 +213,7 @@ function carregar() {
       room.handouts ||= []; room.sheets ||= {}; room.chat ||= [];
       room.rolls ||= []; room.processed ||= {}; room.areas ||= [];
       room.drawings = normalizarDesenhos(room.drawings);
+      room.props = normalizarProps(room.props);
       if (!isObj(room.initiative) || !Array.isArray(room.initiative.entries))
         room.initiative = { round: 1, turnId: null, entries: [], call: null };
       room.initiative.call ??= null;
@@ -560,6 +562,61 @@ function desenhosPara(member, room) {
   return (room.drawings || []).filter((d) => desenhoVisivel(member, room, d)).map(clone);
 }
 
+// ------------------------------------------------------- props de mapa
+// Objeto de cena (baú, fogueira, mesa... ou imagem importada). Guardado na
+// sala com dono e camada: secreta/cortina filtram igual a token/desenho.
+const TIPOS_PROP = new Set(["bau", "fogueira", "mesa", "barril", "arvore",
+  "pedra", "porta", "armadilha", "imagem"]);
+const ESTILOS_PROP = new Set(["medieval", "cartoon", "propria"]);
+const MAX_PROPS = 200;
+const MAX_PROPS_POR_PESSOA = 100;
+
+function imagemPropValida(v) {
+  return typeof v === "string" && v.length <= 900000 &&
+    /^(data:image\/(png|jpe?g|webp|svg\+xml)[;,]|https?:\/\/|\/)/.test(v);
+}
+function normalizarProp(bruto) {
+  if (!isObj(bruto)) return null;
+  const id = str(bruto.id, 80), ownerId = str(bruto.ownerId, 80);
+  const kind = semAcento(bruto.kind ?? bruto.tipo ?? "");
+  if (!id || !ownerId || !TIPOS_PROP.has(kind)) return null;
+  let style = semAcento(bruto.style ?? bruto.estilo ?? "");
+  if (kind === "imagem") style = "propria";
+  else if (!ESTILOS_PROP.has(style) || style === "propria") return null;
+  const image = bruto.image ?? bruto.img ?? null;
+  if (kind === "imagem" && !imagemPropValida(image)) return null;
+  if (kind !== "imagem" && image !== null && !imagemPropValida(image)) return null;
+  const x = coordenadaMapa(bruto.x), y = coordenadaMapa(bruto.y);
+  const size = intIn(bruto.size ?? bruto.tamanho ?? 96, 24, 600);
+  if (x === null || y === null || size === null) return null;
+  return { id, ownerId, kind, style,
+    name: str(bruto.name ?? bruto.nome, 60) || kind,
+    image: kind === "imagem" ? image : null,
+    ownerName: typeof bruto.ownerName === "string" ? bruto.ownerName.slice(0, 40) : "",
+    x, y, size, layer: camadaDe(bruto),
+    createdAt: typeof bruto.createdAt === "string" ? bruto.createdAt : now() };
+}
+function normalizarProps(lista) {
+  if (!Array.isArray(lista)) return [];
+  const vistos = new Set(); const out = [];
+  for (const item of lista) {
+    const prop = normalizarProp(item);
+    if (!prop || vistos.has(prop.id)) continue;
+    vistos.add(prop.id); out.push(prop);
+    if (out.length >= MAX_PROPS) break;
+  }
+  return out;
+}
+function propVisivel(member, room, prop) {
+  if (ehMestre(member)) return true;
+  if (room.curtain) return false;
+  return prop.layer !== "secreta";
+}
+function propsPara(member, room) {
+  return normalizarProps(room.props)
+    .filter((prop) => propVisivel(member, room, prop)).map(clone);
+}
+
 function normalizarNevoa(bruto) {
   if (!isObj(bruto)) return { on: false, cells: [] };
   const vistas = new Set(); const cells = [];
@@ -813,6 +870,7 @@ function estadoPara(member, room) {
     shop: lojaPara(member, room),
     areas: areasPara(member, room),
     drawings: desenhosPara(member, room),
+    props: propsPara(member, room),
   };
 }
 
@@ -2480,6 +2538,66 @@ function aplicarAcao(room, member, type, payload) {
       return respostaDesenhos({ drawing: clone(existente), drawingId: id });
     }
 
+    case "prop.add":
+    case "prop.move":
+    case "prop.remove": {
+      room.props = normalizarProps(room.props);
+      const respostaProps = (extra = {}) => ({
+        resposta: { props: propsPara(member, room), ...extra },
+        evento: "props",
+        montar: (m) => ({ props: propsPara(m, room) }),
+      });
+      const bruto = isObj(payload.prop) ? payload.prop : payload;
+      const id = str(bruto.id ?? payload.propId, 80) ||
+        (type === "prop.add" ? uid() : null);
+      if (!id) throw bad("Prop precisa de id.");
+      const existente = room.props.find((prop) => prop.id === id) || null;
+      if (type === "prop.add") {
+        if (existente) throw new HttpError(409, "Já existe um prop com esse id.", "conflito");
+        if (room.props.length >= MAX_PROPS) {
+          throw bad(`Props demais na mesa (máx. ${MAX_PROPS}). Apaga algum antes.`);
+        }
+        if (room.props.filter((prop) => prop.ownerId === member.id).length >=
+            MAX_PROPS_POR_PESSOA) {
+          throw bad(`Você já tem ${MAX_PROPS_POR_PESSOA} props na mesa. Apaga algum antes.`);
+        }
+        const layer = camadaDe(bruto);
+        if (layer === "secreta" && !mestre) {
+          throw forbidden("Só o mestre põe prop na camada secreta.");
+        }
+        // Dono forçado: ninguém põe prop em nome de outra pessoa (Alt+Z recoloca o próprio).
+        const prop = normalizarProp({ ...bruto, id, ownerId: member.id,
+          ownerName: member.name, layer, createdAt: now() });
+        if (!prop) {
+          throw bad("Prop inválido: tipo/estilo conhecido ou imagem PNG/JPG/WebP/SVG de até ~900 KB, tamanho 24–600.");
+        }
+        room.props.push(prop);
+        return respostaProps({ prop: clone(prop), propId: id });
+      }
+      if (!existente) throw notFound("Prop não encontrado.");
+      if (!mestre && existente.layer === "secreta") {
+        throw forbidden("Prop da camada secreta é só do mestre.");
+      }
+      if (!mestre && existente.ownerId !== member.id) {
+        throw forbidden("Jogador só move/apaga o próprio prop.");
+      }
+      if (type === "prop.remove") {
+        room.props = room.props.filter((prop) => prop.id !== id);
+        return respostaProps({ propId: id });
+      }
+      // prop.move: posição, tamanho (redimensionar), nome e camada (mestre).
+      const atualizado = normalizarProp({ ...existente, ...bruto, id,
+        ownerId: existente.ownerId, ownerName: existente.ownerName,
+        kind: existente.kind, style: existente.style, image: existente.image,
+        createdAt: existente.createdAt });
+      if (!atualizado) throw bad("Prop inválido: confira posição e tamanho (24–600).");
+      if (atualizado.layer === "secreta" && !mestre) {
+        throw forbidden("Só o mestre põe prop na camada secreta.");
+      }
+      Object.assign(existente, atualizado);
+      return respostaProps({ prop: clone(existente), propId: id });
+    }
+
     case "reaction": {
       // Reação rápida efêmera: flutua na tela de todos e some. Não grava
       // na campanha nem consome revisão (a rota trata fora da persistência).
@@ -2797,7 +2915,7 @@ async function rotaApi(req, res, url, partes) {
       const registro = { revision: room.revision, type, ...resultado.resposta };
       if (chave) {
         // Guarda só o resumo (ids/revisão), sem conteúdo que possa vazar depois.
-        const { message, messages, roll, token, sheet, handout, map, walls, doors, initiative, groupRoll, fog, clocks, clock, macros, macro, macroUses, macroUse, entry, areas, area, drawings, drawing, ...resumo } = registro;
+        const { message, messages, roll, token, sheet, handout, map, walls, doors, initiative, groupRoll, fog, clocks, clock, macros, macro, macroUses, macroUse, entry, areas, area, drawings, drawing, props, prop, ...resumo } = registro;
         room.processed[chave] = resumo;
         const chaves = Object.keys(room.processed);
         if (chaves.length > MAX_PROCESSED) {
