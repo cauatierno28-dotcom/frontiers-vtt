@@ -8,7 +8,7 @@
 <title>Frontiers VTT</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M32 6c10 12 20 20 20 32a20 20 0 1 1-40 0C12 26 22 18 32 6z' fill='%231a1030' stroke='%237b5cff' stroke-width='3'/%3E%3Ccircle cx='25' cy='38' r='3.4' fill='%23fff'/%3E%3Ccircle cx='39' cy='38' r='3.4' fill='%23fff'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="/css/app.css?v=14">
+<link rel="stylesheet" href="/css/app.css?v=15">
 <link rel="stylesheet" href="/css/ficha.css?v=2">
 <link rel="stylesheet" href="/css/dados.css?v=1">
 </head>
@@ -208,6 +208,7 @@
     <button type="button" class="icon-btn" id="tt-light" aria-label="Luz da tocha do token" data-label="Tocha" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c1.2 2.6 4 4.4 4 7.2A4.2 4.2 0 0 1 12 14.4a4.2 4.2 0 0 1-4-4.2C8 7.4 10.8 5.6 12 3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M10 16.5h4l-.7 4.5h-2.6L10 16.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></button>
     <button type="button" class="icon-btn" id="tt-bigger" aria-label="Aumentar token" data-label="Maior"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 9v6M9 12h6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
     <button type="button" class="icon-btn" id="tt-smaller" aria-label="Diminuir token" data-label="Menor"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9 12h6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+    <button type="button" class="icon-btn master-only" id="tt-npc" aria-label="Ficha rápida de NPC" data-label="NPC" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5 20c1.4-3.4 4-5 7-5s5.6 1.6 7 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
     <button type="button" class="icon-btn master-only" id="tt-layer" aria-label="Mover para camada secreta ou visível" data-label="Camada"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 4.5-9 4.5-9-4.5L12 4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M3.5 13.5L12 17.7l8.5-4.2M3.5 17.5L12 21.7l8.5-4.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" transform="translate(0,-2.4)"/></svg></button>
     <button type="button" class="icon-btn danger" id="tt-remove" aria-label="Remover token" data-label="Remover"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13M10.5 11v5M13.5 11v5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     <button type="button" class="icon-btn" id="tt-close" aria-label="Fechar ações do token" data-label="Fechar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
@@ -221,6 +222,9 @@
 
   <!-- luz da tocha do token selecionado (mesa.js monta os controles) -->
   <div id="light-panel" hidden role="toolbar" aria-label="Luz da tocha do token"></div>
+
+  <!-- ficha rápida de NPC do token selecionado, só mestre (mesa.js monta) -->
+  <div id="npc-panel" hidden role="toolbar" aria-label="Ficha rápida de NPC"></div>
 
   <!-- cortina -->
   <div id="curtain" hidden>
@@ -315,7 +319,7 @@
 
 <script src="/js/app.js?v=11" defer></script>
 <script src="/js/assets.js?v=2" defer></script>
-<script src="/js/mesa.js?v=16" defer></script>
+<script src="/js/mesa.js?v=17" defer></script>
 <script src="/js/ficha.js?v=4" defer></script>
 <script src="/js/dados.js?v=1" defer></script>
 </body>

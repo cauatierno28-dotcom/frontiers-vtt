@@ -526,3 +526,10 @@ input[type="range"]{width:100%;min-height:44px;accent-color:var(--purple)}
 .clock svg{width:34px;height:34px;display:block}
 .clock .clock-name{max-width:10rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .clock.full{border-color:#e0655a;box-shadow:0 0 0 2px rgba(224,101,90,.45)}
+
+#npc-panel{position:absolute;z-index:46;left:50%;transform:translateX(-50%);
+  bottom:calc(9.4rem + var(--safe-b));width:min(380px,94vw);
+  background:rgba(13,7,32,.96);border:1px solid var(--line);border-radius:18px;
+  padding:.65rem;box-shadow:var(--shadow)}
+#npc-panel[hidden]{display:none}
+.npc-form{display:grid;gap:.55rem}

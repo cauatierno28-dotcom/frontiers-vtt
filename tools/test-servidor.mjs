@@ -701,6 +701,19 @@ async function main() {
       { id: "tok-npc-rapido", npcPhrase: "Agora negocia" });
     check("frase do NPC edita sem quebrar o token",
       npcEdit.status === 200 && npcEdit.json.token.npcPhrase === "Agora negocia");
+    st = await estado(base, code, ana.memberId);
+    const npcParaAna = st.tokens.find((x) => x.id === "tok-npc-rapido");
+    check("jogador vê nome e vida do NPC, mas não a frase escondida",
+      npcParaAna?.name === "Goblin batedor" && npcParaAna?.hp?.current === 7 &&
+      !("npcPhrase" in npcParaAna));
+    const npcFraseJogador = await acao(base, code, ana.memberId, "token.move",
+      { id: "tok-npc-rapido", npcPhrase: "tentativa" });
+    check("jogador não edita a frase do NPC (403)", npcFraseJogador.status === 403);
+    await acao(base, code, mestre, "token.move",
+      { id: "tok-npc-rapido", npcPhraseVisible: true });
+    st = await estado(base, code, ana.memberId);
+    check("mestre mostra a frase e jogador passa a ver",
+      st.tokens.find((x) => x.id === "tok-npc-rapido")?.npcPhrase === "Agora negocia");
     await acao(base, code, mestre, "token.remove", { id: "tok-npc-rapido" });
 
     // --- relógio de tensão manual -----------------------------------------

@@ -275,6 +275,13 @@ function tokenVisivel(member, room, token) {
   if (room.curtain) return false;
   return token.layer !== "secreta";
 }
+// Ficha rápida de NPC: a frase é anotação do mestre; jogador/espectador só
+// recebe se o mestre marcar npcPhraseVisible. Nome e vida seguem no token.
+function tokenPara(member, token) {
+  const out = clone(token);
+  if (!ehMestre(member) && !out.npcPhraseVisible) delete out.npcPhrase;
+  return out;
+}
 
 function handoutVisivel(member, room, handout) {
   if (ehMestre(member)) return true;
@@ -549,7 +556,7 @@ function estadoPara(member, room) {
     })),
     // Com cortina, jogador não recebe mapa/tokens/paredes/portas.
     map: cortina ? null : clone(room.map),
-    tokens: room.tokens.filter((t) => tokenVisivel(member, room, t)).map(clone),
+    tokens: room.tokens.filter((t) => tokenVisivel(member, room, t)).map((t) => tokenPara(member, t)),
     walls: cortina ? [] : clone(room.walls),
     doors: cortina ? [] : clone(room.doors),
     handouts: room.handouts.filter((h) => handoutVisivel(member, room, h)).map(clone),
@@ -882,6 +889,8 @@ function aplicarAcao(room, member, type, payload) {
         }
         token.ownerId = token.ownerId ?? null;
         token.npcPhrase = str(token.npcPhrase ?? token.frase, 140) || null; delete token.frase;
+        token.npcPhraseVisible = !!token.npcPhraseVisible && !!token.npcPhrase;
+        if (!mestre) { delete token.npcPhrase; token.npcPhraseVisible = false; }
         token.conditions = normalizarCondicoes(token.conditions);
         if (normalizarVida(token.hp) === undefined) {
           throw bad("Vida do token deve ser {current: 0–max, max: 1–9999}.");
@@ -904,10 +913,10 @@ function aplicarAcao(room, member, type, payload) {
         if (JSON.stringify(token).length > 2 * 1024 * 1024) throw bad("Token grande demais.");
         room.tokens.push(token);
         return {
-          resposta: { token: clone(token), tokenId: id },
+          resposta: { token: tokenPara(member, token), tokenId: id },
           evento: type,
           montar: (m) => (tokenVisivel(m, room, token)
-            ? { token: clone(token) }
+            ? { token: tokenPara(m, token) }
             : cortinaPara(m) && token.layer !== "secreta" ? pingCortina() : null),
         };
       }
@@ -958,17 +967,25 @@ function aplicarAcao(room, member, type, payload) {
         campos.conditions = normalizarCondicoes(campos.conditions);
       }
       delete campos.hp; delete campos.vida; // vida só pela ação token.hp
-      if (campos.npcPhrase !== undefined || campos.frase !== undefined) {
-        campos.npcPhrase = str(campos.npcPhrase ?? campos.frase, 140) || null;
+      if (campos.npcPhrase !== undefined || campos.frase !== undefined ||
+          campos.npcPhraseVisible !== undefined) {
+        if (!mestre) throw forbidden("Só o mestre edita a ficha rápida de NPC.");
+        if (campos.npcPhrase !== undefined || campos.frase !== undefined) {
+          campos.npcPhrase = str(campos.npcPhrase ?? campos.frase, 140) || null;
+        }
         delete campos.frase;
+        const fraseFinal = campos.npcPhrase !== undefined ? campos.npcPhrase : existente.npcPhrase;
+        campos.npcPhraseVisible = campos.npcPhraseVisible !== undefined
+          ? !!campos.npcPhraseVisible && !!fraseFinal
+          : !!existente.npcPhraseVisible && !!fraseFinal;
       }
       delete campos.light; delete campos.luz; // luz só pela ação token.light
       Object.assign(existente, campos);
       return {
-        resposta: { token: clone(existente), tokenId: id },
+        resposta: { token: tokenPara(member, existente), tokenId: id },
         evento: type,
         montar: (m) => (tokenVisivel(m, room, existente)
-          ? { token: clone(existente) }
+          ? { token: tokenPara(m, existente) }
           : cortinaPara(m) && existente.layer !== "secreta" ? pingCortina() : null),
       };
     }
@@ -1003,12 +1020,12 @@ function aplicarAcao(room, member, type, payload) {
       }
       return {
         resposta: {
-          token: clone(token), tokenId: token.id,
+          token: tokenPara(member, token), tokenId: token.id,
           condition: condicao, on: ligar,
         },
         evento: type,
         montar: (m) => (tokenVisivel(m, room, token)
-          ? { token: clone(token) }
+          ? { token: tokenPara(m, token) }
           : cortinaPara(m) && token.layer !== "secreta" ? pingCortina() : null),
       };
     }
@@ -1051,11 +1068,11 @@ function aplicarAcao(room, member, type, payload) {
       }
       const sheetLigada = ligada ? clone(room.sheets[ligada.ownerId]) : null;
       return {
-        resposta: { token: clone(token), tokenId: token.id, hp: clone(token.hp),
+        resposta: { token: tokenPara(member, token), tokenId: token.id, hp: clone(token.hp),
           ...(sheetLigada ? { sheet: sheetLigada, ownerId: ligada.ownerId } : {}) },
         evento: type,
         montar: (m) => (tokenVisivel(m, room, token)
-          ? { token: clone(token),
+          ? { token: tokenPara(m, token),
               ...(sheetLigada ? { sheet: sheetLigada, ownerId: ligada.ownerId } : {}) }
           : cortinaPara(m) && token.layer !== "secreta" ? pingCortina() : null),
       };
@@ -1088,10 +1105,10 @@ function aplicarAcao(room, member, type, payload) {
         : raioBruto !== undefined ? atual.on : !atual.on;
       token.light = { on, radius };
       return {
-        resposta: { token: clone(token), tokenId: token.id, light: clone(token.light) },
+        resposta: { token: tokenPara(member, token), tokenId: token.id, light: clone(token.light) },
         evento: type,
         montar: (m) => (tokenVisivel(m, room, token)
-          ? { token: clone(token) }
+          ? { token: tokenPara(m, token) }
           : cortinaPara(m) && token.layer !== "secreta" ? pingCortina() : null),
       };
     }
@@ -1256,10 +1273,10 @@ function aplicarAcao(room, member, type, payload) {
       for (const t of ligados) sincronizarVidaDoToken(room, t);
       return {
         resposta: { sheet: clone(sheet),
-          tokens: ligados.filter((t) => tokenVisivel(member, room, t)).map(clone) },
+          tokens: ligados.filter((t) => tokenVisivel(member, room, t)).map((t) => tokenPara(member, t)) },
         evento: type,
         montar: (m) => ({ sheet: clone(sheet), ownerId: member.id,
-          tokens: ligados.filter((t) => tokenVisivel(m, room, t)).map(clone) }),
+          tokens: ligados.filter((t) => tokenVisivel(m, room, t)).map((t) => tokenPara(m, t)) }),
       };
     }
 

@@ -30,6 +30,7 @@
   var conditionOpen = false, conditionSig = ''; // painel de condições do token selecionado
   var hpOpen = false, hpSig = '';               // painel da barra de vida
   var lightOpen = false, lightSig = '';         // painel da luz da tocha
+  var npcOpen = false, npcSig = '';             // painel da ficha rápida de NPC (mestre)
   var lightRAF = null;                          // tremular da chama (só com luz ativa)
   var pingOn = false, pingDrag = false, pingLast = 0; // pointer efêmero
   var drawOn = false, drawMode = 'pencil', drawColor = null; // desenho/texto
@@ -743,7 +744,7 @@
     selectedId = id;
     var tools = $('#token-tools'), t = id ? currentToken(id) : null;
     if (!t || isSpectator()) {
-      tools.hidden = true; conditionOpen = false; hpOpen = false; lightOpen = false;
+      tools.hidden = true; conditionOpen = false; hpOpen = false; lightOpen = false; npcOpen = false;
     }
     else {
       tools.hidden = false;
@@ -755,15 +756,18 @@
       $('#tt-conditions').hidden = !canCondition(t);
       $('#tt-hp').hidden = !canHp(t);
       $('#tt-light').hidden = !canLight(t);
+      $('#tt-npc').hidden = !isMaster();
       var luzSel = lightOf(t);
       $('#tt-light').classList.toggle('active', !!(luzSel && luzSel.on));
       if (!canCondition(t)) conditionOpen = false;
       if (!canHp(t)) hpOpen = false;
       if (!canLight(t)) lightOpen = false;
+      if (!isMaster()) npcOpen = false;
     }
     renderConditionPanel();
     renderHpPanel();
     renderLightPanel();
+    renderNpcPanel();
     renderTokens();
   }
 
@@ -851,6 +855,33 @@
       $('#cond-custom-name').value = ''; $('#cond-custom-emoji').value = '';
       conditionSig = ''; // força redesenhar já com a nova condição
       toggleCondition({ nome: nome, emoji: emoji }, true);
+    });
+  }
+
+  /* ================= ficha rápida de NPC (só mestre) ================= */
+  function renderNpcPanel() {
+    var panel = $('#npc-panel'); if (!panel) return;
+    var t = selectedId ? currentToken(selectedId) : null;
+    var btn = $('#tt-npc');
+    if (btn) btn.setAttribute('aria-expanded', npcOpen && isMaster() && t ? 'true' : 'false');
+    if (!npcOpen || !isMaster() || !t) { panel.hidden = true; npcSig = ''; return; }
+    var sig = t.id + '|' + (t.name || '') + '|' + (t.npcPhrase || '') + '|' + !!t.npcPhraseVisible;
+    panel.hidden = false;
+    if (sig === npcSig) return;
+    npcSig = sig;
+    panel.innerHTML = '<form class="npc-form" id="npc-form">' +
+      '<label>Nome<input id="npc-name" maxlength="40" value="' + esc(t.name || '') + '"></label>' +
+      '<label>Uma frase<input id="npc-phrase" maxlength="140" value="' + esc(t.npcPhrase || '') +
+      '" placeholder="Ex.: foge se perder metade da vida"></label>' +
+      '<label class="check"><input type="checkbox" id="npc-phrase-visible"' +
+      (t.npcPhraseVisible ? ' checked' : '') + '> Mostrar a frase aos jogadores</label>' +
+      '<button type="submit" class="btn primary">Salvar</button></form>';
+    $('#npc-form').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      App.act('token.move', { id: t.id, name: $('#npc-name').value.trim() || t.name,
+        npcPhrase: $('#npc-phrase').value.trim(),
+        npcPhraseVisible: $('#npc-phrase-visible').checked },
+        'Não consegui salvar o NPC.').then(function () { npcSig = ''; }).catch(function () {});
     });
   }
 
@@ -2214,8 +2245,9 @@
         '<label>Nome<input id="hub-npc-name" maxlength="40" placeholder="Ex.: Goblin batedor"></label>' +
         '<label>Vida<input id="hub-npc-hp" type="number" min="1" max="9999" value="10"></label>' +
         '<label>Uma frase<input id="hub-npc-phrase" maxlength="140" placeholder="Ex.: foge se perder metade da vida"></label>' +
+        '<label class="check"><input type="checkbox" id="hub-npc-phrase-visible"> Mostrar a frase aos jogadores</label>' +
         '<div class="hub-row"><button type="button" class="btn primary" id="hub-npc-add">Pôr NPC no mapa</button></div>' +
-        '<p class="muted" style="margin:.2rem 0">Nome, vida e frase. Sem ficha completa. A frase aparece ao selecionar o token.</p></section>';
+        '<p class="muted" style="margin:.2rem 0">Nome, vida e frase. Sem ficha completa. A frase é sua anotação: jogador só vê se você mostrar.</p></section>';
     }
     if (!isSpectator() && window.FrontiersAssets) {
       var A = window.FrontiersAssets;
@@ -2397,6 +2429,7 @@
         var criado = await App.api('token.add', {
           name: name, x: Math.round(c.x), y: Math.round(c.y), size: grid().size,
           layer: activeLayer, ownerId: null, npcPhrase: phrase || null,
+          npcPhraseVisible: !!($('#hub-npc-phrase-visible') || {}).checked,
           hp: { current: hpMax, max: hpMax, visible: true }
         });
         var criadoId = criado.tokenId || (criado.token && criado.token.id);
@@ -2935,6 +2968,7 @@
       if (conditionOpen) {
         hpOpen = false; renderHpPanel();
         lightOpen = false; renderLightPanel();
+        npcOpen = false; renderNpcPanel();
       }
       renderConditionPanel();
     });
@@ -2945,6 +2979,15 @@
         lightOpen = false; renderLightPanel();
       }
       renderHpPanel();
+    });
+    $('#tt-npc').addEventListener('click', function () {
+      npcOpen = !npcOpen;
+      if (npcOpen) {
+        conditionOpen = false; renderConditionPanel();
+        hpOpen = false; renderHpPanel();
+        lightOpen = false; renderLightPanel();
+      }
+      renderNpcPanel();
     });
     $('#tt-light').addEventListener('click', function () {
       lightOpen = !lightOpen;
