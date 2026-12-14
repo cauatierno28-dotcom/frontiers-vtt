@@ -1990,6 +1990,7 @@
     control.setAttribute('aria-expanded', String(selected === which));
   }
   function openDrawer(which, trigger) { // uma gaveta por vez
+    if (which && vfxAim) cancelarMiraVfx();
     var previous = openedDrawer ? $('#drawer-' + openedDrawer) : null;
     var returnFocus = !which && previous && previous.contains(document.activeElement);
     var opener = drawerOpener;
@@ -2665,6 +2666,12 @@
           '" cy="' + a.y2 + '" r="' + hr + '"></circle>';
       }
     });
+    if (vfxAim && vfxAim.start && vfxAim.end) {
+      var a = vfxAim.start, b = vfxAim.end;
+      html += '<line class="vfx-aim-line" x1="' + a.x + '" y1="' + a.y + '" x2="' + b.x + '" y2="' + b.y + '"></line>' +
+        '<circle class="vfx-aim-dot" cx="' + a.x + '" cy="' + a.y + '" r="' + (9 / view.scale) + '"></circle>' +
+        '<circle class="vfx-aim-dot" cx="' + b.x + '" cy="' + b.y + '" r="' + (5 / view.scale) + '"></circle>';
+    }
     var d = measureDraft || ruler;
     if (d) {
       if (d.shape === 'line') {
@@ -3572,11 +3579,11 @@
 
 
   /* ================= biblioteca de VFX (plugin) =================
-     72 efeitos próprios originais preservados + 72 novos: 24 famílias x 6
-     variações. Canvas leve, sincronizado, sem arte de terceiros. */
+     IDs antigos preservados: 32 famílias × 8 moldes visuais; as seis
+     intensidades continuam opcionais. Canvas sincronizado, sem arte externa. */
   var VFX_GROUPS = [
     ['sentidos', 'Sentidos'], ['combate', 'Combate'], ['magia', 'Magia'],
-    ['ambiente', 'Ambiente']
+    ['ambiente', 'Ambiente'], ['oficina', 'Oficina e ilusão']
   ];
   var VFX_FAMILIES = [
     ['fogo', 'Fogo', '🔥', '#ff7a3c', 'combate'], ['gelo', 'Gelo', '❄️', '#7fd4ff', 'combate'],
@@ -3596,7 +3603,15 @@
     ['agua', 'Onda d’água', '🌊', '#7cecff', 'ambiente'],
     ['vendaval', 'Vendaval', '💨', '#b9e7e2', 'ambiente'],
     ['gravidade', 'Poço gravitacional', '⊙', '#cc9bff', 'magia'],
-    ['selo', 'Selo rúnico', '✧', '#eed39b', 'magia']
+    ['selo', 'Selo rúnico', '✧', '#eed39b', 'magia'],
+    ['fuligem', 'Fuligem', '⋰', '#bc916d', 'ambiente'],
+    ['sinos', 'Sinos e ecos', '♬', '#f1d498', 'sentidos'],
+    ['fitas', 'Fitas dançantes', '∿', '#ff9ad0', 'oficina'],
+    ['vidro', 'Vidro refratado', '◇', '#9fe9de', 'oficina'],
+    ['flora', 'Ramos vivos', '❧', '#b5e484', 'ambiente'],
+    ['engrenagem', 'Engrenagens', '⚙', '#ddb37f', 'oficina'],
+    ['origami', 'Origami encantado', '◩', '#f2d1a0', 'oficina'],
+    ['plasma', 'Plasma vivo', '⟐', '#fb7de5', 'magia']
   ];
   var VFX_VARIANTS = [
     ['clássico', 1, 0], ['intenso', 1.5, 18], ['suave', .7, -18],
@@ -3626,8 +3641,14 @@
   var vfxQualidade = 'normal'; // normal | reduzida (menos partículas/flash)
   try { vfxQualidade = localStorage.getItem('fvtt:vfx-q') || 'normal'; } catch (e) {}
 
-  var vfxAtivos = [], vfxRAF = null;
-  function tocarVfx(vfxId, x, y, id) {
+  var vfxAtivos = [], vfxRAF = null, vfxAim = null, vfxConfig = {}, vfxRecipe = '';
+  try { vfxConfig = JSON.parse(localStorage.getItem('fvtt:vfx-layout') || '{}'); } catch (e) {}
+  function vfxStyle() { return window.FrontiersVfxMoldes ? window.FrontiersVfxMoldes.valid(vfxConfig) : null; }
+  function pintarVfx(ctx,v,x,y,size,t,options,style) {
+    if (window.FrontiersVfxMoldes) window.FrontiersVfxMoldes.render(ctx,v,x,y,size,t,options,style);
+    else if (window.FrontiersVfx) window.FrontiersVfx.paint(ctx,v,x,y,size,t,options);
+  }
+  function tocarVfx(vfxId, x, y, id, style) {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
     var v = vfxById(vfxId), seed = Math.random() * 1000;
     if (typeof id === 'string' && id) {
@@ -3635,7 +3656,7 @@
       for (var i = 0; i < id.length; i++) hash = Math.imul(hash ^ id.charCodeAt(i), 16777619);
       seed = (hash >>> 0) / 4294967.296;
     }
-    vfxAtivos.push({ v: v, x: x, y: y, start: performance.now(), seed: seed });
+    vfxAtivos.push({ v: v, x: x, y: y, start: performance.now(), seed: seed, style: style || null });
     if (vfxAtivos.length > 12) vfxAtivos.splice(0, vfxAtivos.length - 12);
     if (!vfxRAF) vfxRAF = requestAnimationFrame(desenharVfx);
   }
@@ -3661,11 +3682,11 @@
       if (elapsed >= duration) return false;
       var x = view.x + effect.x * view.scale, y = view.y + effect.y * view.scale;
       var size = Math.min(150, Math.max(23, 63 * view.scale) * Math.sqrt(effect.v.power));
-      var margin = size * 2.5;
+      var margin = size * (effect.style ? 6.4 : 2.5);
       if (x < -margin || x > rect.width + margin || y < -margin || y > rect.height + margin) return true;
       if (renderer) {
-        renderer.paint(ctx, effect.v, x, y, size, elapsed / duration,
-          { seed: effect.seed, reducedMotion: motion, reducedQuality: quality });
+        pintarVfx(ctx, effect.v, x, y, size, elapsed / duration,
+          { seed: effect.seed, reducedMotion: motion, reducedQuality: quality },effect.style);
       } else {
         ctx.save();
         ctx.globalAlpha = 1 - elapsed / duration;
@@ -3689,21 +3710,47 @@
     return VFX_LIBRARY.filter(function (v) {
       if (vfxGroup === 'favoritos' && vfxFavs.indexOf(v.id) < 0) return false;
       if (vfxGroup === 'novos' && !v.novo) return false;
-      if (vfxGroup && vfxGroup !== 'novos' && vfxGroup !== 'favoritos' && v.group !== vfxGroup) return false;
+      if (vfxGroup === 'recentes' && vfxRecentes.indexOf(v.id) < 0) return false;
+      if (vfxGroup && vfxGroup !== 'novos' && vfxGroup !== 'favoritos' && vfxGroup !== 'recentes' && v.group !== vfxGroup) return false;
       return !q || vfxNormalize(v.name).indexOf(q) >= 0;
     }).sort(function (a, b) {
       var fa = vfxFavs.indexOf(a.id) >= 0 ? 0 : 1, fb = vfxFavs.indexOf(b.id) >= 0 ? 0 : 1;
-      if (fa !== fb) return fa - fb;
+      if (vfxGroup !== 'recentes' && fa !== fb) return fa - fb;
       var ra = vfxRecentes.indexOf(a.id), rb = vfxRecentes.indexOf(b.id);
       return (ra < 0 ? 99 : ra) - (rb < 0 ? 99 : rb);
     });
   }
+  function vfxWorkshopHtml() {
+    var box = window.FrontiersVfxMoldes, v = vfxStyle();
+    if (!box || !v) return '';
+    function opts(list,key) {return list.map(function(x){
+      return '<option value="' + x.id + '"' + (x.id === v[key] ? ' selected' : '') + '>' + esc(x.label) + '</option>';
+    }).join('');}
+    var caption=box.modes.find(function(m){return m.id===v.layout;}).help;
+    var recipe=box.recipes.find(function(r){return r.id===vfxRecipe;});
+    var recipeOptions=box.recipes.map(function(r){
+      return '<option value="' + r.id + '"' + (recipe === r ? ' selected' : '') + '>' + esc(r.group + ' · ' + r.label) + '</option>';
+    }).join('');
+    return '<div class="vfx-workshop"><div class="vfx-workshop-title"><b>Molde de lançamento</b><small>Não altera as regras</small></div>' +
+      '<label>Receitas prontas<select id="vfx-recipe"><option value="">Escolher uma combinação pronta</option>' + recipeOptions +
+      '</select></label>' + (recipe ? '<p class="muted">Usos: ' + esc(recipe.examples) + '</p>' : '') +
+      '<div class="vfx-workshop-grid"><label>Como aparece<select id="vfx-layout">' + opts(box.modes,'layout') +
+      '</select></label><label>Paleta<select id="vfx-tint">' + opts(box.palette,'tint') +
+      '</select></label><label>Tamanho<select id="vfx-scale">' +
+      [[.65,'Discreto'],[1,'Padrão'],[1.5,'Grande'],[1.8,'Épico']].map(function(x){
+        return '<option value="' + x[0] + '"' + (x[0]===v.scale?' selected':'') + '>' + x[1] + '</option>';
+      }).join('') + '</select></label><label>Direção no mapa<select id="vfx-angle">' +
+      [[0,'Direita'],[45,'Baixo / direita'],[90,'Baixo'],[135,'Baixo / esquerda'],[180,'Esquerda'],
+       [225,'Cima / esquerda'],[270,'Cima'],[315,'Cima / direita']].map(function(x) {
+        return '<option value="' + x[0] + '"' + (x[0]===Math.round(v.angle/45)*45%360?' selected':'') + '>' + x[1] + '</option>';
+      }).join('') + '</select></label></div><p id="vfx-layout-help" class="muted">' + esc(caption) + '</p></div>';
+  }
   function vfxSectionHtml() {
     if (!pluginOn('vfx') || isSpectator()) return '';
     var sel = vfxById(selectedVfxId), lista = vfxList();
-    var grupos = [['', 'Todas'], ['novos', 'Novos']].concat(VFX_GROUPS, [['favoritos', 'Favoritos']]);
+    var grupos = [['', 'Todas'], ['novos', 'Novos']].concat(VFX_GROUPS, [['favoritos', 'Favoritos'], ['recentes','Recentes']]);
     return '<section class="hub-section vfx-library"><h3>🎆 Biblioteca de VFX</h3>' +
-      '<p class="muted vfx-intro">' + VFX_LIBRARY.length + ' efeitos em ' + VFX_FAMILIES.length +
+      '<p class="muted vfx-intro">32 bases × 8 moldes = 256 combinações. ' + VFX_LIBRARY.length + ' efeitos em ' + VFX_FAMILIES.length +
       ' famílias. Efeitos são visuais; não mudam a iluminação nem revelam áreas escondidas.</p>' +
       '<div class="vfx-filters"><label>Categoria<select id="vfx-group">' +
       grupos.map(function (g) {
@@ -3726,10 +3773,11 @@
       sel.icon + ' ' + esc(sel.name) + '</strong></div>' +
       '<button type="button" class="btn" id="hub-vfx-fav" aria-pressed="' + (vfxFavs.indexOf(sel.id) >= 0) + '">' +
       (vfxFavs.indexOf(sel.id) >= 0 ? '⭐ Favorito' : '☆ Favoritar') + '</button></div>' +
-      '<canvas id="vfx-preview-canvas" aria-hidden="true"></canvas>' +
+      vfxWorkshopHtml() + '<canvas id="vfx-preview-canvas" aria-hidden="true"></canvas>' +
       '<div class="hub-row vfx-actions"><button type="button" class="btn" id="hub-vfx-preview">👁 Prévia só para mim</button>' +
-      '<button type="button" class="btn primary" id="hub-vfx-play">Lançar na mesa</button></div>' +
-      '<p class="muted vfx-intro">Com um token selecionado, o efeito é lançado nele. Senão, vai para o centro da sua visão do mapa.</p>' +
+      '<button type="button" class="btn primary" id="hub-vfx-play">Lançar na mesa</button>' +
+      '<button type="button" class="btn" id="hub-vfx-aim">Mirar no mapa</button></div>' +
+      '<p class="muted vfx-intro">Lançar usa o token selecionado ou o centro da visão. Mirar permite tocar o ponto ou arrastar para dar direção.</p>' +
       '<div class="hub-row"><button type="button" class="btn ghost" id="hub-vfx-quality" aria-pressed="' +
       (vfxQualidade === 'reduzida') + '">Qualidade reduzida' + (vfxQualidade === 'reduzida' ? ': ligada' : ': desligada') +
       '</button></div></section>';
@@ -3740,7 +3788,7 @@
   }
   function previewSelectedVfx(onBoard) {
     var target = vfxAtSelection();
-    if (onBoard) tocarVfx(selectedVfxId, target.x, target.y);
+    if (onBoard) tocarVfx(selectedVfxId, target.x, target.y, null, vfxStyle());
     var c = $('#vfx-preview-canvas'), renderer = window.FrontiersVfx;
     if (!c || !renderer) return;
     var rect = c.getBoundingClientRect(), w = rect.width, h = rect.height;
@@ -3759,8 +3807,12 @@
       ctx.clearRect(0,0,w,h);
       var t = Math.max(0, (ts-start)/length);
       if (t >= 1) return;
-      renderer.paint(ctx,effect,w*.5,h*.64,Math.min(w*.19,h*.28) * Math.min(1.16, Math.sqrt(effect.power)),t,
-        {seed:seed,reducedMotion:motion,reducedQuality:vfxQualidade === 'reduzida'});
+      var style=vfxStyle(), directional=style && ['disparo','feixe','cone','varredura'].indexOf(style.layout)>=0;
+      var size=Math.min(w*.14,h*(directional ? .26 : .34)) * Math.min(1.1, Math.sqrt(effect.power));
+      var x=w*.5, y=h*.51;
+      if (directional) {var angle=style.angle/180*Math.PI; x-=Math.cos(angle)*size*style.reach*.39; y-=Math.sin(angle)*size*style.reach*.39;}
+      pintarVfx(ctx,effect,x,y,size,t,
+        {seed:seed,reducedMotion:motion,reducedQuality:vfxQualidade === 'reduzida'},style);
       vfxPreviewRAF = requestAnimationFrame(frame);
     }
     vfxPreviewRAF = requestAnimationFrame(frame);
@@ -3775,7 +3827,7 @@
   function wireVfx() {
     $$('[data-vfx-pick]').forEach(function (b) {
       b.addEventListener('click', function (ev) {
-        selectedVfxId = b.getAttribute('data-vfx-pick');
+        selectedVfxId = b.getAttribute('data-vfx-pick');vfxRecipe='';
         try { localStorage.setItem('fvtt:vfx', selectedVfxId); } catch (e) {}
         vfxRebuild(ev.detail === 0 ? '[data-vfx-pick="' + selectedVfxId + '"]' : null, true);
         previewSelectedVfx(true);
@@ -3804,21 +3856,73 @@
       try { localStorage.setItem('fvtt:vfx-q', vfxQualidade); } catch (e) {}
       vfxRebuild('#hub-vfx-quality', true);
     });
-    on('hub-vfx-play', 'click', function () {
-      var target = vfxAtSelection(), id = selectedVfxId;
-      App.api('vfx.play', target.tokenId ? { vfxId: id, tokenId: target.tokenId }
-        : { vfxId: id, x: Math.round(target.x), y: Math.round(target.y) })
-        .then(function () {
-          vfxRecentes = [id].concat(vfxRecentes.filter(function (old) { return old !== id; })).slice(0, 8);
-          try { localStorage.setItem('fvtt:vfx-recentes', JSON.stringify(vfxRecentes)); } catch (e) {}
-        })
-        .catch(function (e) { App.toast(e.message || 'Não consegui soltar o VFX.'); });
+    on('vfx-recipe','change',function(ev){
+      var defs=window.FrontiersVfxMoldes;
+      var r=defs && defs.recipes.find(function(x){return x.id===ev.target.value;});
+      vfxRecipe=r?r.id:'';
+      if(r){selectedVfxId=r.effect;vfxConfig=defs.valid(r);
+        try {localStorage.setItem('fvtt:vfx',selectedVfxId);localStorage.setItem('fvtt:vfx-layout',JSON.stringify(vfxConfig));}catch(e){}}
+      vfxRebuild('#vfx-recipe',true);if(r)previewSelectedVfx(false);
     });
+    [['vfx-layout','layout'],['vfx-tint','tint'],['vfx-scale','scale'],['vfx-angle','angle']].forEach(function(pair){
+      on(pair[0],'change',function(ev) {
+        var state=vfxStyle() || {};
+        state[pair[1]]=pair[1] === 'scale' || pair[1] === 'angle' ? Number(ev.target.value) : ev.target.value;
+        vfxConfig=state;
+        vfxRecipe='';var recipeSelect=$('#vfx-recipe');if(recipeSelect)recipeSelect.value='';
+        try { localStorage.setItem('fvtt:vfx-layout',JSON.stringify(state)); } catch (e) {}
+        var tip=$('#vfx-layout-help'), defs=window.FrontiersVfxMoldes;
+        if (tip && defs) tip.textContent=defs.modes.find(function(m){return m.id===state.layout;}).help;
+        previewSelectedVfx(false);
+      });
+    });
+    on('hub-vfx-play', 'click', function () { soltarVfx(selectedVfxId,vfxAtSelection(),vfxStyle()); });
+    on('hub-vfx-aim','click',armVfxAim);
+  }
+  function soltarVfx(id,target,style) {
+    var payload=target.tokenId ? {vfxId:id,tokenId:target.tokenId} :
+      {vfxId:id,x:Math.round(target.x),y:Math.round(target.y)};
+    if(style)payload.style=style;
+    return App.api('vfx.play',payload).then(function(){
+      vfxRecentes=[id].concat(vfxRecentes.filter(function(old){return old!==id;})).slice(0,16);
+      try { localStorage.setItem('fvtt:vfx-recentes',JSON.stringify(vfxRecentes)); } catch(e) {}
+    }).catch(function(e){App.toast(e.message || 'Não consegui soltar o VFX.');});
+  }
+  function armVfxAim() {
+    if (isSpectator() || !pluginOn('vfx') || !window.FrontiersVfxMoldes) return;
+    if(measureOn)setMeasure(false);
+    if(drawOn)setDraw(false);
+    if(fogOn)setFog(false);
+    if(pingOn)setPing(false);
+    cancelarMiraVfx();
+    openDrawer(null);
+    vfxAim={style:vfxStyle(),id:selectedVfxId,start:null,end:null,pointer:null};
+    $('#stage').classList.add('vfx-aiming');
+    $('#vfx-aim-help').hidden=false;
+    $('#vfx-aim-cancel').focus({preventScroll:true});
+  }
+  function cancelarMiraVfx() {
+    if (!vfxAim) return;
+    vfxAim=null;
+    $('#stage').classList.remove('vfx-aiming');
+    $('#vfx-aim-help').hidden=true;renderAreas();
+  }
+  function finalizarMiraVfx(ev) {
+    var aim=vfxAim;if(!aim||aim.pointer!==ev.pointerId)return;
+    if (ev.type!=='pointerup') {cancelarMiraVfx();return;}
+    var p=screenToWorld(ev.clientX,ev.clientY), dx=p.x-aim.start.x,dy=p.y-aim.start.y;
+    if(Math.hypot(dx,dy)>7/view.scale){
+      aim.style.angle=(Math.atan2(dy,dx)*180/Math.PI+360)%360;
+      var base=Math.min(150,Math.max(23,63*view.scale)*Math.sqrt(vfxById(aim.id).power));
+      aim.style.reach=Math.max(.8,Math.min(4,Math.hypot(dx,dy)*view.scale/base));
+    }
+    cancelarMiraVfx();
+    soltarVfx(aim.id,aim.start,aim.style);
   }
   function wireVfxEvents() {
     window.addEventListener('frontiers:vfx', function (ev) {
       var d = ev.detail || {};
-      if (d.vfxId) tocarVfx(d.vfxId, +d.x || 0, +d.y || 0, d.id);
+      if (d.vfxId) tocarVfx(d.vfxId, +d.x || 0, +d.y || 0, d.id, d.style);
     });
   }
 
@@ -3989,7 +4093,7 @@
   }
   var PLUGIN_INFO = [
     ['abilities', '✦ Habilidades e magias custom', 'Botão teu: dado, tabela por faixa, custo e VFX'],
-    ['vfx', '🎆 Biblioteca de VFX', '144 efeitos próprios pra escolher e soltar na mesa'],
+    ['vfx', '🎆 Biblioteca de VFX', 'Efeitos reutilizáveis com direção, paletas e oito moldes'],
     ['combat', '⚔ Combate semi-automático', 'Mirar, rolar contra a defesa e confirmar o dano'],
     ['effects', '✨ Efeitos e dano flutuante', 'Brilho no token e número subindo'],
     ['ambush', '👁 Emboscada num clique', 'Revelar todos os escondidos de uma vez'],
@@ -6077,6 +6181,7 @@
       clearTimeout(longTimer); pararInercia();
       tapStart = panStart = null; pingDrag = longPing = false;
       if (fogDraft) cancelarRascunhoNevoa();
+      cancelarMiraVfx();
       if (drawDraft) { drawDraft = null; renderDrawings(); }
       if (measureDraft) { measureDraft = null; renderAreas(); }
       stage.classList.remove('panning');
@@ -6089,6 +6194,7 @@
       pinch = {d:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y)),cx:(a.x+b.x)/2,cy:(a.y+b.y)/2};
     }, true);
     stage.addEventListener('pointermove', function (ev) {
+      if (vfxAim && vfxAim.pointer===ev.pointerId) {vfxAim.end=screenToWorld(ev.clientX,ev.clientY);renderAreas();}
       if (touchPoints[ev.pointerId]) touchPoints[ev.pointerId] = {x:ev.clientX,y:ev.clientY};
     }, true);
     function finishTouch(ev) {
@@ -6101,6 +6207,7 @@
     window.addEventListener('pointerup', finishTouch, true);
     window.addEventListener('pointercancel', finishTouch, true);
     stage.addEventListener('lostpointercapture', function (ev) {
+      if (vfxAim && vfxAim.pointer===ev.pointerId) cancelarMiraVfx();
       if (ev.target === stage && pointers[ev.pointerId]) {
         finishTouch(ev); endPointer(ev);
       }
@@ -6108,6 +6215,13 @@
     stage.addEventListener('pointerdown', function (ev) {
       // Controles no palco precisam receber pointerup/click, sem captura do mapa.
       if (ev.target.closest('#empty-map-actions') || ev.button !== 0) return;
+      if (vfxAim) {
+        if(vfxAim.pointer!==null)return;
+        ev.preventDefault();
+        vfxAim.start=screenToWorld(ev.clientX,ev.clientY);
+        vfxAim.end=vfxAim.start;vfxAim.pointer=ev.pointerId;
+        stage.setPointerCapture(ev.pointerId);renderAreas();return;
+      }
       pararInercia();
       pointers[ev.pointerId] = { x: ev.clientX, y: ev.clientY };
       stage.setPointerCapture(ev.pointerId);
@@ -6217,6 +6331,7 @@
       }
     });
     function endPointer(ev) {
+      if (vfxAim && vfxAim.pointer===ev.pointerId) {finalizarMiraVfx(ev);return;}
       clearTimeout(longTimer);
       if (pingDrag) {
         pingDrag = false;
@@ -6303,6 +6418,7 @@
         ev.preventDefault(); concluirNevoa(); return;
       }
       if (ev.key === 'Escape') {
+        if (vfxAim) {cancelarMiraVfx();ev.preventDefault();return;}
         if (fogDraft) { cancelarRascunhoNevoa(); ev.preventDefault(); return; }
         if (cancelTokenDrag()) { ev.preventDefault(); return; }
         if (tapMoveId) { setTapMove(null); ev.preventDefault(); return; }
@@ -6318,6 +6434,7 @@
       }
     });
     window.addEventListener('blur', function () {
+      cancelarMiraVfx();
       cancelTokenDrag(); clearTimeout(longTimer); pararInercia();
       pointers = {}; touchPoints = {}; multiTouch = false; pinch = panStart = tapStart = null;
       stage.classList.remove('panning');
@@ -6441,7 +6558,8 @@
           toggleDrawer('initiative');
         }).catch(function () {});
     });
-    wireNavButton($('#fog-btn'), function () { setFog(!fogOn); });
+    wireNavButton($('#fog-btn'), function () { cancelarMiraVfx();setFog(!fogOn); });
+    wireNavButton($('#vfx-aim-cancel'),cancelarMiraVfx);
     $$('[data-fog-mode]').forEach(function (b) {
       wireNavButton(b, function () { setFog(true, b.getAttribute('data-fog-mode')); });
     });

@@ -1,0 +1,50 @@
+// ROOM VFX quality smoke, localhost only. No existing room or user data.
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+const base=process.env.TEST_VTT||'http://127.0.0.1:18461';
+if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(base))throw Error('Teste restrito a ambiente local.');
+const opts={args:['--no-sandbox'],executablePath:process.env.CHROMIUM_BIN || undefined};
+(async()=>{
+ const browser=await chromium.launch(opts);
+ try{
+  const a=await browser.newPage({serviceWorkers:'block',viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  const b=await browser.newPage({serviceWorkers:'block',viewport:{width:1040,height:800},reducedMotion:'reduce'});
+  a.setDefaultTimeout(8000);b.setDefaultTimeout(8000);const errors=[];[a,b].forEach(p=>p.on('pageerror',e=>errors.push(String(e))));
+  await a.goto(base);await a.locator('[data-toggle=create]').tap();await a.locator('#form-create [name=player]').fill('Mestre QA');
+  await a.locator('#form-create [name=room]').fill('VFX QA');await a.locator('#form-create [type=submit]').tap();
+  await a.locator('#created-enter').tap();await a.locator('#empty-grid').tap();const room=(await a.locator('#room-code-label').textContent()).trim();
+  await b.goto(base);await b.locator('[data-toggle=join]').click();await b.locator('#form-join [name=code]').fill(room);await b.locator('#form-join [name=player]').fill('Jogador QA');await b.locator('#form-join [type=submit]').click();
+  await b.waitForFunction(()=>Boolean(App.state()?.map));
+  await a.locator('#nav-more').tap();await a.getByRole('button',{name:'Configurações',exact:true}).tap();await a.locator('#hub-plugins-all').tap();
+  await a.waitForFunction(()=>App.state()?.plugins?.vfx);await b.waitForFunction(()=>App.state()?.plugins?.vfx);
+  await a.locator('#nav-map').tap();await a.locator('#quick-fx').tap();
+  await a.waitForSelector('#vfx-recipe');
+  assert.equal(await a.locator('[data-vfx-pick]').count(),192);
+  assert.equal(await a.locator('#vfx-layout option').count(),8);
+  assert.equal(await a.locator('#vfx-recipe option').count(),13);
+  await a.locator('#vfx-search').fill('origami');assert.equal(await a.locator('[data-vfx-pick]').count(),6);
+  await a.locator('#vfx-recipe').selectOption({label:'Mensageiros · Recado de Papel'});
+  assert.equal(await a.locator('#vfx-layout').inputValue(),'disparo');
+  await a.locator('#vfx-tint').selectOption('violeta');
+  await a.locator('#vfx-scale').selectOption('1.5');
+  await a.locator('#vfx-angle').selectOption('180');
+  assert.equal(await a.evaluate(()=>JSON.parse(localStorage.getItem('fvtt:vfx-layout')).angle),180);
+  await b.evaluate(()=>{window.events=[];window.addEventListener('frontiers:vfx',e=>events.push(e.detail));});
+  await a.locator('#hub-vfx-preview').tap();
+  await a.waitForFunction(()=>{const x=document.getElementById('vfx-preview-canvas');return x.getContext('2d').getImageData(0,0,x.width,x.height).data.some((n,i)=>i%4===3&&n>20);});
+  assert.equal(await b.evaluate(()=>events.length),0);
+  await a.locator('#hub-vfx-aim').tap();await a.locator('#vfx-aim-cancel').tap();
+  assert.equal(await b.evaluate(()=>events.length),0);
+  await a.locator('#quick-fx').tap();await a.locator('#hub-vfx-aim').tap();
+  await a.touchscreen.tap(204,435);
+  await b.waitForFunction(()=>events.length===1);
+  const cast=await b.evaluate(()=>events[0]);
+  assert.equal(cast.vfxId,'origami-1');assert.equal(cast.style.layout,'disparo');assert.equal(cast.style.tint,'violeta');
+  assert.equal(cast.style.scale,1.5);assert.equal(cast.style.angle,180);
+  const bad=await a.evaluate(async()=>{await new Promise(r=>setTimeout(r,400));
+    try{await App.api('vfx.play',{vfxId:'origami-1',x:20,y:20,style:{layout:'no'}});return false}catch{return true}});
+  assert.equal(bad,true);
+  assert.deepEqual(errors,[]);
+  console.log('PASS mestre/jogador: 32 famílias, 8 moldes, 12 receitas, contexto móvel, prévia e cancelar privados, mira e estilo sincronizados e estilo inválido recusado.');
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exit(1)});

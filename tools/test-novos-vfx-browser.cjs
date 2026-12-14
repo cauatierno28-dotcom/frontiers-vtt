@@ -30,9 +30,9 @@ assert.ok(['127.0.0.1','localhost'].includes(new URL(origin).hostname));
   await host.locator('#nav-map').click();
   await host.locator('#quick-fx').click();
   await host.locator('#vfx-group').selectOption('novos');
-  assert.equal(await host.locator('[data-vfx-pick]').count(),72);
+  assert.equal(await host.locator('[data-vfx-pick]').count(),120);
   await host.locator('#vfx-group').selectOption('sentidos');
-  assert.equal(await host.locator('[data-vfx-pick]').count(),24);
+  assert.equal(await host.locator('[data-vfx-pick]').count(),30);
   await host.locator('#vfx-search').fill('visao');
   assert.equal(await host.locator('[data-vfx-pick]').count(),6);
   const choice=host.locator('[data-vfx-pick="visao-1"]');
@@ -61,3 +61,4 @@ assert.ok(['127.0.0.1','localhost'].includes(new URL(origin).hostname));
   console.log('PASS: Chromium móvel 360 px: 72 novos, 24 Sentidos, busca sem acento, favoritos, mini-prévia privada, VFX remoto e movimento reduzido.');
  }finally{await b.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
+
