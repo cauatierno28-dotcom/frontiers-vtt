@@ -478,11 +478,14 @@
     var feltro = el('div', 'dados-feltro');
     els.canvas = el('canvas', 'dados-canvas');
     els.canvas.setAttribute('aria-hidden', 'true');
+    els.canvasGl = el('canvas', 'dados-canvas dados-canvas-gl');
+    els.canvasGl.setAttribute('aria-hidden', 'true');
+    els.canvasGl.style.pointerEvents = 'none';
     els.aviso = el('div', 'dados-aviso');
     els.aviso.hidden = true;
     els.toast = el('div', 'dados-toast');
     els.toast.setAttribute('role', 'status');
-    feltro.append(els.canvas, els.aviso, els.toast);
+    feltro.append(els.canvas, els.canvasGl, els.aviso, els.toast);
     corpo.append(coluna, feltro);
     els.feltro = feltro;
 
@@ -1145,7 +1148,23 @@
     fundo.addColorStop(1, '#0a0810');
     ctx.fillStyle = fundo;
     ctx.fillRect(0, 0, largura, altura);
-    estado.corpos.forEach(function (c) { desenharCorpo(c, agora); });
+    /* sombras no feltro (2D), dados 3D por cima (WebGL) */
+    estado.corpos.forEach(function (c) {
+      var r = c.r * (1 + c.alturaVisual * 0.16);
+      ctx.beginPath();
+      ctx.ellipse(c.x + 5 + c.alturaVisual * 12, c.y + r * 0.82 + c.alturaVisual * 9,
+        r * 0.92, r * 0.3, 0, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(0,0,0,' + (0.52 - c.alturaVisual * 0.22) + ')';
+      ctx.fill();
+    });
+    var usouGl = false;
+    if (global.FrontiersDados3D && els.canvasGl) {
+      try {
+        usouGl = FrontiersDados3D.render(els.canvasGl, estado.corpos, largura, altura, skinPorId);
+      } catch (e) { usouGl = false; }
+    }
+    if (!usouGl) estado.corpos.forEach(function (c) { desenharCorpo(c, agora); });
+    else if (els.canvasGl) els.canvasGl.style.display = '';
   }
 
   /* Física top-down: arremesso atravessando a bandeja, quique nas
@@ -1453,11 +1472,13 @@
     wrap.hidden = true;
     var canvas = el('canvas', 'dados-mapa-canvas');
     canvas.setAttribute('aria-hidden', 'true');
+    var canvasGl = el('canvas', 'dados-mapa-canvas');
+    canvasGl.setAttribute('aria-hidden', 'true');
     var registro = el('div', 'dados-mapa-registro');
     registro.setAttribute('aria-live', 'polite');
-    wrap.append(canvas, registro);
+    wrap.append(canvas, canvasGl, registro);
     document.body.appendChild(wrap);
-    mapaEls = { wrap: wrap, canvas: canvas, registro: registro, raf: 0, corpos: [], fim: null };
+    mapaEls = { wrap: wrap, canvas: canvas, canvasGl: canvasGl, registro: registro, raf: 0, corpos: [], fim: null };
     registro.addEventListener('click', function () { esconderMapa(); });
     return mapaEls;
   }
@@ -1599,7 +1620,22 @@
         ctx = mctx; largura = W; altura = H;
         mctx.setTransform(dprMapa, 0, 0, dprMapa, 0, 0);
         mctx.clearRect(0, 0, W, H);
-        corpos.forEach(function (c) { if (agora >= c.nasceu) desenharCorpo(c, agora); });
+        corpos.forEach(function (c) {
+          if (agora < c.nasceu) return;
+          var rSombra = c.r * (1 + c.alturaVisual * 0.16);
+          mctx.beginPath();
+          mctx.ellipse(c.x + 6 + c.alturaVisual * 14, c.y + rSombra * 0.85,
+            rSombra * 0.95, rSombra * 0.3, 0, 0, Math.PI * 2);
+          mctx.fillStyle = 'rgba(0,0,0,' + (0.5 - c.alturaVisual * 0.2) + ')';
+          mctx.fill();
+        });
+        var visiveis = corpos.filter(function (c) { return agora >= c.nasceu; });
+        var usouGlMapa = false;
+        if (global.FrontiersDados3D && ov.canvasGl) {
+          try { usouGlMapa = FrontiersDados3D.render(ov.canvasGl, visiveis, W, H, skinPorId); }
+          catch (e) { usouGlMapa = false; }
+        }
+        if (!usouGlMapa) visiveis.forEach(function (c) { desenharCorpo(c, agora); });
         ctx = ctxAntigo; largura = largAntiga; altura = altAntiga;
         if (movendo && corpos.some(function (c) { return c.fase !== 'pousado'; })) {
           ov.raf = requestAnimationFrame(quadro);
