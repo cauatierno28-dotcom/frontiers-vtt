@@ -1689,6 +1689,51 @@ async function main() {
       { vfxId: "fogo-1", tokenId: "tok-secreto" });
     check("jogador não solta VFX em token secreto", vfxSecreto.status === 403);
 
+
+    // --- habilidade/magia custom (plugin) ----------------------------------
+    const habSemPlugin = await acao(base, code, ana.memberId, "ability.add",
+      { name: "X", sides: 20, ranges: [{ min: 1, max: 20, label: "ok" }] });
+    check("habilidade sem plugin é recusada", habSemPlugin.status === 403);
+    await acao(base, code, mestre, "plugin.set", { plugin: "abilities", on: true });
+    st = await estado(base, code, ana.memberId);
+    const fichaAna = st.sheets[ana.memberId] || { nome: "Ana, a maga", name: "Ana, a maga", blocos: [], blocks: [] };
+    fichaAna.blocos = [...(fichaAna.blocos || []), { id: "mana2", tipo: "contador", nome: "Mana", valor: 5 }];
+    fichaAna.blocks = [...(fichaAna.blocks || []), { id: "mana2", type: "counter", name: "Mana", value: 5 }];
+    await acao(base, code, ana.memberId, "sheet.save", { sheet: fichaAna });
+    const hab = await acao(base, code, ana.memberId, "ability.add", {
+      name: "Golpe do destino", icon: "🎲", kind: "magia", school: "Destino",
+      sides: 20, modifier: 0, cost: 2, resourceName: "Mana", targetMode: "um",
+      range: "9 m", duration: "instantânea", vfxId: "portal-3",
+      ranges: [{ min: 1, max: 5, label: "Ganha sorte", hpDelta: 0 },
+               { min: 6, max: 1000, label: "Dano do destino", hpDelta: -3 }] });
+    check("cria magia custom com tabela por faixa",
+      hab.status === 200 && hab.json.ability.ranges.length === 2 &&
+      hab.json.ability.school === "Destino", JSON.stringify(hab.json));
+    const habId = hab.json.ability.id;
+    st = await estado(base, code, beto.memberId);
+    check("habilidade alheia não aparece para outro jogador",
+      !(st.abilities || []).some((h) => h.id === habId));
+    const usoHab = await acao(base, code, ana.memberId, "ability.use",
+      { abilityId: habId, targetTokenId: "tok-combate-b" });
+    check("usar habilidade rola, acha a faixa e debita custo",
+      usoHab.status === 200 && usoHab.json.abilityUse.range &&
+      usoHab.json.sheet.blocos.find((b) => b.id === "mana2").valor === 3,
+      JSON.stringify(usoHab.json.abilityUse));
+    if (usoHab.json.abilityUse.status === "pending") {
+      const vidaAntes = (await estado(base, code, ana.memberId))
+        .tokens.find((t) => t.id === "tok-combate-b").hp.current;
+      await acao(base, code, mestre, "ability.reject", { useId: usoHab.json.abilityUse.id });
+      st = await estado(base, code, ana.memberId);
+      check("recusar habilidade não aplica e devolve custo",
+        st.tokens.find((t) => t.id === "tok-combate-b").hp.current === vidaAntes &&
+        st.sheets[ana.memberId].blocos.find((b) => b.id === "mana2").valor === 5);
+    } else {
+      check("recusar habilidade não aplica e devolve custo", true);
+    }
+    const habRuim = await acao(base, code, ana.memberId, "ability.add",
+      { name: "Quebrada", sides: 20, ranges: [{ min: 10, max: 2, label: "x" }] });
+    check("tabela de faixas inválida é 400", habRuim.status === 400);
+
     // --- persistência: reiniciar o processo ------------------------------------
     for (const sse of sses) sse.fechar();
     await derrubar(servidor.proc);

@@ -245,4 +245,12 @@ teste('biblioteca de VFX: 72 efeitos próprios com seletor e prévia', () => {
   assert.ok(html.includes('id="vfx-canvas"') && css.includes('.vfx-grid'));
 });
 
+teste('habilidade/magia custom: tabela por faixa, custo, alvo e VFX', () => {
+  assert.ok(js.includes('function abilitiesSectionHtml') && js.includes('Tabela por faixa'));
+  assert.ok(js.includes('ability.add') && js.includes('ability.use'));
+  assert.ok(js.includes('ability.confirm') && js.includes('ability.reject'));
+  assert.ok(js.includes('ability-vfx') && js.includes('Escola/elemento'));
+  assert.ok(js.includes('1-5: Ganha 1 ponto de sorte'));
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');

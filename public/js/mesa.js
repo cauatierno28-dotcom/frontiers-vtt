@@ -3290,6 +3290,151 @@
     });
   }
 
+
+  /* ================= habilidades/magias custom (plugin) ================= */
+  function abilitiesSectionHtml() {
+    if (!pluginOn('abilities') || isSpectator()) return '';
+    var master = isMaster();
+    var minhas = (S().abilities || []).filter(function (h) { return h.ownerId === me().id; });
+    var usos = (S().abilityUses || []).filter(function (u) { return u.status === 'pending'; });
+    var alvos = (S().tokens || []).filter(function (t) { return t.hp; });
+    var html = '<section class="hub-section"><h3>✦ Habilidades e magias</h3>' +
+      '<p class="muted" style="margin:.2rem 0">Botão teu, bem custom: dado, tabela por faixa de número, custo, alvo e VFX. Afetou outro, o mestre confirma.</p>';
+    usos.forEach(function (u) {
+      html += '<div class="ini-row macro-pending"><span class="ini-total">' + esc(u.total) + '</span>' +
+        '<span class="who"><b>' + esc(u.icon || '✦') + ' ' + esc(u.name) + '</b><span>' +
+        esc(u.range ? u.range.label : '') + ' · ' +
+        (master ? 'confirma pra aplicar' : 'esperando o mestre confirmar') + '</span></span>' +
+        (master ? '<button type="button" class="btn small primary" data-ability-confirm="' + esc(u.id) + '">Confirmar</button>' +
+          '<button type="button" class="btn small danger" data-ability-reject="' + esc(u.id) + '">Recusar</button>' : '') +
+        '</div>';
+    });
+    if (minhas.length) {
+      html += '<label>Alvo (modo um)<select id="ability-target">' +
+        alvos.map(function (t) {
+          return '<option value="' + esc(t.id) + '">' + esc(t.name || 'Token') +
+            ' · ♥ ' + esc(t.hp.current) + '/' + esc(t.hp.max) + '</option>';
+        }).join('') + '</select></label>' +
+        '<label>Área (modo área)<select id="ability-area"><option value="">— escolhe a área —</option>' +
+        (S().areas || []).map(function (a) {
+          return '<option value="' + esc(a.id) + '">' + esc(a.label || a.shape || 'Área') + '</option>';
+        }).join('') + '</select></label>';
+      html += minhas.map(function (h) {
+        return '<div class="ini-row"><span class="who"><b>' + esc(h.icon) + ' ' + esc(h.name) + '</b>' +
+          '<span>' + (h.kind === 'magia' ? 'magia' + (h.school ? ' · ' + esc(h.school) : '') : 'habilidade') +
+          ' · d' + esc(h.sides) + (h.modifier ? (h.modifier > 0 ? '+' : '') + esc(h.modifier) : '') +
+          (h.cost ? ' · custo ' + esc(h.cost) + ' ' + esc(h.resourceName || '') : '') +
+          (h.range ? ' · alcance ' + esc(h.range) : '') +
+          (h.duration ? ' · duração ' + esc(h.duration) : '') + '<br>' +
+          h.ranges.map(function (f) {
+            return esc(f.min) + '–' + esc(f.max) + ': ' + esc(f.label) +
+              (f.hpDelta ? ' (' + (f.hpDelta > 0 ? '+' : '') + esc(f.hpDelta) + ' vida)' : '');
+          }).join(' · ') + '</span></span>' +
+          '<button type="button" class="btn small primary" data-ability-use="' + esc(h.id) + '">Usar</button>' +
+          '<button type="button" class="icon-btn danger" data-ability-remove="' + esc(h.id) +
+          '" aria-label="Apagar ' + esc(h.name) + '" data-label="Apagar">✕</button></div>';
+      }).join('');
+    }
+    html += '<h4 class="journal-sub">Criar habilidade ou magia</h4>' +
+      '<label>Nome<input id="ability-name" maxlength="80" placeholder="Ex.: Golpe do destino"></label>' +
+      '<div class="ini-form-row">' +
+      '<label>Ícone<input id="ability-icon" maxlength="4" placeholder="✦"></label>' +
+      '<label>Tipo<select id="ability-kind"><option value="habilidade">Habilidade</option><option value="magia">Magia</option></select></label></div>' +
+      '<div class="ini-form-row">' +
+      '<label>Dado (lados)<input id="ability-sides" type="number" min="2" max="1000" value="20"></label>' +
+      '<label>Modificador<input id="ability-mod" type="number" min="-1000" max="1000" value="0"></label></div>' +
+      '<label>Tabela por faixa — uma por linha: faixa: efeito | vida' +
+      '<textarea id="ability-ranges" maxlength="2000" placeholder="1-5: Ganha 1 ponto de sorte | 0&#10;6-15: Acerto normal | -4&#10;16-20: Crítico lendário | -10"></textarea></label>' +
+      '<div class="ini-form-row">' +
+      '<label>Custo<input id="ability-cost" type="number" min="0" value="0"></label>' +
+      '<label>Recurso da ficha<input id="ability-resource" maxlength="60" placeholder="Ex.: Mana"></label></div>' +
+      '<label>Alvo<select id="ability-target-mode">' +
+      '<option value="nenhum">Nenhum (só rola e mostra)</option>' +
+      '<option value="eu">Eu mesmo</option><option value="um">Um alvo</option>' +
+      '<option value="area">Área marcada</option></select></label>' +
+      '<div class="ini-form-row">' +
+      '<label>Escola/elemento (magia)<input id="ability-school" maxlength="60" placeholder="Ex.: Fogo"></label>' +
+      '<label>Alcance<input id="ability-range" maxlength="60" placeholder="Ex.: 9 m"></label></div>' +
+      '<div class="ini-form-row">' +
+      '<label>Área (texto)<input id="ability-area-text" maxlength="60" placeholder="Ex.: esfera 3 m"></label>' +
+      '<label>Duração<input id="ability-duration" maxlength="60" placeholder="Ex.: 1 minuto"></label></div>' +
+      (pluginOn('vfx')
+        ? '<label>VFX ao usar<select id="ability-vfx"><option value="">— sem VFX —</option>' +
+          VFX_LIBRARY.map(function (v) {
+            return '<option value="' + v.id + '"' + (v.id === selectedVfxId ? ' selected' : '') +
+              '>' + v.icon + ' ' + esc(v.name) + '</option>';
+          }).join('') + '</select></label>'
+        : '<p class="muted">Liga o plugin Biblioteca de VFX pra escolher efeito visual aqui.</p>') +
+      '<div class="hub-row"><button type="button" class="btn primary" id="ability-add">Criar botão</button></div>';
+    return html + '</section>';
+  }
+  function parseFaixas(texto) {
+    var out = [];
+    String(texto || '').split('\n').forEach(function (linha) {
+      var m = linha.trim().match(/^(-?\d+)\s*[-–a]\s*(-?\d+)\s*[:\-]\s*(.+)$/);
+      if (!m) return;
+      var resto = m[3], hp = 0;
+      var partes = resto.split('|');
+      if (partes.length > 1) { hp = parseInt(partes.pop(), 10) || 0; resto = partes.join('|'); }
+      out.push({ min: +m[1], max: +m[2], label: resto.trim(), hpDelta: hp });
+    });
+    return out;
+  }
+  function wireAbilities() {
+    on('ability-add', 'click', function () {
+      var ranges = parseFaixas((($('#ability-ranges') || {}).value || ''));
+      if (!ranges.length) { App.toast('Escreve a tabela, ex.: 1-5: Ganha sorte | 0'); return; }
+      App.act('ability.add', {
+        name: (($('#ability-name') || {}).value || '').trim(),
+        icon: (($('#ability-icon') || {}).value || '').trim() || undefined,
+        kind: ($('#ability-kind') || {}).value || 'habilidade',
+        sides: +($('#ability-sides') || {}).value || 20,
+        modifier: +($('#ability-mod') || {}).value || 0,
+        ranges: ranges,
+        cost: +($('#ability-cost') || {}).value || 0,
+        resourceName: (($('#ability-resource') || {}).value || '').trim() || undefined,
+        targetMode: ($('#ability-target-mode') || {}).value || 'nenhum',
+        school: (($('#ability-school') || {}).value || '').trim() || undefined,
+        range: (($('#ability-range') || {}).value || '').trim() || undefined,
+        area: (($('#ability-area-text') || {}).value || '').trim() || undefined,
+        duration: (($('#ability-duration') || {}).value || '').trim() || undefined,
+        vfxId: (($('#ability-vfx') || {}).value || '') || undefined
+      }, 'Não consegui criar: confere nome, dado e tabela.')
+        .then(function () { App.toast('✦ Botão criado!'); buildHub(true); }).catch(function () {});
+    });
+    $$('[data-ability-use]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        App.act('ability.use', { abilityId: b.getAttribute('data-ability-use'),
+            targetTokenId: (($('#ability-target') || {}).value || '') || undefined,
+            areaId: (($('#ability-area') || {}).value || '') || undefined },
+          'Não consegui usar a habilidade.')
+          .then(function (r) {
+            var u = r && r.abilityUse;
+            App.toast(u ? '🎲 Tirou ' + u.total + (u.range ? ' — ' + u.range.label : '') : 'Usado!');
+            buildHub(true);
+          }).catch(function () {});
+      });
+    });
+    $$('[data-ability-remove]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        App.act('ability.remove', { id: b.getAttribute('data-ability-remove') },
+          'Não consegui apagar.').then(function () { buildHub(true); }).catch(function () {});
+      });
+    });
+    $$('[data-ability-confirm]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        App.act('ability.confirm', { useId: b.getAttribute('data-ability-confirm') },
+          'Não consegui confirmar.').then(function () { buildHub(true); }).catch(function () {});
+      });
+    });
+    $$('[data-ability-reject]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        App.act('ability.reject', { useId: b.getAttribute('data-ability-reject') },
+          'Não consegui recusar.').then(function () { buildHub(true); }).catch(function () {});
+      });
+    });
+  }
+
   /* ================= hub "Mais" ================= */
   function switchRow(id, label, sub, on) {
     return '<div class="switch-row"><span class="lbl">' + esc(label) +
@@ -3343,7 +3488,7 @@
       (st.secrets || []).map(function (s) { return s.id + (s.revealed ? '1' : '0'); }),
       st.curtain, normWeather(st.weather), weatherOn, JSON.stringify(st.calendar || null), JSON.stringify(st.journal || null), st.public, grid(), activeLayer, tool, visionOn(),
       !!(st.music && (st.music.url || st.music.src || typeof st.music === 'string')), JSON.stringify(st.shop || {}), meuDinheiro(), !!(st.ambience && st.ambience.url), st.ambience && st.ambience.name, propStyle, selectedId, selectedPropId,
-      JSON.stringify(st.plugins || {}), JSON.stringify(st.bestiary || []), JSON.stringify(st.worldMap || null), JSON.stringify(st.history || []), JSON.stringify(st.sheets || {}),
+      JSON.stringify(st.plugins || {}), JSON.stringify(st.bestiary || []), JSON.stringify(st.worldMap || null), JSON.stringify(st.history || []), JSON.stringify(st.abilities || []), JSON.stringify(st.abilityUses || []), JSON.stringify(st.sheets || {}),
       App.account ? (App.account() ? App.account().id + ':' + (App.account().library || []).map(function (i) { return i.id + i.name; }).join(',') : 'sem-conta') : 'sem-conta']);
     if (!force && sig === hubSig) return;
     var focused = document.activeElement;
@@ -3356,6 +3501,7 @@
 
     html += pluginsSectionHtml();
     html += vfxSectionHtml();
+    html += abilitiesSectionHtml();
     if (master) {
       html += '<section class="hub-section"><h3>Mestre</h3>' +
         switchRow('hub-curtain', 'Cortina', 'Esconde a cena dos jogadores enquanto você prepara', !!st.curtain) +
@@ -3620,6 +3766,7 @@
   function wireHub() {
     wirePlugins();
     wireVfx();
+    wireAbilities();
     wireLibrary();
     on('hub-curtain', 'click', function () {
       App.act('curtain', { on: !S().curtain, curtain: !S().curtain }, 'Não consegui mexer na cortina.')

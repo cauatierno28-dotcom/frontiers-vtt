@@ -139,6 +139,8 @@ function novaSala(name, pub) {
     bestiary: [], // plugin bestiário: monstros privados do mestre
     worldMap: null, // plugin mapa-múndi {image, regions:[{id,name,x,y,mapImage,handoutId}]}
     history: [], // histórico da sessão (eventos filtrados por pessoa na leitura)
+    abilities: [], // plugin habilidades/magias custom do dono
+    abilityUses: [], // usos aguardando confirmação quando afeta outro
     processed: {}, // "memberId:clientId" -> {revision,type,...ids} (idempotência)
   };
 }
@@ -249,6 +251,8 @@ function carregar() {
       room.bestiary = normalizarBestiario(room.bestiary);
       room.worldMap = normalizarMapaMundi(room.worldMap);
       room.history = normalizarHistorico(room.history);
+      room.abilities = normalizarHabilidades(room.abilities);
+      room.abilityUses = normalizarUsosHabilidade(room.abilityUses);
       room.curtain = !!room.curtain; room.public = !!room.public;
       rooms.set(room.code, room);
     }
@@ -1173,6 +1177,101 @@ function historicoPara(member, room) {
   }).map(clone);
 }
 
+
+// ------------------------------------------------ habilidades/magias custom
+// Construtor estilo Foundry: nome, ícone, dado, tabela por faixa, custo,
+// alvo/área e VFX. Magia usa o mesmo construtor + escola/alcance/duração.
+function normalizarFaixas(bruto) {
+  if (!Array.isArray(bruto)) return null;
+  const out = [];
+  for (const f of bruto) {
+    if (!isObj(f)) return null;
+    const min = intIn(f.min ?? f.de, -1000, 1000);
+    const max = intIn(f.max ?? f.ate ?? f.até, -1000, 1000);
+    const label = str(f.label ?? f.texto ?? f.efeito, 160);
+    const hpDelta = f.hpDelta === undefined || f.hpDelta === null || f.hpDelta === ""
+      ? 0 : intIn(f.hpDelta, -9999, 9999);
+    if (min === null || max === null || min > max || !label || hpDelta === null) return null;
+    out.push({ min, max, label, hpDelta });
+    if (out.length > 20) return null;
+  }
+  return out.length ? out.sort((a, b) => a.min - b.min) : null;
+}
+function normalizarHabilidade(bruto) {
+  if (!isObj(bruto)) return null;
+  const id = str(bruto.id, 80), ownerId = str(bruto.ownerId, 80);
+  const name = str(bruto.name ?? bruto.nome, 80);
+  const sides = intIn(bruto.sides ?? bruto.dado ?? 20, 2, 1000);
+  const modifier = intIn(bruto.modifier ?? bruto.modificador ?? 0, -1000, 1000);
+  const ranges = normalizarFaixas(bruto.ranges ?? bruto.faixas);
+  const kindRaw = semAcento(bruto.kind ?? bruto.tipo ?? "habilidade");
+  const kind = ["magia", "spell"].includes(kindRaw) ? "magia" : "habilidade";
+  const targetRaw = semAcento(bruto.targetMode ?? bruto.alvo ?? "nenhum");
+  const targetMode = { nenhum: "nenhum", none: "nenhum", eu: "eu", self: "eu",
+    um: "um", one: "um", alvo: "um", area: "area" }[targetRaw];
+  const cost = intIn(bruto.cost ?? bruto.custo ?? 0, 0, 100000);
+  const vfxId = str(bruto.vfxId, 60);
+  if (!id || !ownerId || !name || sides === null || modifier === null ||
+      !ranges || !targetMode || cost === null) return null;
+  if (vfxId && !/^[a-z]{3,20}-[1-6]$/.test(vfxId)) return null;
+  const iconRaw = typeof bruto.icon === "string" ? bruto.icon.trim() : "";
+  return { id, ownerId, name, kind, sides, modifier, ranges, targetMode, cost,
+    icon: iconRaw && [...iconRaw].length <= 8 ? iconRaw : (kind === "magia" ? "🔮" : "✦"),
+    resourceName: str(bruto.resourceName ?? bruto.recurso, 60) || null,
+    school: str(bruto.school ?? bruto.escola ?? bruto.elemento, 60) || null,
+    range: str(bruto.range ?? bruto.alcance, 60) || null,
+    area: str(bruto.area, 60) || null,
+    duration: str(bruto.duration ?? bruto.duracao, 60) || null,
+    vfxId: vfxId || null,
+    createdAt: typeof bruto.createdAt === "string" ? bruto.createdAt : now() };
+}
+function normalizarHabilidades(lista) {
+  if (!Array.isArray(lista)) return [];
+  const vistos = new Set(), out = [];
+  for (const item of lista) {
+    const h = normalizarHabilidade(item);
+    if (!h || vistos.has(h.id)) continue;
+    vistos.add(h.id); out.push(h);
+    if (out.length >= 300) break;
+  }
+  return out;
+}
+function normalizarUsosHabilidade(lista) {
+  if (!Array.isArray(lista)) return [];
+  return lista.filter((u) => isObj(u) && str(u.id, 80) && str(u.authorId, 80) &&
+    ["pending", "confirmed", "rejected", "done"].includes(u.status)).slice(-50).map(clone);
+}
+function habilidadesPara(member, room) {
+  if (!normalizarPlugins(room.plugins).abilities) return [];
+  return normalizarHabilidades(room.abilities)
+    .filter((h) => ehMestre(member) || h.ownerId === member.id).map(clone);
+}
+function usosHabilidadePara(member, room) {
+  if (!normalizarPlugins(room.plugins).abilities) return [];
+  return normalizarUsosHabilidade(room.abilityUses)
+    .filter((u) => ehMestre(member) || u.authorId === member.id).map(clone);
+}
+function blocoRecurso(sheet, nome) {
+  if (!isObj(sheet) || !nome) return null;
+  const alvo = semAcento(nome);
+  for (const lista of blocosDaFicha(sheet)) {
+    const bloco = lista.find((b) => isObj(b) && nomeBloco(b) === alvo &&
+      num(b.valor ?? b.value ?? b.current) !== null);
+    if (bloco) return bloco;
+  }
+  return null;
+}
+function mexerRecurso(sheet, nome, delta) {
+  const bloco = blocoRecurso(sheet, nome);
+  if (!bloco) return null;
+  const atual = num(bloco.valor ?? bloco.value ?? bloco.current);
+  const novo = atual + delta;
+  for (const lista of blocosDaFicha(sheet)) for (const b of lista) {
+    if (isObj(b) && b.id === bloco.id) { b.valor = novo; b.value = novo; }
+  }
+  return novo;
+}
+
 /** Estado completo da sala, filtrado para esta pessoa. */
 function estadoPara(member, room) {
   const mestre = ehMestre(member);
@@ -1219,6 +1318,8 @@ function estadoPara(member, room) {
     bestiary: mestre && normalizarPlugins(room.plugins).bestiary ? clone(normalizarBestiario(room.bestiary)) : [],
     worldMap: normalizarPlugins(room.plugins).worldmap && !cortina ? clone(normalizarMapaMundi(room.worldMap)) : null,
     history: historicoPara(member, room),
+    abilities: habilidadesPara(member, room),
+    abilityUses: usosHabilidadePara(member, room),
   };
 }
 
@@ -1332,7 +1433,7 @@ const ACOES_MESTRE = new Set([
   "weather", "music", "ambience", "calendar", "journal.summary", "public", "kick",
   "initiative.next", "initiative.clear", "initiative.call", "initiative.rollNpcs", "initiative.timer",
   "groupRoll.call", "groupRoll.rollNpcs", "groupRoll.close", "groupRoll.clear", "fog.set", "fog.paint", "fog.clear", "clock.add", "clock.set", "clock.remove",
-  "macro.confirm", "macro.reject", "shop.add", "shop.remove", "plugin.set", "ambush.reveal", "bestiary.add", "bestiary.remove", "bestiary.spawn", "worldmap.set", "campaign.import",
+  "macro.confirm", "macro.reject", "shop.add", "shop.remove", "plugin.set", "ability.confirm", "ability.reject", "ambush.reveal", "bestiary.add", "bestiary.remove", "bestiary.spawn", "worldmap.set", "campaign.import",
 ]);
 
 function camadaDe(token) {
@@ -2143,6 +2244,8 @@ function aplicarAcao(room, member, type, payload) {
       room.bestiary = normalizarBestiario(room.bestiary);
       room.worldMap = normalizarMapaMundi(room.worldMap);
       room.history = normalizarHistorico(room.history);
+      room.abilities = normalizarHabilidades(room.abilities);
+      room.abilityUses = normalizarUsosHabilidade(room.abilityUses);
       room.journal.summary = texto
         ? { text: texto, authorName: member.name, updatedAt: Date.now() } : null;
       return {
@@ -2163,6 +2266,8 @@ function aplicarAcao(room, member, type, payload) {
       room.bestiary = normalizarBestiario(room.bestiary);
       room.worldMap = normalizarMapaMundi(room.worldMap);
       room.history = normalizarHistorico(room.history);
+      room.abilities = normalizarHabilidades(room.abilities);
+      room.abilityUses = normalizarUsosHabilidade(room.abilityUses);
       const minhas = room.journal.entries.filter((e) => e.authorId === member.id).length;
       if (minhas >= MAX_DIARIO_POR_PESSOA)
         throw new HttpError(422, "Seu diário pessoal está cheio. Apaga uma nota antiga.", "diario_cheio");
@@ -2183,6 +2288,8 @@ function aplicarAcao(room, member, type, payload) {
       room.bestiary = normalizarBestiario(room.bestiary);
       room.worldMap = normalizarMapaMundi(room.worldMap);
       room.history = normalizarHistorico(room.history);
+      room.abilities = normalizarHabilidades(room.abilities);
+      room.abilityUses = normalizarUsosHabilidade(room.abilityUses);
       const id = str(payload.id ?? payload.entryId, 80);
       const nota = room.journal.entries.find((e) => e.id === id);
       if (!nota) throw bad("journal.remove: nota não encontrada.");
@@ -2644,6 +2751,184 @@ function aplicarAcao(room, member, type, payload) {
       room.clocks = room.clocks.filter((c) => c.id !== id);
       return { resposta: { clocks: clone(room.clocks) }, evento: "clocks",
         montar: () => ({ clocks: clone(room.clocks) }) };
+    }
+
+
+    case "ability.add": {
+      exigirPlugin(room, "abilities");
+      room.abilities = normalizarHabilidades(room.abilities);
+      if (room.abilities.filter((h) => h.ownerId === member.id).length >= 40)
+        throw bad("Habilidades demais (máx. 40 por pessoa).");
+      const habilidade = normalizarHabilidade({ ...payload, id: uid(),
+        ownerId: member.id, createdAt: now() });
+      if (!habilidade) throw bad("Habilidade precisa de nome, dado e tabela de faixas válida (ex.: 1-5 e 16-20).");
+      room.abilities.push(habilidade);
+      return { resposta: { abilities: habilidadesPara(member, room), ability: clone(habilidade) },
+        evento: "abilities",
+        montar: (m) => ({ abilities: habilidadesPara(m, room), abilityUses: usosHabilidadePara(m, room) }) };
+    }
+    case "ability.remove": {
+      exigirPlugin(room, "abilities");
+      room.abilities = normalizarHabilidades(room.abilities);
+      const id = str(payload.id ?? payload.abilityId, 80);
+      const habilidade = room.abilities.find((h) => h.id === id);
+      if (!habilidade) throw notFound("Habilidade não encontrada.");
+      if (habilidade.ownerId !== member.id) throw forbidden("Só o dono apaga a própria habilidade.");
+      room.abilities = room.abilities.filter((h) => h.id !== id);
+      return { resposta: { abilities: habilidadesPara(member, room), abilityId: id },
+        evento: "abilities",
+        montar: (m) => ({ abilities: habilidadesPara(m, room), abilityUses: usosHabilidadePara(m, room) }) };
+    }
+    case "ability.use": {
+      exigirPlugin(room, "abilities");
+      room.abilities = normalizarHabilidades(room.abilities);
+      room.abilityUses = normalizarUsosHabilidade(room.abilityUses);
+      const habilidade = room.abilities.find((h) => h.id === str(payload.abilityId ?? payload.id, 80));
+      if (!habilidade) throw notFound("Habilidade não encontrada.");
+      if (habilidade.ownerId !== member.id) throw forbidden("Só o dono usa a própria habilidade.");
+      // Alvos conforme o modo escolhido no construtor.
+      let targetIds = [];
+      let area = null;
+      if (habilidade.targetMode === "eu") {
+        const meu = room.tokens.find((t) => t.ownerId === member.id && tokenVisivel(member, room, t));
+        if (meu) targetIds = [meu.id];
+      } else if (habilidade.targetMode === "um") {
+        const id = str(payload.targetTokenId ?? payload.targetId, 80);
+        if (!id) throw bad("Escolhe um alvo para a habilidade.");
+        targetIds = [id];
+      } else if (habilidade.targetMode === "area") {
+        const areaId = str(payload.areaId, 80);
+        area = (room.areas || []).find((a) => a.id === areaId) || null;
+        if (!area) throw bad("Escolhe uma área marcada para a habilidade.");
+        if (!areaVisivel(member, room, area)) throw forbidden("Essa área não está visível para você.");
+        targetIds = room.tokens.filter((t) => tokenNaArea(t, area) && tokenVisivel(member, room, t))
+          .map((t) => t.id).slice(0, 20);
+        if (!targetIds.length) throw bad("Nenhum token dentro da área.");
+      }
+      const targets = targetIds.map((id) => room.tokens.find((t) => t.id === id) || null);
+      if (targets.some((t) => !t)) throw bad("Algum alvo saiu da mesa.");
+      for (const t of targets) if (!tokenVisivel(member, room, t))
+        throw forbidden("Esse alvo não está visível para você.");
+      // Custo/recurso validado antes de rolar; recusar depois devolve.
+      let sheet = null, restante = null;
+      if (habilidade.cost > 0) {
+        sheet = isObj(room.sheets[member.id]) ? room.sheets[member.id] : null;
+        const bloco = sheet && habilidade.resourceName ? blocoRecurso(sheet, habilidade.resourceName) : null;
+        const saldo = bloco ? num(bloco.valor ?? bloco.value ?? bloco.current) : null;
+        if (saldo === null || saldo < habilidade.cost) {
+          throw new HttpError(422,
+            `Recurso insuficiente: ${habilidade.name} custa ${habilidade.cost} de ${habilidade.resourceName || "recurso"}.`,
+            "sem_recurso");
+        }
+      }
+      const secreto = targets.some((t) => t.layer === "secreta") || area?.layer === "secreta";
+      const roll = sortearRolagem(member, {
+        dice: [{ sides: habilidade.sides, count: 1 }], modifier: habilidade.modifier,
+        mode: secreto ? "reservada" : "publica",
+        label: `${habilidade.icon} ${habilidade.name} (d${habilidade.sides}${habilidade.modifier ? (habilidade.modifier > 0 ? "+" : "") + habilidade.modifier : ""})` });
+      const faixa = habilidade.ranges.find((f) => roll.total >= f.min && roll.total <= f.max) || null;
+      if (sheet && habilidade.cost > 0)
+        restante = mexerRecurso(sheet, habilidade.resourceName, -habilidade.cost);
+      const msgRoll = registrarRolagem(room, member, roll);
+      const afetaOutro = targets.some((t) => t.ownerId !== member.id) || habilidade.targetMode === "area";
+      const precisaConfirmar = afetaOutro && !!faixa && faixa.hpDelta !== 0;
+      const uso = { id: uid(), abilityId: habilidade.id, name: habilidade.name,
+        icon: habilidade.icon, kind: habilidade.kind, authorId: member.id,
+        authorName: member.name, total: roll.total, rollId: roll.id,
+        range: faixa ? clone(faixa) : null,
+        targets: targets.map((t) => ({ tokenId: t.id, targetName: str(t.name, 60) || "alvo",
+          secret: t.layer === "secreta" })),
+        cost: habilidade.cost, resourceName: habilidade.resourceName,
+        vfxId: habilidade.vfxId, secret: secreto,
+        status: precisaConfirmar ? "pending" : "done", createdAt: now() };
+      // Efeito em si mesmo / sem vida: aplica já; em outro: mestre confirma.
+      const aplicados = [];
+      if (!precisaConfirmar && faixa && faixa.hpDelta !== 0) {
+        for (const t of targets) {
+          sincronizarVidaDoToken(room, t);
+          if (!t.hp) continue;
+          t.hp = { ...t.hp, current: Math.max(0, Math.min(t.hp.max, t.hp.current + faixa.hpDelta)) };
+          gravarVidaNaFicha(room, t); aplicados.push(t);
+        }
+      }
+      room.abilityUses.push(uso);
+      if (room.abilityUses.length > 50) room.abilityUses.splice(0, room.abilityUses.length - 50);
+      const texto = faixa
+        ? `${habilidade.icon} ${member.name} usou ${habilidade.name}: tirou ${roll.total} — ${faixa.label}${precisaConfirmar ? " (esperando o mestre confirmar)" : ""}.`
+        : `${habilidade.icon} ${member.name} usou ${habilidade.name}: tirou ${roll.total}, fora das faixas da tabela.`;
+      const msg = { id: uid(), kind: secreto ? "system-secret" : "system",
+        authorId: member.id, authorName: member.name, text: texto,
+        createdAt: now(), revision: room.revision };
+      room.chat.push(msg);
+      if (room.chat.length > MAX_CHAT) room.chat.splice(0, room.chat.length - MAX_CHAT);
+      registrarHistorico(room, habilidade.kind, texto, secreto ? { secret: true } : {});
+      const centro = targets[0] || (area ? { x: area.x, y: area.y } : null);
+      const vfx = habilidade.vfxId && normalizarPlugins(room.plugins).vfx && centro
+        ? { id: uid(), vfxId: habilidade.vfxId, x: centro.x, y: centro.y,
+            tokenId: targets[0]?.id || null, authorId: member.id } : null;
+      return { resposta: { abilities: habilidadesPara(member, room),
+          abilityUses: usosHabilidadePara(member, room), abilityUse: clone(uso),
+          ...(sheet ? { sheet: clone(sheet), ownerId: member.id } : {}),
+          ...(vfx ? { vfx } : {}) },
+        evento: "abilities",
+        montar: (m) => ({ abilities: habilidadesPara(m, room),
+          abilityUses: usosHabilidadePara(m, room),
+          messages: [msgRoll, msg].map((x) => filtrarMensagem(m, room, x)).filter(Boolean),
+          tokens: aplicados.filter((t) => tokenVisivel(m, room, t)).map((t) => tokenPara(m, t)),
+          ...(sheet && (ehMestre(m) || m.id === member.id) ? { sheet: clone(sheet), ownerId: member.id } : {}),
+          ...(vfx && !(secreto && !ehMestre(m)) && !cortinaPara(m) ? { vfx } : {}),
+          history: historicoPara(m, room) }) };
+    }
+    case "ability.confirm":
+    case "ability.reject": { // só mestre (ACOES_MESTRE)
+      exigirPlugin(room, "abilities");
+      room.abilityUses = normalizarUsosHabilidade(room.abilityUses);
+      const uso = room.abilityUses.find((u) => u.id === str(payload.useId ?? payload.id, 80));
+      if (!uso) throw notFound("Uso de habilidade não encontrado.");
+      if (uso.status !== "pending") throw bad("Esse uso já foi resolvido.");
+      const aplicados = [];
+      let sheetAutor = null;
+      if (type === "ability.confirm") {
+        for (const alvo of uso.targets || []) {
+          const token = room.tokens.find((t) => t.id === alvo.tokenId);
+          if (!token) throw notFound("Um alvo saiu da mesa; nada aplicado.");
+          sincronizarVidaDoToken(room, token);
+          if (!token.hp) throw bad("Um alvo ficou sem barra de vida; nada aplicado.");
+          aplicados.push(token);
+        }
+        for (const token of aplicados) {
+          token.hp = { ...token.hp, current: Math.max(0,
+            Math.min(token.hp.max, token.hp.current + (uso.range?.hpDelta || 0))) };
+          gravarVidaNaFicha(room, token);
+        }
+        uso.status = "confirmed";
+      } else {
+        uso.status = "rejected";
+        // Recusou: devolve o custo ao autor.
+        if (uso.cost > 0 && uso.resourceName && isObj(room.sheets[uso.authorId])) {
+          sheetAutor = room.sheets[uso.authorId];
+          mexerRecurso(sheetAutor, uso.resourceName, uso.cost);
+        }
+      }
+      uso.resolvedBy = member.id; uso.resolvedAt = now();
+      const msg = { id: uid(), kind: uso.secret ? "system-secret" : "system",
+        authorId: member.id, authorName: member.name,
+        text: type === "ability.confirm"
+          ? `✅ Mestre confirmou ${uso.name}: ${uso.range?.label || "efeito aplicado"}.`
+          : `✖ Mestre recusou ${uso.name}: nada aplicado e custo devolvido.`,
+        createdAt: now(), revision: room.revision };
+      room.chat.push(msg);
+      if (room.chat.length > MAX_CHAT) room.chat.splice(0, room.chat.length - MAX_CHAT);
+      return { resposta: { abilities: habilidadesPara(member, room),
+          abilityUses: usosHabilidadePara(member, room), abilityUse: clone(uso),
+          tokens: aplicados.map((t) => tokenPara(member, t)) },
+        evento: "abilities",
+        montar: (m) => ({ abilities: habilidadesPara(m, room),
+          abilityUses: usosHabilidadePara(m, room),
+          ...(filtrarMensagem(m, room, msg) ? { message: filtrarMensagem(m, room, msg) } : {}),
+          tokens: aplicados.filter((t) => tokenVisivel(m, room, t)).map((t) => tokenPara(m, t)),
+          ...(sheetAutor && (ehMestre(m) || m.id === uso.authorId)
+            ? { sheet: clone(sheetAutor), ownerId: uso.authorId } : {}) }) };
     }
 
     case "macro.add": {

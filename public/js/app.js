@@ -256,6 +256,29 @@
         listeners.slice().forEach(function (fn) { try { fn(state, 'clocks'); } catch (e) {} });
       } catch (e) {}
     });
+    es.addEventListener('abilities', function (ev) {
+      try {
+        var d = JSON.parse(ev.data);
+        if (!state || !d) return;
+        var chat = state.chat || [];
+        (d.messages || []).concat(d.message ? [d.message] : []).forEach(function (msg) {
+          if (msg && msg.id && !chat.some(function (m) { return m.id === msg.id; }))
+            chat = chat.concat([msg]);
+        });
+        var tokens = state.tokens || [];
+        (d.tokens || []).forEach(function (tok) {
+          if (tok && tok.id) tokens = tokens.map(function (t) { return t.id === tok.id ? tok : t; });
+        });
+        var sheets = state.sheets || {};
+        if (d.sheet && d.ownerId) { sheets = Object.assign({}, sheets); sheets[d.ownerId] = d.sheet; }
+        state = Object.assign({}, state, { abilities: d.abilities || state.abilities || [],
+          abilityUses: d.abilityUses || state.abilityUses || [], chat: chat,
+          tokens: tokens, sheets: sheets, history: d.history || state.history || [],
+          revision: d.revision != null ? d.revision : state.revision });
+        if (d.vfx) window.dispatchEvent(new CustomEvent('frontiers:vfx', { detail: d.vfx }));
+        listeners.slice().forEach(function (fn) { try { fn(state, 'abilities'); } catch (e) {} });
+      } catch (e) {}
+    });
     es.addEventListener('macros', function (ev) {
       try {
         var d = JSON.parse(ev.data);
