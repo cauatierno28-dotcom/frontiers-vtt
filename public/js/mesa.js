@@ -3516,7 +3516,8 @@
     ['reaction', '↩ Reação e contra-ataque', 'Jogador propõe, mestre confirma'],
     ['terrain', '🧱 Cobertura e terreno difícil', 'Zonas no mapa com efeito real'],
     ['crit', '🌟 Crítico com efeito', '20/1 natural ganha destaque na mesa'],
-    ['backpack', '🎒 Mochila com peso', 'Carga dos equipamentos e sobrecarga']
+    ['backpack', '🎒 Mochila com peso', 'Carga dos equipamentos e sobrecarga'],
+    ['survival', '🍖 Fome, sono e sanidade', 'Barrinhas que caem com o tempo']
   ];
   function pluginOn(id) { return !!((S().plugins || {})[id]); }
   function pluginsSectionHtml() {
@@ -4031,6 +4032,42 @@
         'Não ajustou.').then(function () { buildHub(true); }).catch(function () {});
     });
   }
+  function survivalSectionHtml() {
+    if (!pluginOn('survival')) return '';
+    var dados = S().survival || {};
+    var tipos = [['fome', '🍖 Fome'], ['sono', '😴 Sono'], ['sanidade', '🧠 Sanidade']];
+    var html = '<section class="hub-section"><h3>🍖 Fome, sono e sanidade</h3>' +
+      '<p class="muted" style="margin:.2rem 0">Avançar o calendário derruba fome e sono. ' +
+      'Comer, dormir e descansar sobe de volta nos botões.</p>';
+    html += (S().members || []).filter(function (m) { return m.role !== 'espectador'; })
+      .map(function (m) {
+        var v = dados[m.id] || { fome: 10, sono: 10, sanidade: 10 };
+        var pode = isMaster() || m.id === me().id;
+        return '<div class="survival-person"><b>' + esc(m.name) + '</b>' +
+          tipos.map(function (t) {
+            var valor = v[t[0]];
+            return '<div class="survival-row"><span>' + t[1] + ' ' + valor + '/10' +
+              (valor <= 3 ? ' ⚠' : '') + '</span>' +
+              '<div class="backpack-bar"><div class="backpack-fill' +
+              (valor <= 3 ? ' backpack-sobrecarregado' : valor <= 6 ? ' backpack-pesado' : '') +
+              '" style="width:' + valor * 10 + '%"></div></div>' +
+              (pode ? '<button type="button" class="btn small" data-survival="' + esc(m.id) + '|' +
+                t[0] + '|-1" aria-label="Diminuir ' + t[0] + '">−</button>' +
+                '<button type="button" class="btn small" data-survival="' + esc(m.id) + '|' +
+                t[0] + '|1" aria-label="Aumentar ' + t[0] + '">+</button>' : '') + '</div>';
+          }).join('') + '</div>';
+      }).join('');
+    return html + '</section>';
+  }
+  function wireSurvival() {
+    document.querySelectorAll('[data-survival]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var partes = b.getAttribute('data-survival').split('|');
+        App.act('survival.set', { memberId: partes[0], kind: partes[1], delta: Number(partes[2]) },
+          'Não ajustou.').then(function () { buildHub(true); }).catch(function () {});
+      });
+    });
+  }
   function historySectionHtml() {
     if (!pluginOn('history')) return '';
     var lista = (S().history || []).slice().reverse();
@@ -4104,6 +4141,7 @@
         '<div class="hub-row"><button type="button" class="btn primary" id="hub-ambush">' +
         'Revelar emboscada</button></div></section>';
     }
+    html += survivalSectionHtml();
     html += backpackSectionHtml();
     html += critSectionHtml();
     html += terrainSectionHtml();
@@ -4459,6 +4497,7 @@
     wireReactions();
     wireTerrain();
     wireBackpack();
+    wireSurvival();
     on('hub-ambush', 'click', function () {
       App.act('ambush.reveal', {}, 'Não consegui revelar a emboscada.')
         .then(function (r) { App.toast('👁 ' + (r.revealed || 0) + ' token(s) revelados!'); buildHub(true); })

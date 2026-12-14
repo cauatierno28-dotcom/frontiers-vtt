@@ -339,4 +339,8 @@ teste('mochila atrás do plugin com barra de carga', () => {
   assert.ok(css.includes('.backpack-bar'));
 });
 
+teste('sobrevivência atrás do plugin', () => {
+  assert.ok(js.includes("pluginOn('survival')") && js.includes('survivalSectionHtml'));
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');

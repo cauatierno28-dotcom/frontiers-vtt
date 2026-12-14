@@ -1302,6 +1302,27 @@ function backpackPara(member, room) {
   return { capacity: cfg.capacity, capacities: cfg.capacities, loads };
 }
 
+
+const SURVIVAL_KINDS = ["fome", "sono", "sanidade"];
+function normalizarSurvival(bruto) {
+  const out = {};
+  if (isObj(bruto)) for (const [mid, v] of Object.entries(bruto)) {
+    if (!isObj(v)) continue;
+    out[mid] = {};
+    for (const k of SURVIVAL_KINDS)
+      out[mid][k] = Math.max(0, Math.min(10, intIn(v[k] ?? 10, 0, 10) ?? 10));
+  }
+  return out;
+}
+function survivalPara(member, room) {
+  if (!normalizarPlugins(room.plugins).survival) return null;
+  const dados = normalizarSurvival(room.survival);
+  const out = {};
+  for (const m of room.members.filter((x) => !x.kicked))
+    out[m.id] = dados[m.id] || { fome: 10, sono: 10, sanidade: 10 };
+  return out;
+}
+
 function normalizarBestiario(lista) {
   if (!Array.isArray(lista)) return [];
   const out = [];
@@ -1675,6 +1696,7 @@ function estadoPara(member, room) {
     reactions: reactionsPara(member, room),
     terrain: terrainPara(member, room),
     backpack: backpackPara(member, room),
+    survival: survivalPara(member, room),
     history: historicoPara(member, room),
     abilities: habilidadesPara(member, room),
     abilityUses: usosHabilidadePara(member, room),
@@ -2669,11 +2691,23 @@ function aplicarAcao(room, member, type, payload) {
         minutes = total % 1440;
         if (day > 99999) throw bad("calendar.day deve ser 1–99999.");
         room.calendar = { day, minutes };
+        if (normalizarPlugins(room.plugins).survival && avanco > 0) {
+          room.survival = normalizarSurvival(room.survival);
+          const dias = Math.floor(avanco / 1440);
+          const fomeMenos = dias * 3 + Math.floor((avanco % 1440) / 360);
+          const sonoMenos = dias * 2;
+          for (const m of room.members.filter((x) => !x.kicked && x.role === "jogador")) {
+            const atual = room.survival[m.id] || { fome: 10, sono: 10, sanidade: 10 };
+            atual.fome = Math.max(0, atual.fome - fomeMenos);
+            atual.sono = Math.max(0, atual.sono - sonoMenos);
+            room.survival[m.id] = atual;
+          }
+        }
       }
       return {
         resposta: { calendar: clone(room.calendar) },
         evento: type,
-        montar: () => ({ calendar: clone(room.calendar) }),
+        montar: (m) => ({ calendar: clone(room.calendar), survival: survivalPara(m, room) }),
       };
     }
 
@@ -3529,6 +3563,29 @@ function aplicarAcao(room, member, type, payload) {
       else room.backpack.capacity = capacity;
       return { resposta: { backpack: backpackPara(member, room) },
         evento: "backpack", montar: (m) => ({ backpack: backpackPara(m, room) }) };
+    }
+
+    case "survival.set": {
+      exigirPlugin(room, "survival");
+      const alvo = str(payload.memberId, 80) || member.id;
+      if (!mestre && alvo !== member.id)
+        throw forbidden("Jogador só mexe nas próprias barrinhas.");
+      const kind = SURVIVAL_KINDS.includes(payload.kind) ? payload.kind : null;
+      if (!kind) throw bad("Tipo: fome, sono ou sanidade.");
+      room.survival = normalizarSurvival(room.survival);
+      const atual = room.survival[alvo] || { fome: 10, sono: 10, sanidade: 10 };
+      if (payload.value !== undefined) {
+        const v = intIn(payload.value, 0, 10);
+        if (v === null) throw bad("Valor: 0–10.");
+        atual[kind] = v;
+      } else {
+        const delta = intIn(payload.delta ?? 0, -10, 10);
+        if (delta === null) throw bad("Delta: -10–10.");
+        atual[kind] = Math.max(0, Math.min(10, atual[kind] + delta));
+      }
+      room.survival[alvo] = atual;
+      return { resposta: { survival: survivalPara(member, room) },
+        evento: "survival", montar: (m) => ({ survival: survivalPara(m, room) }) };
     }
 
     case "bestiary.add":

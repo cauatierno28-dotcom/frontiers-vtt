@@ -699,3 +699,8 @@ input[type="range"]{width:100%;min-height:44px;accent-color:var(--purple)}
 .backpack-fill{height:100%;border-radius:6px;background:#7ee2a8;transition:width .3s}
 .backpack-pesado{background:#fbbf24}
 .backpack-sobrecarregado{background:#f87171}
+
+.survival-person{margin:.55rem 0}
+.survival-row{display:flex;align-items:center;gap:.45rem;margin:.25rem 0}
+.survival-row>span{flex:0 0 118px}
+.survival-row .backpack-bar{flex:1;margin:0}

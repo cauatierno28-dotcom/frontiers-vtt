@@ -2045,6 +2045,20 @@ async function main() {
       JSON.stringify(stMochila.backpack.loads[ana.memberId]));
     await acao(base, code, mestre, "backpack.set", { capacity: 30 });
 
+    // --- fome/sono/sanidade (plugin) -------------------------------------
+    await acao(base, code, mestre, "plugin.set", { plugin: "survival", on: true });
+    const mexeuAlheio = await acao(base, code, ana.memberId, "survival.set",
+      { memberId: beto.memberId, kind: "fome", delta: -5 });
+    check("jogadora não mexe na barrinha alheia", mexeuAlheio.status === 403);
+    await acao(base, code, ana.memberId, "survival.set", { kind: "sanidade", delta: -2 });
+    await acao(base, code, mestre, "calendar", { advanceDays: 1 });
+    const stSurv = await estado(base, code, ana.memberId);
+    check("avançar o dia derruba fome e sono",
+      stSurv.survival[ana.memberId].fome <= 7 &&
+      stSurv.survival[ana.memberId].sono <= 8 &&
+      stSurv.survival[ana.memberId].sanidade === 8,
+      JSON.stringify(stSurv.survival[ana.memberId]));
+
     // --- exportar/importar campanha (plugin) -------------------------------
     const expSem = await acao(base, code, mestre, "campaign.export", {});
     check("exportar sem plugin é recusado", expSem.status === 403);

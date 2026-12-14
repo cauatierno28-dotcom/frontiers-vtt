@@ -370,6 +370,19 @@
         listeners.slice().forEach(function (fn) { try { fn(state, 'backpack'); } catch (e) {} });
       } catch (e) {}
     });
+    ['survival', 'calendar'].forEach(function (nome) {
+      es.addEventListener(nome, function (ev) {
+        try {
+          var d = JSON.parse(ev.data);
+          if (!state || !d) return;
+          var patch = { revision: d.revision != null ? d.revision : state.revision };
+          if ('survival' in d) patch.survival = d.survival;
+          if ('calendar' in d) patch.calendar = d.calendar;
+          state = Object.assign({}, state, patch);
+          listeners.slice().forEach(function (fn) { try { fn(state, nome); } catch (e) {} });
+        } catch (e) {}
+      });
+    });
     es.addEventListener('campaign', function (ev) {
       try {
         var d = JSON.parse(ev.data);
