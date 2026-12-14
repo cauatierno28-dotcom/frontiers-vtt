@@ -393,6 +393,12 @@
         listeners.slice().forEach(function (fn) { try { fn(state, 'factions'); } catch (e) {} });
       } catch (e) {}
     });
+    es.addEventListener('npctalk', function (ev) {
+      try {
+        var d = JSON.parse(ev.data);
+        if (d && d.talk) window.dispatchEvent(new CustomEvent('frontiers:npctalk', { detail: d.talk }));
+      } catch (e) {}
+    });
     es.addEventListener('campaign', function (ev) {
       try {
         var d = JSON.parse(ev.data);

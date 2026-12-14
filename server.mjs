@@ -3645,6 +3645,20 @@ function aplicarAcao(room, member, type, payload) {
       return respostaFac({ faction: faccao });
     }
 
+    case "npctalk.say": {
+      exigirPlugin(room, "npctalk");
+      if (!mestre) throw forbidden("Só o mestre faz NPC falar.");
+      const token = room.tokens.find((t) => t.id === str(payload.tokenId, 80));
+      if (!token) throw notFound("Token não encontrado.");
+      const text = str(payload.text, 240);
+      if (!text) throw bad("Fala vazia.");
+      const fala = { tokenId: token.id, name: token.name || "NPC",
+        image: typeof token.image === "string" && token.image.length < 900000 ? token.image : null,
+        text };
+      return { resposta: { talk: fala }, evento: "npctalk",
+        montar: (m) => tokenVisivel(m, room, token) ? { talk: fala } : null };
+    }
+
     case "bestiary.add":
     case "bestiary.remove":
     case "bestiary.spawn": { // só mestre (ACOES_MESTRE), plugin

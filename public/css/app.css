@@ -704,3 +704,10 @@ input[type="range"]{width:100%;min-height:44px;accent-color:var(--purple)}
 .survival-row{display:flex;align-items:center;gap:.45rem;margin:.25rem 0}
 .survival-row>span{flex:0 0 118px}
 .survival-row .backpack-bar{flex:1;margin:0}
+
+.npc-bubble{position:absolute;z-index:75;transform:translate(-50%,-100%);display:flex;gap:.55rem;align-items:center;max-width:min(320px,82vw);padding:.6rem .8rem;border-radius:16px;background:rgba(250,247,255,.97);color:#241243;box-shadow:0 12px 34px rgba(0,0,0,.5);pointer-events:none;animation:crit-pop .35s ease-out}
+.npc-bubble img{width:44px;height:44px;border-radius:50%;object-fit:cover;flex:none;border:2px solid #8b6cff}
+.npc-bubble b{display:block;font-size:.82rem;color:#5b21b6}
+.npc-bubble span{font-size:.95rem;line-height:1.35}
+.npc-bubble::after{content:"";position:absolute;left:50%;bottom:-9px;transform:translateX(-50%);border:10px solid transparent;border-top-color:rgba(250,247,255,.97);border-bottom:0}
+@media (prefers-reduced-motion:reduce){.npc-bubble{animation:none}}

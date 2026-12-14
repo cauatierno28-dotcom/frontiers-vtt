@@ -2072,6 +2072,16 @@ async function main() {
       stFac.factions.find((f) => f.name === "Guilda dos Ladrões")?.rep === 7 &&
       !stFac.factions.some((f) => f.name === "Culto secreto"));
 
+    // --- NPC retrato+balão (plugin) --------------------------------------
+    await acao(base, code, mestre, "plugin.set", { plugin: "npctalk", on: true });
+    const falaJogadora = await acao(base, code, ana.memberId, "npctalk.say",
+      { tokenId: "tok-beto", text: "oi" });
+    check("só mestre faz NPC falar", falaJogadora.status === 403);
+    const fala = await acao(base, code, mestre, "npctalk.say",
+      { tokenId: "tok-beto", text: "Vocês não passarão!" });
+    check("NPC fala com nome/retrato pro balão",
+      fala.status === 200 && fala.json.talk.text.includes("passarão"));
+
     // --- exportar/importar campanha (plugin) -------------------------------
     const expSem = await acao(base, code, mestre, "campaign.export", {});
     check("exportar sem plugin é recusado", expSem.status === 403);

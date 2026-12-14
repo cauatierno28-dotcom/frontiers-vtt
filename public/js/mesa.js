@@ -3518,7 +3518,8 @@
     ['crit', '🌟 Crítico com efeito', '20/1 natural ganha destaque na mesa'],
     ['backpack', '🎒 Mochila com peso', 'Carga dos equipamentos e sobrecarga'],
     ['survival', '🍖 Fome, sono e sanidade', 'Barrinhas que caem com o tempo'],
-    ['factions', '🏳 Facções e reputação', 'Quem gosta e quem odeia a mesa']
+    ['factions', '🏳 Facções e reputação', 'Quem gosta e quem odeia a mesa'],
+    ['npctalk', '💬 NPC com retrato e balão', 'NPC fala com balão sobre o token']
   ];
   function pluginOn(id) { return !!((S().plugins || {})[id]); }
   function pluginsSectionHtml() {
@@ -4125,6 +4126,52 @@
       }, 'Não criou.').then(function () { buildHub(true); }).catch(function () {});
     });
   }
+  function npcTalkSectionHtml() {
+    if (!pluginOn('npctalk') || !isMaster()) return '';
+    var tokens = S().tokens || [];
+    return '<section class="hub-section"><h3>💬 NPC com retrato e balão</h3>' +
+      '<p class="muted" style="margin:.2rem 0">A fala aparece em balão sobre o token, com o retrato dele. ' +
+      'Token secreto só fala pra ti.</p>' +
+      '<div class="hub-form"><select id="npctalk-token" aria-label="NPC">' +
+      tokens.map(function (t) {
+        return '<option value="' + esc(t.id) + '">' + esc(t.name || 'Token') +
+          (t.layer === 'secreta' ? ' 🔒' : '') + '</option>';
+      }).join('') + '</select>' +
+      '<input id="npctalk-text" maxlength="240" placeholder="O que o NPC diz?">' +
+      '<button type="button" class="btn primary" id="npctalk-say">💬 Falar</button></div></section>';
+  }
+  function wireNpcTalk() {
+    on('npctalk-say', 'click', function () {
+      App.act('npctalk.say', {
+        tokenId: (($('#npctalk-token') || {}).value || ''),
+        text: (($('#npctalk-text') || {}).value || '').trim()
+      }, 'Não falou.').then(function () {
+        var campo = $('#npctalk-text'); if (campo) campo.value = '';
+      }).catch(function () {});
+    });
+  }
+  function mostrarFalaNpc(fala) {
+    if (!fala) return;
+    var tok = fala.tokenId ? currentToken(fala.tokenId) : null;
+    var layer = $('#float-layer'); if (!layer) return;
+    var el = document.createElement('div');
+    el.className = 'npc-bubble';
+    if (fala.image) {
+      var img = document.createElement('img');
+      img.src = fala.image; img.alt = '';
+      el.appendChild(img);
+    }
+    var corpo = document.createElement('div');
+    var nome = document.createElement('b'); nome.textContent = fala.name || 'NPC';
+    var texto = document.createElement('span'); texto.textContent = fala.text || '';
+    corpo.append(nome, texto);
+    el.appendChild(corpo);
+    var x = tok ? tok.x : 0, y = tok ? tok.y : 0;
+    el.style.left = (view.x + x * view.scale) + 'px';
+    el.style.top = (view.y + y * view.scale - 90) + 'px';
+    layer.appendChild(el);
+    setTimeout(function () { el.remove(); }, reducedMotion() ? 5000 : 6500);
+  }
   function historySectionHtml() {
     if (!pluginOn('history')) return '';
     var lista = (S().history || []).slice().reverse();
@@ -4198,6 +4245,7 @@
         '<div class="hub-row"><button type="button" class="btn primary" id="hub-ambush">' +
         'Revelar emboscada</button></div></section>';
     }
+    html += npcTalkSectionHtml();
     html += factionsSectionHtml();
     html += survivalSectionHtml();
     html += backpackSectionHtml();
@@ -4557,6 +4605,7 @@
     wireBackpack();
     wireSurvival();
     wireFactions();
+    wireNpcTalk();
     on('hub-ambush', 'click', function () {
       App.act('ambush.reveal', {}, 'Não consegui revelar a emboscada.')
         .then(function (r) { App.toast('👁 ' + (r.revealed || 0) + ' token(s) revelados!'); buildHub(true); })
@@ -5576,6 +5625,7 @@
     wireReactions();
     wireVfxEvents();
     window.addEventListener('frontiers:effect', function (ev) { mostrarEfeito(ev.detail || {}); });
+    window.addEventListener('frontiers:npctalk', function (ev) { mostrarFalaNpc(ev.detail || {}); });
     wireProps();
     atualizarUndo();
     App.onState(render);

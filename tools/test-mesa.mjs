@@ -347,4 +347,9 @@ teste('facções atrás do plugin', () => {
   assert.ok(js.includes("pluginOn('factions')") && js.includes('factionsSectionHtml'));
 });
 
+teste('NPC balão atrás do plugin', () => {
+  assert.ok(js.includes("pluginOn('npctalk')") && js.includes('mostrarFalaNpc'));
+  assert.ok(css.includes('.npc-bubble'));
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');
