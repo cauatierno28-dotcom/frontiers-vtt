@@ -503,3 +503,16 @@ body.dados-aberto { overflow: hidden; }
  color:#e8e0f5;min-height:36px;padding:3px 10px;font:600 .8rem system-ui;cursor:pointer}
 .dados-colecao-filtros button[aria-pressed=true]{border-color:#b699ff;background:#42336f;color:#fff}
 .dados-skin-opcao[hidden]{display:none!important}
+
+.dados-aviso-previa{position:absolute;z-index:2;top:.65rem;left:50%;transform:translateX(-50%);
+ pointer-events:none;background:#171327e8;border:1px solid #594676;border-radius:999px;color:#ede6ff;
+ font:600 .74rem/1.2 system-ui;padding:.34rem .58rem;text-align:center;width:max-content;max-width:94%}
+.dados-aviso-previa[hidden]{display:none!important}
+
+.dados-selecao-rapida{display:flex;flex:none;gap:.35rem;overflow-x:auto;padding:0 .75rem .45rem;
+ scrollbar-width:thin;align-items:center}
+.dados-selecao-rapida[hidden],.dados-chip-remover[hidden]{display:none!important}
+.dados-chip-remover{flex:0 0 auto;background:#2c2143;color:#f4ebff;border:1px solid #645288;
+ min-height:44px;border-radius:10px;padding:.15rem .65rem;cursor:pointer;font:700 .82rem system-ui;white-space:nowrap}
+.dados-chip-remover:hover,.dados-chip-remover:focus-visible{background:#433061;border-color:#a88ee4}
+.dados-chip-remover:disabled{opacity:.58;cursor:default}

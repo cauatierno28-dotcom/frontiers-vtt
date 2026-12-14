@@ -88,4 +88,13 @@ teste('d100 completo, incluindo 00 + 0', () => {
   }
 });
 
+teste('prévia não imprime valores de rolagem nas faces', () => {
+  for (const sides of [4,6,8,10,12,20]) {
+    const corpo = { sides, previa:true, rotulo:'◇' };
+    const rotulos = D3.geometria(sides).faces.map(f=>D3.textoFace(corpo,f));
+    assert.equal(rotulos.filter(r=>r==='◇').length,1);
+    assert.ok(rotulos.every(r=>r==='◇'||r==='·'));
+  }
+});
+
 console.log(`\n${passou} testes de dados 3D passaram.`);

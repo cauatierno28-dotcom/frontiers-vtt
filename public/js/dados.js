@@ -619,9 +619,11 @@
     els.canvasGl.style.pointerEvents = 'none';
     els.aviso = el('div', 'dados-aviso');
     els.aviso.hidden = true;
+    els.previa = el('div', 'dados-aviso-previa', 'Prévia · escolha seus dados e toque em Rolar');
+    els.previa.hidden = true;
     els.toast = el('div', 'dados-toast');
     els.toast.setAttribute('role', 'status');
-    feltro.append(els.canvas, els.canvasGl, els.aviso, els.toast);
+    feltro.append(els.canvas, els.canvasGl, els.previa, els.aviso, els.toast);
     corpo.append(coluna, feltro);
     els.feltro = feltro;
 
@@ -707,7 +709,7 @@
     els.skins.hidden = true;
     els.skins.setAttribute('role', 'group');
     els.skins.setAttribute('aria-label', 'Skins dos dados');
-    els.skins.innerHTML = '<p class="dados-popup-nota" style="margin:0 0 10px">Tua skin: todo mundo vê teus dados assim.</p>' +
+    els.skins.innerHTML = '<p class="dados-popup-nota" style="margin:0 0 10px">Prévia de cores, não de resultados. O tema muda só a aparência dos dados.</p>' +
       '<div class="dados-modo-linha">' +
         '<button type="button" class="dados-modo-opcao" data-modo="bandeja">🎲 Bandeja</button>' +
         '<button type="button" class="dados-modo-opcao" data-modo="mapa">🗺️ Sobre o mapa</button></div>' +
@@ -716,9 +718,9 @@
         return '<button type="button" data-colecao="' + cat[0] + '" aria-pressed="' + (cat[0] === 'todos') + '">' + cat[1] + '</button>';
       }).join('') + '</div><div class="dados-skins-grade">' + SKINS.map(function (sk) {
         return '<button type="button" class="dados-skin-opcao" data-grupo="' + (sk.grupo || 'originais') + '" data-skin="' + sk.id + '">' +
-          '<span class="dados-skin-bolha" style="background:radial-gradient(circle at 32% 28%,' +
+          '<span class="dados-skin-bolha" aria-hidden="true" style="background:radial-gradient(circle at 32% 28%,' +
           sk.luz + ',' + sk.base + ' 58%,' + sk.sombra + ');border-color:' + sk.borda +
-          ';color:' + sk.numero + '">20</span><span>' + sk.nome + '</span></button>';
+          ';color:' + sk.numero + '">◇</span><span>' + sk.nome + '</span></button>';
       }).join('') + '</div>';
     var linha = el('form', 'dados-expressao');
     var campo = el('input');
@@ -750,7 +752,22 @@
     });
     els.campo = campo;
     els.detalhe = el('div', 'dados-detalhe');
-    bandeja.append(topo, linha, els.detalhe, corpo, els.favoritos, els.historico, barra, els.popup, els.skins);
+    els.selecaoRapida = el('div', 'dados-selecao-rapida');
+    els.selecaoRapida.setAttribute('role', 'group');
+    els.selecaoRapida.setAttribute('aria-label', 'Dados selecionados: toque em um para remover');
+    els.selecaoRapida.hidden = true;
+    els.selecaoChips = {};
+    LADOS_VALIDOS.forEach(function (sides) {
+      var b = el('button', 'dados-chip-remover');
+      b.type = 'button'; b.hidden = true;
+      b.addEventListener('click', function () {
+        removerDado(sides);
+        if (b.hidden) els.botoesDado[sides].focus({ preventScroll:true });
+      });
+      els.selecaoChips[sides] = b;
+      els.selecaoRapida.appendChild(b);
+    });
+    bandeja.append(topo, linha, els.selecaoRapida, els.detalhe, corpo, els.favoritos, els.historico, barra, els.popup, els.skins);
     fundo.appendChild(bandeja);
     document.body.appendChild(fundo);
     Object.assign(els, { fundo: fundo, bandeja: bandeja });
@@ -871,7 +888,7 @@
         var c = estado.corpos[i];
         if (Math.hypot(c.x - x, c.y - y) <= c.r * 1.15) { corpo = c; break; }
       }
-      if (!corpo) return;
+      if (!corpo || corpo.amostra) return;
       pouso = null;
       arrasto = { corpo: corpo, pointer: e.pointerId, dx: corpo.x - x, dy: corpo.y - y,
         ultimoX: x, ultimoY: y, ultimoT: performance.now(), vx: 0, vy: 0 };
@@ -925,14 +942,14 @@
   function ligarBotaoDado(botao, sides) {
     var temporizador = 0, removeu = false;
     botao.addEventListener('pointerdown', function (e) {
-      if (e.button !== 0) return;
       removeu = false;
+      if (e.button !== 0) return;
       temporizador = setTimeout(function () { removeu = true; removerDado(sides); }, 450);
     });
     ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (ev) {
       botao.addEventListener(ev, function () { clearTimeout(temporizador); });
     });
-    botao.addEventListener('click', function () { if (!removeu) adicionarDado(sides); });
+    botao.addEventListener('click', function (e) { if (e.detail === 0 || !removeu) adicionarDado(sides); });
     botao.addEventListener('contextmenu', function (e) { e.preventDefault(); clearTimeout(temporizador); if (!removeu) removerDado(sides); removeu = true; });
   }
 
@@ -998,8 +1015,14 @@
     [els.skin, els.explodir, els.modo, els.modificador, els.limpar].forEach(function (b) {
       b.disabled = estado.rolando;
     });
+    els.selecaoRapida.hidden = !totalSelecionado();
     LADOS_VALIDOS.forEach(function (sides) {
       var n = estado.selecao[sides] || 0;
+      var chip = els.selecaoChips[sides];
+      chip.hidden = !n;
+      chip.disabled = estado.rolando;
+      chip.textContent = '−  ' + n + 'd' + sides;
+      chip.setAttribute('aria-label', 'Remover um d' + sides + ' (' + n + ' selecionados)');
       var selo = els.botoesDado[sides].querySelector('.dados-dado-contagem');
       selo.hidden = n === 0;
       selo.textContent = '×' + n;
@@ -1185,6 +1208,7 @@
       dropped: !!opcoes.dropped,
       coberto: !!opcoes.coberto,    // cega: pousa coberto, sem número
       previa: !!opcoes.previa,
+      amostra: !!opcoes.amostra,
       critico: !!opcoes.critico,
       falha: !!opcoes.falha,
       skinId: skinPorId(opcoes.skinId || estado.skin).id,
@@ -1218,14 +1242,16 @@
     if (!largura) { estado.corpos = []; return; }
     var lados = expandirSelecao(selecaoAtual());
     // Escolher um acabamento exibe uma amostra e prepara o shader sem rolar.
-    if (exemplo && !lados.length) lados = [20];
+    var amostra = exemplo && !lados.length;
+    if (amostra) lados = [20];
+    if (lados.length) { els.total.textContent = '—'; els.total.classList.remove('dados-total-critico'); }
     var corpos = [];
     lados.forEach(function (sides) {
-      if (sides === 100) { corpos.push({ sides: 10, parte:'dezenas', rotulo:'00' }, { sides:10, parte:'unidades', rotulo:'0' }); }
-      else corpos.push({ sides: sides, rotulo: 'd' + sides });
+      if (sides === 100) { corpos.push({ sides: 10, parte:'dezenas', rotulo:'d%' }, { sides:10, parte:'unidades', rotulo:'d10' }); }
+      else corpos.push({ sides: sides, rotulo: amostra ? '◇' : 'd' + sides });
     });
     estado.corpos = corpos.map(function (c) {
-      return novoCorpo(c.sides, c.rotulo, { previa: true, parte: c.parte, skinId: estado.skin });
+      return novoCorpo(c.sides, c.rotulo, { previa: true, amostra: amostra, parte: c.parte, skinId: estado.skin });
     });
     pouso = null;
     distribuir(estado.corpos, largura, altura);
@@ -1460,6 +1486,8 @@
 
   function desenhar(agora) {
     if (!ctx || !largura) return;
+    var mostrandoPrevia = estado.corpos.length > 0 && estado.corpos.every(function (d) { return d.previa; });
+    if (els.previa.hidden === mostrandoPrevia) els.previa.hidden = !mostrandoPrevia;
     ctx.clearRect(0, 0, largura, altura);
     /* Feltro quase preto com vinheta roxa bem discreta. */
     var fundo = ctx.createRadialGradient(largura / 2, altura * 0.42, 40, largura / 2, altura / 2, Math.max(largura, altura) * 0.75);
