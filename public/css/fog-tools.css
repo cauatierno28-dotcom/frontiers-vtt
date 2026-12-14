@@ -1,0 +1,28 @@
+/* The control strip wraps on a phone without shrinking touch targets. */
+#fog-tools {
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(96vw, 35rem);
+  flex-wrap: wrap;
+  justify-content: center;
+}
+#fog-tools select {
+  min-width: 7rem;
+  min-height: 44px;
+  padding: 0 .55rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #211638;
+  color: #f4edff;
+  font-size: 1rem;
+}
+#fog-tools .icon-btn[hidden] { display: none; }
+#fog-tools button:disabled { opacity: .48; cursor: default; }
+#fog-hint {
+  width: 100%;
+  text-align: center;
+  color: #d7c6f5;
+  padding: .15rem .3rem;
+}
+
+#stage.fogging { user-select: none; -webkit-user-select: none; touch-action: none; }
