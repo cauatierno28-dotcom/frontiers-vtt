@@ -265,4 +265,9 @@ teste('emboscada num clique atrás do plugin', () => {
   assert.ok(js.includes('Revelar emboscada'));
 });
 
+teste('subir de nível atrás do plugin', () => {
+  assert.ok(js.includes("pluginOn('level')") && js.includes('level.up'));
+  assert.ok(js.includes('Pontos de habilidade'));
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');

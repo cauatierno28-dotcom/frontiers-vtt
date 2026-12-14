@@ -3542,6 +3542,24 @@
     }
     html += vfxSectionHtml();
     html += abilitiesSectionHtml();
+    if (pluginOn('level') && !isSpectator()) {
+      var minhaFicha = (S().sheets || {})[me().id] || {};
+      var blocosNivel = (minhaFicha.blocos || []).concat(minhaFicha.blocks || []);
+      var blocoNivel = blocosNivel.filter(function (b) {
+        return /n[ií]vel|level/i.test(b.nome || b.name || '');
+      })[0];
+      var nivelAtual = blocoNivel ? (blocoNivel.valor != null ? blocoNivel.valor : blocoNivel.value) : 1;
+      html += '<section class="hub-section"><h3>⬆ Subir de nível</h3>' +
+        '<p class="muted" style="margin:.2rem 0">Nível atual na ficha: <b>' + esc(nivelAtual) +
+        '</b>. Subir aumenta vida e pontos de habilidade.</p>' +
+        '<div class="ini-form-row">' +
+        '<label>Vida a mais<input id="level-hp" type="number" min="0" max="9999" value="5"></label>' +
+        '<label>Pontos de habilidade<input id="level-points" type="number" min="0" max="100" value="1"></label></div>' +
+        '<div class="ini-form-row">' +
+        '<label>Recurso (opcional)<input id="level-resource" maxlength="60" placeholder="Ex.: Mana"></label>' +
+        '<label>Recurso a mais<input id="level-resource-gain" type="number" min="0" value="0"></label></div>' +
+        '<div class="hub-row"><button type="button" class="btn primary" id="level-up">Subir de nível</button></div></section>';
+    }
     if (pluginOn('effects') && !isSpectator()) {
       html += '<section class="hub-section"><h3>✨ Efeitos no token</h3>' +
         '<p class="muted" style="margin:.2rem 0">Seleciona um token e solta o brilho. Dano e cura também sobem sozinhos como número flutuante.</p>' +
@@ -3821,6 +3839,17 @@
     });
     wireVfx();
     wireAbilities();
+    on('level-up', 'click', function () {
+      if (!confirm('Subir de nível agora?')) return;
+      App.act('level.up', {
+        hpGain: +($('#level-hp') || {}).value || 0,
+        points: +($('#level-points') || {}).value || 0,
+        resourceName: (($('#level-resource') || {}).value || '').trim() || undefined,
+        resourceGain: +($('#level-resource-gain') || {}).value || 0
+      }, 'Não consegui subir de nível.')
+        .then(function (r) { App.toast('⬆ Nível ' + r.level + '!'); buildHub(true); })
+        .catch(function () {});
+    });
     $$('[data-effect-play]').forEach(function (b) {
       b.addEventListener('click', function () {
         if (!selectedId) { App.toast('Seleciona um token no mapa primeiro.'); return; }

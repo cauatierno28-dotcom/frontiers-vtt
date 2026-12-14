@@ -1764,6 +1764,19 @@ async function main() {
     // esconde de novo p/ os testes de persistência/sigilo seguintes
     await acao(base, code, mestre, "token.move", { id: "tok-secreto", layer: "secreta" });
 
+
+    // --- subir de nível (plugin) -------------------------------------------
+    const nivelSem = await acao(base, code, ana.memberId, "level.up", { hpGain: 5 });
+    check("subir de nível sem plugin é recusado", nivelSem.status === 403);
+    await acao(base, code, mestre, "plugin.set", { plugin: "level", on: true });
+    const subiu = await acao(base, code, beto.memberId, "level.up",
+      { hpGain: 5, points: 2, resourceName: "Mana", resourceGain: 3 });
+    check("subir de nível aumenta nível, vida, pontos e recurso",
+      subiu.status === 200 && subiu.json.level >= 2 &&
+      subiu.json.sheet.blocos.some((b) => /habilidade/i.test(b.nome || "") && b.valor >= 2) &&
+      subiu.json.sheet.blocos.some((b) => /mana/i.test(b.nome || "") && b.valor >= 3),
+      JSON.stringify(subiu.json.sheet?.blocos));
+
     // --- persistência: reiniciar o processo ------------------------------------
     for (const sse of sses) sse.fechar();
     await derrubar(servidor.proc);

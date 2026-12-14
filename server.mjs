@@ -2776,6 +2776,75 @@ function aplicarAcao(room, member, type, payload) {
           message: filtrarMensagem(m, room, msg), history: historicoPara(m, room) }) };
     }
 
+    case "level.up": {
+      exigirPlugin(room, "level");
+      if (member.role === "espectador") throw forbidden("Espectador só assiste.");
+      const hpGain = intIn(payload.hpGain ?? payload.vida ?? 0, 0, 9999);
+      const points = intIn(payload.points ?? payload.pontos ?? 1, 0, 100);
+      const resourceGain = intIn(payload.resourceGain ?? 0, 0, 100000);
+      const resourceName = str(payload.resourceName ?? payload.recurso, 60) || null;
+      if (hpGain === null || points === null || resourceGain === null) throw bad("Valores de nível inválidos.");
+      let sheet = isObj(room.sheets[member.id]) ? room.sheets[member.id]
+        : { ownerId: member.id, nome: member.name, name: member.name, blocos: [], blocks: [] };
+      room.sheets[member.id] = sheet;
+      const garantirBloco = (nome, tipo, valor, max) => {
+        let bloco = null;
+        for (const lista of blocosDaFicha(sheet)) {
+          bloco = lista.find((b) => isObj(b) && nomeBloco(b) === semAcento(nome));
+          if (bloco) break;
+        }
+        if (!bloco) {
+          const id = uid();
+          bloco = { id, tipo, nome, valor, ...(max ? { max } : {}) };
+          sheet.blocos.push(bloco);
+          sheet.blocks.push({ id, type: tipo === "barra" ? "bar" : "counter",
+            name: nome, value: valor, ...(max ? { max } : {}) });
+        }
+        return bloco;
+      };
+      const blocoNivel = garantirBloco("Nível", "contador", 1);
+      const nivelAntes = num(blocoNivel.valor ?? blocoNivel.value) ?? 1;
+      const nivel = nivelAntes + 1;
+      for (const lista of blocosDaFicha(sheet)) for (const b of lista)
+        if (isObj(b) && b.id === blocoNivel.id) { b.valor = nivel; b.value = nivel; }
+      if (hpGain > 0) {
+        const vida = garantirBloco("Vida", "barra", hpGain, hpGain);
+        for (const lista of blocosDaFicha(sheet)) for (const b of lista) {
+          if (!isObj(b) || b.id !== vida.id) continue;
+          const maxAntes = intIn(b.max ?? b.maximum, 1, MAX_VIDA) ?? hpGain;
+          const atualAntes = intIn(b.valor ?? b.value ?? b.current, 0, MAX_VIDA) ?? maxAntes;
+          b.max = Math.min(MAX_VIDA, maxAntes + hpGain);
+          b.valor = Math.min(b.max, atualAntes + hpGain); b.value = b.valor;
+        }
+      }
+      if (points > 0) {
+        const blocoPontos = garantirBloco("Pontos de habilidade", "contador", 0);
+        const antes = num(blocoPontos.valor ?? blocoPontos.value) ?? 0;
+        for (const lista of blocosDaFicha(sheet)) for (const b of lista)
+          if (isObj(b) && b.id === blocoPontos.id) { b.valor = antes + points; b.value = antes + points; }
+      }
+      if (resourceName && resourceGain > 0) {
+        const blocoRec = garantirBloco(resourceName, "contador", 0);
+        const antes = num(blocoRec.valor ?? blocoRec.value) ?? 0;
+        for (const lista of blocosDaFicha(sheet)) for (const b of lista)
+          if (isObj(b) && b.id === blocoRec.id) { b.valor = antes + resourceGain; b.value = antes + resourceGain; }
+      }
+      const ligados = room.tokens.filter((t) => (t.sheetId || t.ownerId) === member.id);
+      for (const t of ligados) sincronizarVidaDoToken(room, t);
+      const msg = { id: uid(), kind: "system", authorId: member.id,
+        authorName: member.name,
+        text: `⬆ ${member.name} subiu para o nível ${nivel}!${hpGain ? ` +${hpGain} de vida.` : ""}${points ? ` +${points} ponto(s) de habilidade.` : ""}`,
+        createdAt: now(), revision: room.revision };
+      room.chat.push(msg);
+      if (room.chat.length > MAX_CHAT) room.chat.splice(0, room.chat.length - MAX_CHAT);
+      registrarHistorico(room, "nivel", msg.text);
+      return { resposta: { level: nivel, sheet: clone(sheet), ownerId: member.id, message: clone(msg) },
+        evento: "sheet.save",
+        montar: (m) => ({ sheet: clone(sheet), ownerId: member.id,
+          tokens: ligados.filter((t) => tokenVisivel(m, room, t)).map((t) => tokenPara(m, t)),
+          message: filtrarMensagem(m, room, msg), history: historicoPara(m, room) }) };
+    }
+
     case "ability.add": {
       exigirPlugin(room, "abilities");
       room.abilities = normalizarHabilidades(room.abilities);
