@@ -1308,6 +1308,54 @@
     }
     return html + '</section>';
   }
+  function clockSvg(c) {
+    var partes = '';
+    for (var i = 0; i < c.segments; i++) {
+      var a1 = (i / c.segments) * Math.PI * 2 - Math.PI / 2;
+      var a2 = ((i + 1) / c.segments) * Math.PI * 2 - Math.PI / 2;
+      var x1 = 17 + Math.cos(a1) * 14, y1 = 17 + Math.sin(a1) * 14;
+      var x2 = 17 + Math.cos(a2) * 14, y2 = 17 + Math.sin(a2) * 14;
+      partes += '<path d="M17 17 L' + x1.toFixed(1) + ' ' + y1.toFixed(1) +
+        ' A14 14 0 0 1 ' + x2.toFixed(1) + ' ' + y2.toFixed(1) + ' Z" fill="' +
+        (i < c.filled ? '#8b5cf6' : 'rgba(166,139,255,.16)') +
+        '" stroke="#0a0616" stroke-width="1.4"/>';
+    }
+    return '<svg viewBox="0 0 34 34" aria-hidden="true">' + partes + '</svg>';
+  }
+  function renderClocks() {
+    var box = $('#clocks'); if (!box) return;
+    var clocks = S().clocks || [];
+    box.innerHTML = clocks.map(function (c) {
+      return '<span class="clock' + (c.filled >= c.segments ? ' full' : '') +
+        '" title="' + esc(c.name) + ': ' + c.filled + '/' + c.segments + '">' +
+        clockSvg(c) + '<span class="clock-name">' + esc(c.name) + '</span>' +
+        '<span>' + c.filled + '/' + c.segments + '</span></span>';
+    }).join('');
+  }
+  function clocksSectionHtml() {
+    var clocks = S().clocks || [], master = isMaster();
+    var html = '<section class="hub-section"><h3>◔ Relógios de tensão</h3>';
+    if (!clocks.length) html += '<p class="muted">Nenhum relógio agora.</p>';
+    html += clocks.map(function (c) {
+      return '<div class="ini-row"><span>' + clockSvg(c) + '</span>' +
+        '<span class="who"><b>' + esc(c.name) + '</b><span>' + c.filled + '/' + c.segments +
+        (c.filled >= c.segments ? ' · completo!' : '') + '</span></span>' +
+        (master
+          ? '<button type="button" class="icon-btn" data-clock-delta="-1" data-clock-id="' + esc(c.id) + '" aria-label="Esvaziar um pedaço" data-label="Esvaziar">−</button>' +
+            '<button type="button" class="icon-btn" data-clock-delta="1" data-clock-id="' + esc(c.id) + '" aria-label="Encher um pedaço" data-label="Encher">+</button>' +
+            '<button type="button" class="icon-btn danger" data-clock-remove="' + esc(c.id) + '" aria-label="Apagar relógio" data-label="Apagar">✕</button>'
+          : '') + '</div>';
+    }).join('');
+    if (master) {
+      html += '<label>Nome<input id="clock-name" maxlength="60" placeholder="Ex.: O ritual completa"></label>' +
+        '<label>Pedaços<select id="clock-segments">' +
+        [4, 6, 8, 10].map(function (n) {
+          return '<option value="' + n + '"' + (n === 6 ? ' selected' : '') + '>' + n + '</option>';
+        }).join('') + '</select></label>' +
+        '<div class="hub-row"><button type="button" class="btn primary" id="clock-add">Criar relógio</button></div>';
+    }
+    return html + '</section>';
+  }
   function iniData() { return S().initiative || { round: 1, turnId: null, entries: [] }; }
   function renderInitiative(force) {
     var box = $('#initiative-scroll'); if (!box) return;
@@ -1320,15 +1368,15 @@
       return master || (t.layer !== 'secret' && t.layer !== 'secreta' &&
         (!t.ownerId || t.ownerId === me().id));
     });
-    var sig = JSON.stringify([ini, groupData(), master, spec, tokensLivres.map(function (t) { return t.id + t.name; })]);
+    var sig = JSON.stringify([ini, groupData(), S().clocks || [], master, spec, tokensLivres.map(function (t) { return t.id + t.name; })]);
     if (!force && sig === iniSig) return;
     // preserva o que a pessoa está digitando no formulário
     var antes = {};
-    ['ini-token', 'ini-name', 'ini-mod', 'ini-sides', 'grp-label', 'grp-dc'].forEach(function (id) {
+    ['ini-token', 'ini-name', 'ini-mod', 'ini-sides', 'grp-label', 'grp-dc', 'clock-name', 'clock-segments'].forEach(function (id) {
       var el = document.getElementById(id); if (el) antes[id] = el.value;
     });
     iniSig = sig;
-    var html = groupSectionHtml() + '<section class="hub-section"><h3>⚔ Iniciativa</h3>';
+    var html = clocksSectionHtml() + groupSectionHtml() + '<section class="hub-section"><h3>⚔ Iniciativa</h3>';
     if (master) {
       html += '<div class="hub-row"><button type="button" class="btn primary" id="ini-call-all" ' +
         'title="Chama todo mundo para rolar iniciativa">⚔ Rolar iniciativa para todos</button></div>';
@@ -1399,6 +1447,25 @@
     wireInitiative();
   }
   function wireInitiative() {
+    on('clock-add', 'click', function () {
+      var name = (($('#clock-name') || {}).value || '').trim();
+      if (!name) { App.toast('Dá um nome ao relógio.'); return; }
+      App.act('clock.add', { name: name, segments: +($('#clock-segments') || {}).value || 6 },
+        'Não consegui criar o relógio.').catch(function () {});
+    });
+    $$('[data-clock-delta]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        App.act('clock.set', { id: b.getAttribute('data-clock-id'),
+          delta: +b.getAttribute('data-clock-delta') }, 'Não consegui mexer no relógio.')
+          .catch(function () {});
+      });
+    });
+    $$('[data-clock-remove]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        App.act('clock.remove', { id: b.getAttribute('data-clock-remove') },
+          'Não consegui apagar o relógio.').catch(function () {});
+      });
+    });
     on('grp-call-all', 'click', function () {
       var label = (($('#grp-label') || {}).value || '').trim();
       var dcRaw = (($('#grp-dc') || {}).value || '').trim();
@@ -2714,6 +2781,7 @@
     renderChat();
     renderIniCall();
     renderGroupCall();
+    renderClocks();
     var fogBtn = $('#fog-btn'); if (fogBtn) fogBtn.hidden = !isMaster();
     if (!isMaster() && fogOn) setFog(false);
     renderHandouts();

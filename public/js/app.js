@@ -156,6 +156,15 @@
         listeners.slice().forEach(function (fn) { try { fn(state, 'fog'); } catch (e) {} });
       } catch (e) {}
     });
+    es.addEventListener('clocks', function (ev) {
+      try {
+        var d = JSON.parse(ev.data);
+        if (!state || !d || !Array.isArray(d.clocks)) return;
+        state = Object.assign({}, state, { clocks: d.clocks,
+          revision: d.revision != null ? d.revision : state.revision });
+        listeners.slice().forEach(function (fn) { try { fn(state, 'clocks'); } catch (e) {} });
+      } catch (e) {}
+    });
     es.addEventListener('ping', function (ev) {
       try {
         var d = JSON.parse(ev.data);

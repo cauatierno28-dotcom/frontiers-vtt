@@ -517,3 +517,12 @@ input[type="range"]{width:100%;min-height:44px;accent-color:var(--purple)}
 
 #fog-btn[hidden]{display:none}
 #stage.fogging{cursor:crosshair}
+
+/* relógios de tensão */
+#clocks{position:absolute;z-index:35;top:calc(4.2rem + var(--safe-t));left:50%;transform:translateX(-50%);
+  display:flex;gap:.5rem;flex-wrap:wrap;justify-content:center;pointer-events:none;max-width:96vw}
+.clock{display:flex;align-items:center;gap:.45rem;padding:.35rem .7rem .35rem .4rem;border-radius:999px;
+  background:rgba(13,7,32,.88);border:1px solid rgba(166,139,255,.55);color:var(--ink);font-weight:700}
+.clock svg{width:34px;height:34px;display:block}
+.clock .clock-name{max-width:10rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.clock.full{border-color:#e0655a;box-shadow:0 0 0 2px rgba(224,101,90,.45)}

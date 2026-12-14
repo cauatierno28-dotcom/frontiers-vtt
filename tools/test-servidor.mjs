@@ -703,6 +703,29 @@ async function main() {
       npcEdit.status === 200 && npcEdit.json.token.npcPhrase === "Agora negocia");
     await acao(base, code, mestre, "token.remove", { id: "tok-npc-rapido" });
 
+    // --- relógio de tensão manual -----------------------------------------
+    const relogioJogador = await acao(base, code, ana.memberId, "clock.add",
+      { name: "Fuga", segments: 4 });
+    check("jogador não cria relógio (403)", relogioJogador.status === 403);
+    const relogio = await acao(base, code, mestre, "clock.add",
+      { name: "O ritual completa", segments: 4 });
+    check("mestre cria relógio vazio",
+      relogio.status === 200 && relogio.json.clock.filled === 0);
+    const relogioId = relogio.json.clock.id;
+    const evRelogio = await sseBeto.esperar((e) => e.event === "clocks" &&
+      e.data.clocks?.some((c) => c.id === relogioId));
+    check("relógio aparece para todos por SSE", !!evRelogio);
+    await acao(base, code, mestre, "clock.set", { id: relogioId, delta: 9 });
+    st = await estado(base, code, espia.memberId);
+    check("encher trava no total de pedaços",
+      st.clocks.find((c) => c.id === relogioId).filled === 4);
+    await acao(base, code, mestre, "clock.set", { id: relogioId, delta: -1 });
+    st = await estado(base, code, ana.memberId);
+    check("esvaziar um pedaço", st.clocks.find((c) => c.id === relogioId).filled === 3);
+    await acao(base, code, mestre, "clock.remove", { id: relogioId });
+    st = await estado(base, code, ana.memberId);
+    check("apagar relógio", !st.clocks.some((c) => c.id === relogioId));
+
     // --- régua/área de magia + voltar (ações inversas) ----------------------
     const mapaMetros = await acao(base, code, mestre, "map.set",
       { image: null, grid: { size: 64, metersPerCell: 1.5 } });

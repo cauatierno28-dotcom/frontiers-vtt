@@ -118,6 +118,7 @@ function novaSala(name, pub) {
     initiative: { round: 1, turnId: null, entries: [], call: null }, // ordem de turno simples
     groupRoll: null, // rolagem em grupo {call:{id,label,dc,closed},entries:[]}
     fog: { on: false, cells: [] }, // névoa manual: casas exploradas [[x,y],...]
+    clocks: [], // relógios de tensão {id,name,segments,filled}
     areas: [], // áreas de magia {id,ownerId,shape,x,y,x2,y2,layer,label}
     drawings: [], // desenho/texto no mapa {id,kind,ownerId,layer,color,points?|text,x,y}
     processed: {}, // "memberId:clientId" -> {revision,type,...ids} (idempotência)
@@ -209,6 +210,7 @@ function carregar() {
       room.initiative.call ??= null;
       if (!isObj(room.groupRoll) || !isObj(room.groupRoll.call) || !Array.isArray(room.groupRoll.entries)) room.groupRoll = null;
       room.fog = normalizarNevoa(room.fog);
+      room.clocks = normalizarRelogios(room.clocks);
       for (const t of room.tokens) if (isObj(t)) sincronizarVidaDoToken(room, t);
       room.map ??= null; room.weather ??= null; room.music ??= null;
       room.curtain = !!room.curtain; room.public = !!room.public;
@@ -513,6 +515,21 @@ function normalizarNevoa(bruto) {
   return { on: !!bruto.on, cells };
 }
 
+function normalizarRelogios(lista) {
+  if (!Array.isArray(lista)) return [];
+  const out = [];
+  for (const c of lista) {
+    if (!isObj(c)) continue;
+    const id = str(c.id, 80), name = str(c.name ?? c.nome, 60);
+    const segments = intIn(c.segments ?? c.pedacos, 2, 12);
+    const filled = intIn(c.filled ?? c.cheios ?? 0, 0, 12);
+    if (!id || !name || segments === null || filled === null) continue;
+    out.push({ id, name, segments, filled: Math.min(filled, segments) });
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+
 /** Estado completo da sala, filtrado para esta pessoa. */
 function estadoPara(member, room) {
   const mestre = ehMestre(member);
@@ -544,6 +561,7 @@ function estadoPara(member, room) {
     initiative: iniciativaPara(member, room),
     groupRoll: grupoPara(member, room),
     fog: cortina ? { on: false, cells: [] } : clone(normalizarNevoa(room.fog)),
+    clocks: clone(normalizarRelogios(room.clocks)),
     areas: areasPara(member, room),
     drawings: desenhosPara(member, room),
   };
@@ -657,7 +675,7 @@ const ACOES_MESTRE = new Set([
   "map.set", "curtain", "walls.set", "handout.add", "handout.reveal",
   "handout.remove", "weather", "music", "public", "kick",
   "initiative.next", "initiative.clear", "initiative.call", "initiative.rollNpcs",
-  "groupRoll.call", "groupRoll.rollNpcs", "groupRoll.close", "groupRoll.clear", "fog.set", "fog.paint", "fog.clear",
+  "groupRoll.call", "groupRoll.rollNpcs", "groupRoll.close", "groupRoll.clear", "fog.set", "fog.paint", "fog.clear", "clock.add", "clock.set", "clock.remove",
 ]);
 
 function camadaDe(token) {
@@ -1697,6 +1715,42 @@ function aplicarAcao(room, member, type, payload) {
         montar: (m) => cortinaPara(m) ? pingCortina() : { fog: clone(room.fog) } };
     }
 
+
+    case "clock.add": { // só mestre
+      room.clocks = normalizarRelogios(room.clocks);
+      if (room.clocks.length >= 12) throw bad("Relógios demais (máx. 12).");
+      const name = str(payload.name ?? payload.nome, 60);
+      const segments = payload.segments === undefined ? 6 : intIn(payload.segments, 2, 12);
+      if (!name || segments === null) throw bad("Relógio precisa de nome e 2–12 pedaços.");
+      const clock = { id: uid(), name, segments, filled: 0 };
+      room.clocks.push(clock);
+      return { resposta: { clocks: clone(room.clocks), clock: clone(clock) }, evento: "clocks",
+        montar: () => ({ clocks: clone(room.clocks) }) };
+    }
+    case "clock.set": { // só mestre: enche/esvazia
+      room.clocks = normalizarRelogios(room.clocks);
+      const clock = room.clocks.find((c) => c.id === str(payload.id, 80));
+      if (!clock) throw notFound("Relógio não encontrado.");
+      let filled = clock.filled;
+      if (payload.filled !== undefined) filled = intIn(payload.filled, 0, clock.segments);
+      else if (payload.delta !== undefined) {
+        const delta = intIn(payload.delta, -12, 12);
+        filled = delta === null ? null : Math.max(0, Math.min(clock.segments, clock.filled + delta));
+      }
+      if (filled === null) throw bad("Pedaços cheios inválidos.");
+      clock.filled = filled;
+      return { resposta: { clocks: clone(room.clocks), clock: clone(clock) }, evento: "clocks",
+        montar: () => ({ clocks: clone(room.clocks) }) };
+    }
+    case "clock.remove": { // só mestre
+      room.clocks = normalizarRelogios(room.clocks);
+      const id = str(payload.id, 80);
+      if (!room.clocks.some((c) => c.id === id)) throw notFound("Relógio não encontrado.");
+      room.clocks = room.clocks.filter((c) => c.id !== id);
+      return { resposta: { clocks: clone(room.clocks) }, evento: "clocks",
+        montar: () => ({ clocks: clone(room.clocks) }) };
+    }
+
     case "area.add":
     case "area.move":
     case "area.remove":
@@ -2144,7 +2198,7 @@ async function rotaApi(req, res, url, partes) {
       const registro = { revision: room.revision, type, ...resultado.resposta };
       if (chave) {
         // Guarda só o resumo (ids/revisão), sem conteúdo que possa vazar depois.
-        const { message, roll, token, sheet, handout, map, walls, doors, initiative, groupRoll, fog, entry, areas, area, drawings, drawing, ...resumo } = registro;
+        const { message, roll, token, sheet, handout, map, walls, doors, initiative, groupRoll, fog, clocks, clock, entry, areas, area, drawings, drawing, ...resumo } = registro;
         room.processed[chave] = resumo;
         const chaves = Object.keys(room.processed);
         if (chaves.length > MAX_PROCESSED) {
