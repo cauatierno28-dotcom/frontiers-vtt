@@ -1,0 +1,13 @@
+.vfx-workshop{border:1px solid #493867;border-radius:12px;padding:12px;background:linear-gradient(136deg,#211936,#171426);display:grid;gap:8px}
+.vfx-workshop-title{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:6px}
+.vfx-workshop-title small{color:#d6c5ef;font-size:.72rem}
+.vfx-workshop-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 10px}
+.vfx-workshop-grid label{display:grid;gap:2px;min-width:0;font-size:.79rem;color:#ddd0f6}
+.vfx-workshop-grid select{min-width:0;width:100%;min-height:42px}
+.vfx-workshop p{font-size:.76rem;margin:0;min-height:1.25em}
+#vfx-aim-help:not([hidden]){position:fixed;top:5rem;left:50%;transform:translateX(-50%);z-index:74;display:flex;align-items:center;gap:8px;padding:8px 11px;background:#251a38;color:#f7edff;max-width:calc(100% - 18px);border:1px solid #9872c3;border-radius:10px;font-size:.86rem}
+#vfx-aim-help .btn{white-space:nowrap;min-height:40px}
+#stage.vfx-aiming,#stage.vfx-aiming *{cursor:crosshair;touch-action:none;user-select:none}
+#stage.vfx-aiming #token-layer,#stage.vfx-aiming #token-layer *{pointer-events:none!important}
+.vfx-aim-line,.vfx-aim-dot{stroke:#e2b8ff;stroke-width:2;stroke-dasharray:5 4;vector-effect:non-scaling-stroke;pointer-events:none;fill:#21183c}
+@media(max-width:500px){.vfx-workshop{padding:8px}.vfx-workshop-grid{gap:6px}.vfx-workshop-grid select{font-size:.86rem}#vfx-aim-help:not([hidden]){top:6.3rem;width:max-content}}

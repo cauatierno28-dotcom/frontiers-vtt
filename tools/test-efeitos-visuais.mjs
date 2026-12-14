@@ -6,7 +6,7 @@ import { Script, createContext } from 'node:vm';
 const sandbox = createContext({});
 new Script(readFileSync(new URL('../public/js/efeitos-visuais.js', import.meta.url), 'utf8')).runInContext(sandbox);
 const fx = sandbox.FrontiersVfx;
-const families = ['fogo', 'gelo', 'raio', 'cura', 'escudo', 'veneno', 'explosao', 'portal', 'flechas', 'sombra', 'luz', 'terra', 'visao', 'sonar', 'rastros', 'pressentir', 'teleporte', 'correntes', 'nevoeiro', 'corte', 'agua', 'vendaval', 'gravidade', 'selo'];
+const families = ['fogo', 'gelo', 'raio', 'cura', 'escudo', 'veneno', 'explosao', 'portal', 'flechas', 'sombra', 'luz', 'terra', 'visao', 'sonar', 'rastros', 'pressentir', 'teleporte', 'correntes', 'nevoeiro', 'corte', 'agua', 'vendaval', 'gravidade', 'selo', 'fuligem', 'sinos', 'fitas', 'vidro', 'flora', 'engrenagem', 'origami', 'plasma'];
 const variants = [[1, 0], [1.5, 18], [.7, -18], [1.25, 36], [1.8, -36], [2.2, 54]];
 const times = [0, .05, .12, .24, .45, .66, .85, .99, 1];
 
@@ -83,7 +83,7 @@ for (const family of families) {
   }
   assert.equal(variantsAtMidpoint.size, 6, family + ' six distinctive variants');
 }
-assert.equal(mids.size, families.length, '24 distinctive family choreographies');
+assert.equal(mids.size, families.length, 'distinctive family choreographies');
 assert.ok(reducedOps < normalOps * .75, 'reduced quality materially reduces draw operations');
 assert.equal(fx.duration('constructor', false), fx.duration('fogo', false));
 const badInput = probe();
@@ -91,3 +91,29 @@ fx.paint(badInput.ctx, { family: 'fogo' }, NaN, 0, 1, 0);
 fx.paint(badInput.ctx, { family: 'fogo' }, 0, 0, -1, 0);
 assert.equal(badInput.ops.length, 0);
 console.log(checked + ' quadros VFX verificados; qualidade reduzida: ' + Math.round(reducedOps / normalOps * 100) + '% das operações de desenho.');
+
+new Script(readFileSync(new URL('../public/js/vfx-moldes.js', import.meta.url), 'utf8')).runInContext(sandbox);
+const molds = sandbox.FrontiersVfxMoldes;
+assert.equal(molds.modes.length,8);
+assert.equal(molds.recipes.length,12);
+assert.equal(new Set(molds.recipes.map(r=>r.id)).size,12);
+let compositions=0;
+for (const family of families) {
+  const tracks = new Set();
+  for (const {id:layout} of molds.modes) {
+    const keyframes = [];
+    for (const t of [.28,.51,.75]) {
+      const p=probe();
+      molds.render(p.ctx,{family,power:1,hue:0},160,120,44,t,{seed:9},
+        {layout,tint:'violeta',scale:1.5,angle:45,reach:2.3});
+      keyframes.push(p.finish());
+      assert.ok(p.ops.some(([op])=>['arc','ellipse','stroke','fill'].includes(op)));
+    }
+    tracks.add(keyframes.join(','));
+    compositions++;
+  }
+  assert.equal(tracks.size,8);
+}
+const style=molds.valid({layout:'constructor',tint:'x',scale:40,angle:900,reach:0});
+assert.equal(style.layout,'impacto');assert.equal(style.scale,1.8);assert.equal(style.reach,.8);
+console.log(compositions + ' bases × moldes verificadas com 3 quadros por combinação; 12 receitas válidas.');

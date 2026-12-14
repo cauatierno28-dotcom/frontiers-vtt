@@ -12,7 +12,8 @@
     visao: [154, 82, 1700], sonar: [186, 86, 1640], rastros: [42, 67, 1710],
     pressentir: [278, 79, 1620], teleporte: [259, 89, 1510], correntes: [209, 71, 1460],
     nevoeiro: [198, 43, 1930], corte: [26, 84, 990], agua: [185, 84, 1390],
-    vendaval: [167, 59, 1690], gravidade: [273, 81, 1610], selo: [42, 78, 1680]
+    vendaval: [167, 59, 1690], gravidade: [273, 81, 1610], selo: [42, 78, 1680],
+    fuligem: [32, 42, 1450], sinos: [45, 75, 1750], fitas: [330, 65, 1510], vidro: [185, 54, 1410], flora: [108, 57, 1670], engrenagem: [33, 60, 1580], origami: [42, 59, 1500], plasma: [304, 93, 1410]
   };
 
   var clamp = function (v, lo, hi) { return Math.max(lo, Math.min(hi, v)); };
@@ -677,6 +678,143 @@
     }
   }
 
+  // Carvão pesado assenta; a fuligem leve deriva em faixas ascendentes.
+  function fuligem(ctx,t,seed,pal,n) {
+    var a=pulse(t,.23,.68);
+    for(var i=0;i<n;i++){
+      var q=random(seed,i+10), s=random(seed,i+29), d=out(t);
+      var x=(q-.5)*(1.3+d*1.7)+t*t*.51;
+      var y=.16-d*(.27+s*1.05)+t*t*.50;
+      ctx.fillStyle=i%3?pal.mist(a*(.29+s*.31)):pal.deep(a*.88);
+      var r=.028+s*.10;
+      path(ctx,[[x-r,y],[x-r*.42,y-r],[x+r*.43,y-r*.62],[x+r,y+r*.35],[x,y+r*.68]],true);
+      ctx.fill();
+      if(i%4===0)streak(ctx,x,y,-.13,.04,pal,a*.29,.018);
+    }
+  }
+  // Pêndulo, badalo e ecos em arco, todos em fases distintas.
+  function sinos(ctx,t,seed,pal,n,low) {
+    var a=pulse(t,.12,.80), sway=Math.sin(t*19)*.33*(1-t);
+    for(var i=0;i<Math.min(n,low?3:6);i++){
+      var p=clamp((t-.10-i*.074)*2.05,0,1), r=.38+p*1.24;
+      ctx.strokeStyle=pal.hot(pulse(p,.17,.67)*a);ctx.lineWidth=.019;
+      ring(ctx,0,.24,r,.61,.19,Math.PI-.19);
+    }
+    ctx.save();ctx.translate(0,-.68);ctx.rotate(sway);
+    ctx.beginPath();ctx.moveTo(-.09,0);ctx.bezierCurveTo(-.45,.15,-.21,.48,-.53,.67);
+    ctx.quadraticCurveTo(0,.86,.53,.67);ctx.bezierCurveTo(.21,.48,.45,.15,.09,0);
+    ctx.closePath();ctx.fillStyle=pal.deep(a*.83);ctx.fill();
+    ctx.strokeStyle=pal.hot(a*.90);ctx.lineWidth=.030;ctx.stroke();
+    ctx.fillStyle=pal.white(a*.90);circle(ctx,Math.sin(t*28)*.16,.78,.064,true);
+    ctx.restore();
+  }
+  // Superfícies em frente e verso: o sinal da dobra altera a iluminação.
+  function fitas(ctx,t,seed,pal,n,low) {
+    var a=pulse(t,.23,.72), m=Math.min(n,low?3:8), seg=low?9:16;
+    for(var i=0;i<m;i++){
+      var phase=random(seed,i+70)*TAU, w=.054+random(seed,i+40)*.044;
+      for(var j=0;j<seg;j++){
+        var v=j/seg,u=(j+1)/seg, sl=Math.sin(v*9+t*8+phase), sr=Math.sin(u*9+t*8+phase);
+        var x=(v-.5)*(1+out(t)*1.88), xx=(u-.5)*(1+out(t)*1.88);
+        var y=(i/m-.5)*1.22+sl*.24, yy=(i/m-.5)*1.22+sr*.24;
+        var k=Math.cos(v*11+t*9+phase), kk=Math.cos(u*11+t*9+phase);
+        path(ctx,[[x,y-w*k],[xx,yy-w*kk],[xx,yy+w*kk],[x,y+w*k]],true);
+        var alpha=a*Math.sin((v+.025)*Math.PI)*.78;
+        ctx.fillStyle=k>0?pal.hot(alpha):pal.deep(alpha);ctx.fill();
+      }
+    }
+  }
+  // Vitrais poligonais giram, refratam e se afastam como lâminas quebradas.
+  function vidro(ctx,t,seed,pal,n,low) {
+    var a=pulse(t,.17,.76), m=Math.min(n,low?5:11);
+    for(var i=0;i<m;i++){
+      var d=.11+out(t)*(.55+random(seed,i+39)*.73), th=i/m*TAU;
+      ctx.save();ctx.translate(Math.cos(th)*d,Math.sin(th)*d*.83);
+      ctx.rotate(th+t*(2+random(seed,i+8)*2));
+      var w=.11+random(seed,i+14)*.18,l=.22+random(seed,i+15)*.33;
+      path(ctx,[[-w,.12],[w*.24,-l],[w,.15],[.04,l]],true);
+      ctx.fillStyle=pal.edge(a*.19);ctx.fill();ctx.lineWidth=.020;ctx.strokeStyle=pal.hot(a*.77);ctx.stroke();
+      path(ctx,[[-w,.12],[w*.32,-.02],[.04,l]],false);ctx.strokeStyle=pal.white(a*.72);ctx.stroke();
+      if(i%3===0)cross(ctx,w*.24,-l,.045,pal,a*.66);
+      ctx.restore();
+    }
+  }
+  function flora(ctx,t,seed,pal,n,low) {
+    var a=pulse(t,.18,.77), m=Math.min(n,low?3:7);
+    for(var i=0;i<m;i++){
+      var u=out(clamp((t-random(seed,i+17)*.15)*1.9,0,1)), dir=(i/(m-1)-.5)*1.86;
+      var h=.6+random(seed,i+31)*.57;
+      ctx.save();ctx.rotate(dir*.65);ctx.translate(dir*.22,.40);
+      ctx.strokeStyle=pal.edge(a*.90);ctx.lineWidth=.043;
+      ctx.beginPath();ctx.moveTo(0,0);ctx.quadraticCurveTo(dir*.16*u,-h*u*.48,dir*.22*u,-h*u);ctx.stroke();
+      for(var j=0;j<4;j++){
+        var v=(j+1)/5,k=out(clamp((u-v)*3,0,1)), x=dir*.22*v,y=-h*v, side=j%2?-1:1;
+        if(k<.01)continue;
+        ctx.beginPath();ctx.moveTo(x,y);ctx.quadraticCurveTo(x+side*.20*k,y-.02,x+side*.30*k,y-.19*k);
+        ctx.quadraticCurveTo(x+side*.07*k,y-.22*k,x,y);ctx.fillStyle=pal.hot(a*.72);ctx.fill();
+      }
+      ctx.fillStyle=pal.white(a*.67);circle(ctx,dir*.22*u,-h*u,.066*pulse(u,.50,.60),true);
+      ctx.restore();
+    }
+  }
+  // Engrenagens encaixam, marcham em ritmos opostos e retraem.
+  function engrenagem(ctx,t,seed,pal,n,low) {
+    var a=pulse(t,.20,.72), spread=out(t*2.2)*.66+t*t*.34;
+    for(var i=0;i<(low?2:3);i++){
+      var teeth=(low?5:8)+i*2, r=.27+i*.053, side=i===1?-1:1, ang=i*TAU/3+t*.39;
+      ctx.save();ctx.translate(Math.cos(ang)*spread,Math.sin(ang)*spread*.75);
+      ctx.rotate(side*t*5.4-i*.49);
+      var pts=[];
+      for(var j=0;j<teeth*4;j++){
+        var phi=j/(teeth*4)*TAU,d=r*(j%4===1||j%4===2?1.27:1);
+        pts.push([Math.cos(phi)*d,Math.sin(phi)*d]);
+      }
+      path(ctx,pts,true);ctx.fillStyle=pal.deep(a*.89);ctx.fill();
+      ctx.lineWidth=.024;ctx.strokeStyle=pal.hot(a*.88);ctx.stroke();
+      ctx.strokeStyle=pal.edge(a*.8);circle(ctx,0,0,r*.38,false);
+      for(var k=0;k<3;k++){
+        var th=k*TAU/3;
+        path(ctx,[[Math.cos(th)*r*.40,Math.sin(th)*r*.40],[Math.cos(th)*r*.84,Math.sin(th)*r*.84]],false);ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+  // Dobras triangulares se fecham como asas e se abrem na descida.
+  function origami(ctx,t,seed,pal,n,low) {
+    var a=pulse(t,.19,.75), m=Math.min(n,low?3:7);
+    for(var i=0;i<m;i++){
+      var u=clamp(t*1.18-random(seed,i+21)*.24,0,1), th=TAU*i/m;
+      var r=.16+out(u)*.98, wing=.09+Math.abs(Math.cos(u*10+i))*.22;
+      ctx.save();ctx.translate(Math.cos(th)*r,Math.sin(th)*r*.54-Math.sin(u*Math.PI)*.77);
+      ctx.rotate(th-.3+u*2);
+      path(ctx,[[-.28,0],[.13,-wing],[.02,0],[.13,wing]],true);
+      ctx.fillStyle=pal.hot(a*.81);ctx.fill();
+      path(ctx,[[-.28,0],[.02,0],[.13,wing]],true);ctx.fillStyle=pal.deep(a*.72);ctx.fill();
+      ctx.lineWidth=.012;ctx.strokeStyle=pal.white(a*.82);
+      path(ctx,[[-.28,0],[.02,0],[.13,-wing]],false);ctx.stroke();
+      ctx.restore();
+    }
+  }
+  // Uma membrana deformável pulsa; filamentos partem e voltam ao núcleo.
+  function plasma(ctx,t,seed,pal,n,low) {
+    var a=pulse(t,.21,.70), r=.32+Math.sin(t*Math.PI)*.39;
+    bloom(ctx,0,0,r*1.13,pal,a*.72);
+    var contour=[], res=low?17:32;
+    for(var i=0;i<res;i++){
+      var phi=i*TAU/res,d=r*(1+.16*Math.sin(5*phi+t*18)+.071*Math.cos(3*phi-t*11));
+      contour.push([Math.cos(phi)*d,Math.sin(phi)*d*.86]);
+    }
+    path(ctx,contour,true);ctx.lineWidth=.037;ctx.strokeStyle=pal.edge(a*.94);ctx.stroke();
+    for(var k=0;k<Math.min(n,low?6:13);k++){
+      var th=k*TAU/13+t*1.8, reach=r+.17+pulse(t,.43,.47)*random(seed,k+63)*.91;
+      var x=Math.cos(th)*reach,y=Math.sin(th)*reach*.87;
+      ctx.beginPath();ctx.moveTo(Math.cos(th)*r*.25,Math.sin(th)*r*.25);
+      ctx.quadraticCurveTo(x*.35-y*.36,y*.35+x*.36,x,y);
+      ctx.lineWidth=.014;ctx.strokeStyle=pal.hot(a*.83);ctx.stroke();
+      ctx.fillStyle=pal.white(a*.69);circle(ctx,x,y,.031,true);
+    }
+  }
+
   function still(ctx, t, pal, icon) {
     var alpha = 1 - smooth((t - .67) / .33);
     ctx.lineWidth = .046;
@@ -701,7 +839,7 @@
         !Number.isFinite(size) || size <= 0 || !Number.isFinite(progress)) return;
     options = options || {};
     var family = Object.prototype.hasOwnProperty.call(themes, effect.family) ? effect.family : 'fogo';
-    var pal = palette(themes[family], effect.hue), t = clamp(progress, 0, 1);
+    var pal = palette(Number.isFinite(effect.castHue) ? [effect.castHue, themes[family][1], themes[family][2]] : themes[family], effect.hue), t = clamp(progress, 0, 1);
     var seed = Number.isFinite(options.seed) ? options.seed : 0;
     var detail = clamp(Number(effect.power) || 1, .65, 1.55);
     var n = options.reducedQuality ? Math.round(8 * detail) : Math.round(20 * detail);
@@ -736,6 +874,14 @@
         case 'vendaval': vendaval(ctx, t, seed, pal, n); break;
         case 'gravidade': gravidade(ctx, t, seed, pal, n); break;
         case 'selo': selo(ctx, t, seed, pal, n); break;
+        case 'fuligem': fuligem(ctx, t, seed, pal, n); break;
+        case 'sinos': sinos(ctx, t, seed, pal, n, options.reducedQuality); break;
+        case 'fitas': fitas(ctx, t, seed, pal, n, options.reducedQuality); break;
+        case 'vidro': vidro(ctx, t, seed, pal, n, options.reducedQuality); break;
+        case 'flora': flora(ctx, t, seed, pal, n, options.reducedQuality); break;
+        case 'engrenagem': engrenagem(ctx, t, seed, pal, n, options.reducedQuality); break;
+        case 'origami': origami(ctx, t, seed, pal, n, options.reducedQuality); break;
+        case 'plasma': plasma(ctx, t, seed, pal, n, options.reducedQuality); break;
       }
     } finally {
       ctx.restore();
@@ -744,3 +890,4 @@
 
   global.FrontiersVfx = { paint: paint, duration: duration };
 })(typeof window !== 'undefined' ? window : globalThis);
+

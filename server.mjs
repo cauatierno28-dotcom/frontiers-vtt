@@ -4785,9 +4785,19 @@ function aplicarAcao(room, member, type, payload) {
       const agoraVfx = Date.now();
       const chaveVfx = room.code + ":" + member.id;
       if (agoraVfx - (ultimoVfx.get(chaveVfx) || 0) < 350) throw bad("Calma com os efeitos :)");
+      let style;
+      if (payload.style !== undefined) {
+        const o = payload.style;
+        if (!isObj(o) || !["impacto","disparo","feixe","cone","onda","aura","barreira","varredura"].includes(o.layout) ||
+            !["original","rubra","glacial","esmeralda","violeta","dourada"].includes(o.tint) ||
+            !Number.isFinite(o.scale) || o.scale < .55 || o.scale > 1.8 ||
+            !Number.isFinite(o.angle) || o.angle < 0 || o.angle >= 360 ||
+            !Number.isFinite(o.reach) || o.reach < .8 || o.reach > 4) throw bad("Molde visual inválido.");
+        style = {layout:o.layout,tint:o.tint,scale:o.scale,angle:o.angle,reach:o.reach};
+      }
       ultimoVfx.set(chaveVfx, agoraVfx);
       const vfx = { id: uid(), vfxId, x, y, tokenId: tokenId || null,
-        authorId: member.id, authorName: member.name, secret: secreto, createdAt: now() };
+        authorId: member.id, authorName: member.name, secret: secreto, createdAt: now(), ...(style ? { style } : {}) };
       return { resposta: { vfx }, evento: "vfx",
         montar: (m) => (secreto && !ehMestre(m)) || cortinaPara(m) ? null : { vfx } };
     }
