@@ -600,9 +600,18 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, r.width, r.height);
     if (S().curtain && !isMaster()) return;
+    var fog = nevoaManual();
+    var vision = visionOn() && !S().curtain;
+    // Sem visão dinâmica não há camadas para isolar. Uma cobertura completa
+    // para jogador/prévia também pode ocupar direto o canvas que está na tela.
+    if (!vision || (fog.on && !(fog.cells || []).length && !fogDraft && (!isMaster() || fogPreview))) {
+      desenharNevoaManual(ctx, r);
+      desenharGuiaNevoa(ctx);
+      return;
+    }
     // A visão dinâmica não pode recortar a névoa manual já aplicada.
-    if (visionOn() && !S().curtain) desenharVisaoDinamica(ctx, r);
-    if (nevoaManual().on || fogDraft) {
+    desenharVisaoDinamica(ctx, r);
+    if (fog.on || fogDraft) {
       if (!fogManualCanvas) fogManualCanvas = document.createElement('canvas');
       if (fogManualCanvas.width !== c.width || fogManualCanvas.height !== c.height) {
         fogManualCanvas.width = c.width; fogManualCanvas.height = c.height;
@@ -6317,16 +6326,19 @@
   }
 
   /* ================= montagem ================= */
-  var renderRAF = null;
+  var renderRAF = null, ultimaMascara = null;
   function render(state, reason) {
-    // Reocultar é urgente: o evento SSE atualiza a máscara antes de
-    // depender do próximo quadro geral (inclusive com a aba em segundo plano).
-    if (reason === 'fog' && !$('#table').hidden) {
-      drawFog();
-      if (fogOn) refreshFogTools();
-      return;
+    // Reocultar é urgente tanto em uma atualização isolada de névoa como
+    // em um snapshot de reconexão. O mapa inteiro ainda pode esperar o RAF.
+    if (state && !$('#table').hidden) {
+      var mascara = [state.code, state.fog, state.map, state.curtain, state.walls, state.doors, state.vision];
+      if (reason === 'fog' || !ultimaMascara || mascara.some(function (value, i) { return value !== ultimaMascara[i]; })) {
+        drawFog();
+        ultimaMascara = mascara;
+        if (fogOn) refreshFogTools();
+      }
     }
-    if (renderRAF) return;
+    if (reason === 'fog' || renderRAF) return;
     renderRAF = requestAnimationFrame(function () {
       renderRAF = null; renderNow();
     });
