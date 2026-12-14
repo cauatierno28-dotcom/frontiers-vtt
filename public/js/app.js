@@ -333,6 +333,15 @@
         listeners.slice().forEach(function (fn) { try { fn(state, 'quests'); } catch (e) {} });
       } catch (e) {}
     });
+    es.addEventListener('movelimit', function (ev) {
+      try {
+        var d = JSON.parse(ev.data);
+        if (!state || !d || !('moveLimit' in d)) return;
+        state = Object.assign({}, state, { moveLimit: d.moveLimit,
+          revision: d.revision != null ? d.revision : state.revision });
+        listeners.slice().forEach(function (fn) { try { fn(state, 'movelimit'); } catch (e) {} });
+      } catch (e) {}
+    });
     es.addEventListener('campaign', function (ev) {
       try {
         var d = JSON.parse(ev.data);

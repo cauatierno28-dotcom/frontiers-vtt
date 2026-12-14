@@ -316,4 +316,8 @@ teste('convite QR atrás do plugin, gerado no aparelho', () => {
   assert.ok(js.includes('link não passa por serviço nenhum'));
 });
 
+teste('movimento por turno atrás do plugin', () => {
+  assert.ok(js.includes("pluginOn('movelimit')") && js.includes('moveLimitSectionHtml'));
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');

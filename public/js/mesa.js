@@ -3499,7 +3499,8 @@
     ['export', '📦 Exportar e importar campanha', 'Arquivo da campanha pra guardar ou trocar de mesa'],
     ['skilltree', '🌿 Árvore de habilidades', 'Nós custom do mestre; desbloquear gasta ponto'],
     ['quests', '📜 Missões da campanha', 'Objetivos com recompensa pra mesa'],
-    ['qrinvite', '🔳 Convite com QR code', 'Aponta a câmera e entra na mesa']
+    ['qrinvite', '🔳 Convite com QR code', 'Aponta a câmera e entra na mesa'],
+    ['movelimit', '👣 Movimento por turno', 'Casas por turno durante a iniciativa']
   ];
   function pluginOn(id) { return !!((S().plugins || {})[id]); }
   function pluginsSectionHtml() {
@@ -3842,6 +3843,33 @@
       App.copyText(location.origin + '/sala/' + App.roomCode(), 'Link copiado! Manda pra galera.');
     });
   }
+  function moveLimitSectionHtml() {
+    if (!pluginOn('movelimit')) return '';
+    var ml = S().moveLimit || { cells: 6, used: {} };
+    var ini = S().initiative || {};
+    var usado = ini.turnId ? (ml.used[ini.turnId] || 0) : 0;
+    var html = '<section class="hub-section"><h3>👣 Movimento por turno</h3>' +
+      '<p class="muted" style="margin:.2rem 0">' + esc(ml.cells) + ' casa(s) por turno na iniciativa.' +
+      (ini.turnId ? ' Turno atual já andou ' + usado.toFixed(1) + ' — restam ' +
+        Math.max(0, ml.cells - usado).toFixed(1) + '.' : ' Sem iniciativa, ninguém é travado.') + '</p>';
+    if (isMaster()) {
+      html += '<div class="hub-form"><input id="movelimit-cells" type="number" min="1" max="60" value="' +
+        esc(ml.cells) + '" aria-label="Casas por turno">' +
+        '<button type="button" class="btn primary" id="movelimit-set">Definir casas</button>' +
+        '<button type="button" class="btn" id="movelimit-reset">Renovar movimento</button></div>';
+    }
+    return html + '</section>';
+  }
+  function wireMoveLimit() {
+    on('movelimit-set', 'click', function () {
+      App.act('movelimit.set', { cells: Number((($('#movelimit-cells') || {}).value) || 6) },
+        'Não ajustou.').then(function () { buildHub(true); }).catch(function () {});
+    });
+    on('movelimit-reset', 'click', function () {
+      App.act('movelimit.reset', {}, 'Não renovou.')
+        .then(function () { App.toast('👣 Movimento renovado!'); buildHub(true); }).catch(function () {});
+    });
+  }
   function historySectionHtml() {
     if (!pluginOn('history')) return '';
     var lista = (S().history || []).slice().reverse();
@@ -3915,6 +3943,7 @@
         '<div class="hub-row"><button type="button" class="btn primary" id="hub-ambush">' +
         'Revelar emboscada</button></div></section>';
     }
+    html += moveLimitSectionHtml();
     html += qrSectionHtml();
     html += questsSectionHtml();
     html += skillTreeSectionHtml();
@@ -4261,6 +4290,7 @@
     wireSkillTree();
     wireQuests();
     wireQr();
+    wireMoveLimit();
     on('hub-ambush', 'click', function () {
       App.act('ambush.reveal', {}, 'Não consegui revelar a emboscada.')
         .then(function (r) { App.toast('👁 ' + (r.revealed || 0) + ' token(s) revelados!'); buildHub(true); })

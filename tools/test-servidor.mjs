@@ -1946,6 +1946,26 @@ async function main() {
       { questId: quest.json.quest.id });
     check("concluir de novo não paga duas vezes", concluiu2.status === 400);
 
+    // --- movimento limitado por turno (plugin) ---------------------------
+    await acao(base, code, mestre, "initiative.clear", {});
+    await acao(base, code, mestre, "plugin.set", { plugin: "movelimit", on: true });
+    await acao(base, code, mestre, "movelimit.set", { cells: 2 });
+    await acao(base, code, mestre, "initiative.call", {});
+    await acao(base, code, ana.memberId, "initiative.rollMine", {});
+    const stMove = await estado(base, code, ana.memberId);
+    const tokAnaMove = stMove.tokens.find((t) => t.id === "tok-ana");
+    const longe = await acao(base, code, ana.memberId, "token.move",
+      { token: { id: "tok-ana", x: (tokAnaMove?.x || 0) + 64 * 5, y: tokAnaMove?.y || 0 } });
+    check("andar além das casas do turno é recusado", longe.status === 400);
+    const perto = await acao(base, code, ana.memberId, "token.move",
+      { token: { id: "tok-ana", x: (tokAnaMove?.x || 0) + 64, y: tokAnaMove?.y || 0 } });
+    check("andar dentro do limite passa e conta", perto.status === 200);
+    const foraTurno = await acao(base, code, beto.memberId, "token.move",
+      { token: { id: "tok-beto", x: 84, y: 20 } });
+    check("token fora do turno não anda (jogador)", foraTurno.status === 400);
+    await acao(base, code, mestre, "plugin.set", { plugin: "movelimit", on: false });
+    await acao(base, code, mestre, "initiative.clear", {});
+
     // --- exportar/importar campanha (plugin) -------------------------------
     const expSem = await acao(base, code, mestre, "campaign.export", {});
     check("exportar sem plugin é recusado", expSem.status === 403);

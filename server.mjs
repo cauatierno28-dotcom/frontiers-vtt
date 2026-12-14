@@ -1204,6 +1204,20 @@ function creditarOuro(room, memberId, valor) {
   return true;
 }
 
+
+function normalizarMoveLimit(bruto) {
+  const cells = num(bruto?.cells) ?? 6;
+  const used = {};
+  if (isObj(bruto?.used)) for (const [k, v] of Object.entries(bruto.used)) {
+    const n = num(v); if (n !== null && n >= 0) used[k] = Math.min(n, 999);
+  }
+  return { cells: Math.max(1, Math.min(60, cells)), used };
+}
+function moveLimitPara(member, room) {
+  if (!normalizarPlugins(room.plugins).movelimit) return null;
+  return clone(normalizarMoveLimit(room.moveLimit));
+}
+
 function normalizarBestiario(lista) {
   if (!Array.isArray(lista)) return [];
   const out = [];
@@ -1430,6 +1444,7 @@ function exportarCampanha(room) {
     worldMap: clone(normalizarMapaMundi(room.worldMap)),
     skillTree: clone(normalizarSkillTree(room.skillTree)),
     quests: clone(normalizarQuests(room.quests)),
+    moveLimit: clone(normalizarMoveLimit(room.moveLimit)),
     abilities: clone(normalizarHabilidades(room.abilities)),
     equipment: clone(normalizarEquipamentos(room.equipment)),
   };
@@ -1571,6 +1586,7 @@ function estadoPara(member, room) {
     worldMap: mapaMundiPara(member, room),
     skillTree: skillTreePara(member, room),
     quests: questsPara(member, room),
+    moveLimit: moveLimitPara(member, room),
     history: historicoPara(member, room),
     abilities: habilidadesPara(member, room),
     abilityUses: usosHabilidadePara(member, room),
@@ -2038,9 +2054,34 @@ function aplicarAcao(room, member, type, payload) {
           throw bad("Defesa do token deve ser um número.");
         campos.defense = defesa; delete campos.defesa;
       }
+      // Movimento limitado por turno (plugin): só durante iniciativa.
+      if (normalizarPlugins(room.plugins).movelimit &&
+          (campos.x !== undefined || campos.y !== undefined) &&
+          room.initiative?.turnId && (room.initiative.entries || []).length) {
+        const ini = room.initiative;
+        const atual = ini.entries.find((e) => e.id === ini.turnId);
+        const ehDoTurno = atual && (atual.tokenId === existente.id ||
+          (existente.ownerId && (atual.ownerId === existente.ownerId ||
+            atual.memberId === existente.ownerId)));
+        if (!ehDoTurno && !mestre)
+          throw bad("Não é o turno desse token — espera tua vez na iniciativa.");
+        if (ehDoTurno && payload.force !== true) {
+          const limite = normalizarMoveLimit(room.moveLimit);
+          room.moveLimit = limite;
+          const tamanhoCasa = num(room.map?.grid?.size) || 50;
+          const dx = (num(campos.x) ?? existente.x ?? 0) - (existente.x ?? 0);
+          const dy = (num(campos.y) ?? existente.y ?? 0) - (existente.y ?? 0);
+          const casas = Math.hypot(dx, dy) / tamanhoCasa;
+          const usado = limite.used[ini.turnId] || 0;
+          if (usado + casas > limite.cells + 0.01)
+            throw bad(`Movimento acabou: restam ${Math.max(0, limite.cells - usado).toFixed(1)} casa(s) neste turno.`);
+          limite.used[ini.turnId] = usado + casas;
+        }
+      }
       Object.assign(existente, campos);
       return {
-        resposta: { token: tokenPara(member, existente), tokenId: id },
+        resposta: { token: tokenPara(member, existente), tokenId: id,
+          moveLimit: moveLimitPara(member, room) },
         evento: type,
         montar: (m) => (tokenVisivel(m, room, existente)
           ? { token: tokenPara(m, existente) }
@@ -2786,6 +2827,7 @@ function aplicarAcao(room, member, type, payload) {
       if (idx < 0) ini.turnId = ordem[0].id;
       else if (idx === ordem.length - 1) { ini.turnId = ordem[0].id; ini.round += 1; }
       else ini.turnId = ordem[idx + 1].id;
+      if (room.moveLimit) room.moveLimit.used = {}; // movimento renova no turno
       armarTimerTurno(room); // novo turno, contagem nova (se ligado)
       return {
         resposta: { initiative: iniciativaPara(member, room) },
@@ -3254,6 +3296,22 @@ function aplicarAcao(room, member, type, payload) {
           ? `🏆 Missão concluída: ${quest.title}.${quest.rewardGold ? ` +${quest.rewardGold} ouro pra cada jogador.` : ""}${quest.rewardText ? ` Recompensa: ${quest.rewardText}.` : ""}`
           : `💀 Missão falhou: ${quest.title}.`);
       return respostaQuests({ quest, pagos });
+    }
+
+    case "movelimit.set":
+    case "movelimit.reset": {
+      exigirPlugin(room, "movelimit");
+      if (!mestre) throw forbidden("Só o mestre ajusta o movimento.");
+      room.moveLimit = normalizarMoveLimit(room.moveLimit);
+      if (type === "movelimit.set") {
+        const cells = num(payload.cells ?? payload.casas);
+        if (cells === null || cells < 1 || cells > 60)
+          throw bad("Casas por turno: 1–60.");
+        room.moveLimit.cells = cells;
+      } else room.moveLimit.used = {};
+      return { resposta: { moveLimit: moveLimitPara(member, room) },
+        evento: "movelimit",
+        montar: (m) => ({ moveLimit: moveLimitPara(m, room) }) };
     }
 
     case "bestiary.add":
