@@ -343,4 +343,8 @@ teste('sobrevivência atrás do plugin', () => {
   assert.ok(js.includes("pluginOn('survival')") && js.includes('survivalSectionHtml'));
 });
 
+teste('facções atrás do plugin', () => {
+  assert.ok(js.includes("pluginOn('factions')") && js.includes('factionsSectionHtml'));
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');

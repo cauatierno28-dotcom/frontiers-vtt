@@ -3517,7 +3517,8 @@
     ['terrain', '🧱 Cobertura e terreno difícil', 'Zonas no mapa com efeito real'],
     ['crit', '🌟 Crítico com efeito', '20/1 natural ganha destaque na mesa'],
     ['backpack', '🎒 Mochila com peso', 'Carga dos equipamentos e sobrecarga'],
-    ['survival', '🍖 Fome, sono e sanidade', 'Barrinhas que caem com o tempo']
+    ['survival', '🍖 Fome, sono e sanidade', 'Barrinhas que caem com o tempo'],
+    ['factions', '🏳 Facções e reputação', 'Quem gosta e quem odeia a mesa']
   ];
   function pluginOn(id) { return !!((S().plugins || {})[id]); }
   function pluginsSectionHtml() {
@@ -4068,6 +4069,62 @@
       });
     });
   }
+  function factionsSectionHtml() {
+    if (!pluginOn('factions')) return '';
+    var lista = S().factions || [];
+    function rotulo(rep) {
+      return rep <= -7 ? 'inimigos' : rep <= -3 ? 'hostis' : rep < 3 ? 'neutros'
+        : rep < 7 ? 'amigáveis' : 'aliados';
+    }
+    var html = '<section class="hub-section"><h3>🏳 Facções e reputação</h3>';
+    if (!lista.length) html += '<p class="muted">Nenhuma facção ainda.</p>';
+    html += lista.map(function (f) {
+      var pct = (f.rep + 10) / 20 * 100;
+      return '<div class="backpack-row"><span>' + esc(f.icon) + ' <b>' + esc(f.name) + '</b> ' +
+        (f.rep > 0 ? '+' : '') + esc(f.rep) + ' · ' + rotulo(f.rep) + (f.secret ? ' 🔒' : '') +
+        (f.note ? ' — ' + esc(f.note) : '') + '</span>' +
+        '<div class="backpack-bar"><div class="backpack-fill' +
+        (f.rep < 0 ? ' backpack-sobrecarregado' : f.rep < 3 ? ' backpack-pesado' : '') +
+        '" style="width:' + pct + '%"></div></div>' +
+        (isMaster() ? '<div class="hub-row"><button type="button" class="btn small" data-faction-rep="' +
+          esc(f.id) + '|-1">− reputação</button>' +
+          '<button type="button" class="btn small" data-faction-rep="' + esc(f.id) +
+          '|1">+ reputação</button>' +
+          '<button type="button" class="icon-btn danger" data-faction-remove="' + esc(f.id) +
+          '" data-label="Apagar facção" aria-label="Apagar facção">✕</button></div>' : '') + '</div>';
+    }).join('');
+    if (isMaster()) {
+      html += '<div class="hub-form"><input id="faction-name" maxlength="80" placeholder="Nome da facção">' +
+        '<input id="faction-icon" maxlength="8" placeholder="🏳" style="max-width:80px">' +
+        '<input id="faction-note" maxlength="300" placeholder="Nota (quem são, o que querem)">' +
+        '<label class="check"><input type="checkbox" id="faction-secret"> Secreta</label>' +
+        '<button type="button" class="btn primary" id="faction-add">🏳 Nova facção</button></div>';
+    }
+    return html + '</section>';
+  }
+  function wireFactions() {
+    document.querySelectorAll('[data-faction-rep]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var partes = b.getAttribute('data-faction-rep').split('|');
+        App.act('faction.rep', { factionId: partes[0], delta: Number(partes[1]) }, 'Não ajustou.')
+          .then(function () { buildHub(true); }).catch(function () {});
+      });
+    });
+    document.querySelectorAll('[data-faction-remove]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        App.act('faction.remove', { factionId: b.getAttribute('data-faction-remove') }, 'Não apagou.')
+          .then(function () { buildHub(true); }).catch(function () {});
+      });
+    });
+    on('faction-add', 'click', function () {
+      App.act('faction.add', {
+        name: (($('#faction-name') || {}).value || '').trim(),
+        icon: (($('#faction-icon') || {}).value || '').trim() || '🏳',
+        note: (($('#faction-note') || {}).value || '').trim(),
+        secret: !!(($('#faction-secret') || {}).checked)
+      }, 'Não criou.').then(function () { buildHub(true); }).catch(function () {});
+    });
+  }
   function historySectionHtml() {
     if (!pluginOn('history')) return '';
     var lista = (S().history || []).slice().reverse();
@@ -4141,6 +4198,7 @@
         '<div class="hub-row"><button type="button" class="btn primary" id="hub-ambush">' +
         'Revelar emboscada</button></div></section>';
     }
+    html += factionsSectionHtml();
     html += survivalSectionHtml();
     html += backpackSectionHtml();
     html += critSectionHtml();
@@ -4498,6 +4556,7 @@
     wireTerrain();
     wireBackpack();
     wireSurvival();
+    wireFactions();
     on('hub-ambush', 'click', function () {
       App.act('ambush.reveal', {}, 'Não consegui revelar a emboscada.')
         .then(function (r) { App.toast('👁 ' + (r.revealed || 0) + ' token(s) revelados!'); buildHub(true); })

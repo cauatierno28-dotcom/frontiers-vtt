@@ -2059,6 +2059,19 @@ async function main() {
       stSurv.survival[ana.memberId].sanidade === 8,
       JSON.stringify(stSurv.survival[ana.memberId]));
 
+    // --- facções/reputação (plugin) --------------------------------------
+    await acao(base, code, mestre, "plugin.set", { plugin: "factions", on: true });
+    const faccao = await acao(base, code, mestre, "faction.add",
+      { name: "Guilda dos Ladrões", icon: "🗡", rep: 2 });
+    await acao(base, code, mestre, "faction.add",
+      { name: "Culto secreto", secret: true, rep: -8 });
+    await acao(base, code, mestre, "faction.rep",
+      { factionId: faccao.json.faction.id, delta: 5 });
+    const stFac = await estado(base, code, ana.memberId);
+    check("reputação ajusta e facção secreta não vaza",
+      stFac.factions.find((f) => f.name === "Guilda dos Ladrões")?.rep === 7 &&
+      !stFac.factions.some((f) => f.name === "Culto secreto"));
+
     // --- exportar/importar campanha (plugin) -------------------------------
     const expSem = await acao(base, code, mestre, "campaign.export", {});
     check("exportar sem plugin é recusado", expSem.status === 403);

@@ -383,6 +383,16 @@
         } catch (e) {}
       });
     });
+    es.addEventListener('factions', function (ev) {
+      try {
+        var d = JSON.parse(ev.data);
+        if (!state || !d || !('factions' in d)) return;
+        state = Object.assign({}, state, { factions: d.factions,
+          history: d.history || state.history || [],
+          revision: d.revision != null ? d.revision : state.revision });
+        listeners.slice().forEach(function (fn) { try { fn(state, 'factions'); } catch (e) {} });
+      } catch (e) {}
+    });
     es.addEventListener('campaign', function (ev) {
       try {
         var d = JSON.parse(ev.data);

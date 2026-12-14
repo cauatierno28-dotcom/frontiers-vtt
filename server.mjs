@@ -1323,6 +1323,28 @@ function survivalPara(member, room) {
   return out;
 }
 
+
+function normalizarFactions(lista) {
+  const out = [];
+  for (const f of Array.isArray(lista) ? lista : []) {
+    if (!isObj(f) || !str(f.id, 80) || !str(f.name, 80)) continue;
+    out.push({ id: f.id, name: str(f.name, 80), icon: str(f.icon, 8) || "🏳",
+      rep: Math.max(-10, Math.min(10, intIn(f.rep ?? 0, -10, 10) ?? 0)),
+      note: str(f.note, 300) || "", secret: f.secret === true });
+    if (out.length >= 40) break;
+  }
+  return out;
+}
+function factionsPara(member, room) {
+  if (!normalizarPlugins(room.plugins).factions) return null;
+  const lista = normalizarFactions(room.factions);
+  return ehMestre(member) ? lista : lista.filter((f) => !f.secret);
+}
+function rotuloRep(rep) {
+  return rep <= -7 ? "inimigos" : rep <= -3 ? "hostis" : rep < 3 ? "neutros"
+    : rep < 7 ? "amigáveis" : "aliados";
+}
+
 function normalizarBestiario(lista) {
   if (!Array.isArray(lista)) return [];
   const out = [];
@@ -1697,6 +1719,7 @@ function estadoPara(member, room) {
     terrain: terrainPara(member, room),
     backpack: backpackPara(member, room),
     survival: survivalPara(member, room),
+    factions: factionsPara(member, room),
     history: historicoPara(member, room),
     abilities: habilidadesPara(member, room),
     abilityUses: usosHabilidadePara(member, room),
@@ -3586,6 +3609,40 @@ function aplicarAcao(room, member, type, payload) {
       room.survival[alvo] = atual;
       return { resposta: { survival: survivalPara(member, room) },
         evento: "survival", montar: (m) => ({ survival: survivalPara(m, room) }) };
+    }
+
+    case "faction.add":
+    case "faction.remove":
+    case "faction.rep": {
+      exigirPlugin(room, "factions");
+      if (!mestre) throw forbidden("Só o mestre mexe nas facções.");
+      room.factions = normalizarFactions(room.factions);
+      const respostaFac = (extra = {}) => ({
+        resposta: { factions: factionsPara(member, room), ...extra },
+        evento: "factions",
+        montar: (m) => ({ factions: factionsPara(m, room), history: historicoPara(m, room) }),
+      });
+      if (type === "faction.add") {
+        const name = str(payload.name, 80);
+        if (!name) throw bad("Facção precisa de nome.");
+        const faccao = { id: uid(), name, icon: str(payload.icon, 8) || "🏳",
+          rep: Math.max(-10, Math.min(10, intIn(payload.rep ?? 0, -10, 10) ?? 0)),
+          note: str(payload.note, 300) || "", secret: payload.secret === true };
+        room.factions.push(faccao);
+        return respostaFac({ faction: faccao });
+      }
+      const faccao = room.factions.find((f) => f.id === str(payload.factionId ?? payload.id, 80));
+      if (!faccao) throw notFound("Facção não encontrada.");
+      if (type === "faction.remove") {
+        room.factions = room.factions.filter((f) => f.id !== faccao.id);
+        return respostaFac();
+      }
+      const delta = intIn(payload.delta ?? 0, -20, 20);
+      if (delta === null) throw bad("Delta: -20–20.");
+      faccao.rep = Math.max(-10, Math.min(10, faccao.rep + delta));
+      if (!faccao.secret) registrarHistorico(room, "faccao",
+        `${faccao.icon} Reputação com ${faccao.name}: ${faccao.rep} (${rotuloRep(faccao.rep)}).`);
+      return respostaFac({ faction: faccao });
     }
 
     case "bestiary.add":
