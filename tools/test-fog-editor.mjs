@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import vm from 'node:vm';
 const origin = await fs.readFile(new URL('../public/js/mesa.js', import.meta.url), 'utf8');
 const src = origin.replace('  window.Mesa =', `  window.FogTest = {
-  enable: setFog, paint: pintarNevoa, finish: concluirNevoa, draw: drawFog, cancel: cancelarRascunhoNevoa,
+  render: render, enable: setFog, paint: pintarNevoa, finish: concluirNevoa, draw: drawFog, cancel: cancelarRascunhoNevoa,
   shape: (kind) => { fogShape = kind; }, preview: (on) => { fogPreview = on; },
   draft: () => fogDraft, undo: () => undoStack.at(-1)?.desfazer(),
 };\n  window.Mesa =`);
@@ -21,6 +21,7 @@ const ctx = (layer) => new Proxy({}, {
 const widgets = new Map();
 const element = (props = {}) => ({ classList: { toggle() {} }, setAttribute() {}, ...props });
 const canvas = (layer) => ({ width: 0, height: 0, getContext: () => ctx(layer) });
+widgets.set('#table', element({ hidden: false }));
 widgets.set('#stage', element({ getBoundingClientRect: () => ({width: 500, height: 360}) }));
 widgets.set('#fog-canvas', canvas('main'));
 const calls = [];
@@ -60,4 +61,8 @@ assert.equal(calls.length, antes, 'prévia local não altera a névoa na mesa');
 assert.equal(log.some(([l, action, style]) => l === 'manual' && action === 'fillRect' && style === 'rgb(7,4,18)'), true);
 fog.preview(false); master = false; fog.enable(true); paint(0, 0, true); fog.finish();
 assert.equal(calls.length, antes, 'jogador não pode ativar a ferramenta');
+const drawCount = log.filter(([, op]) => op === 'drawImage').length;
+state.fog = {on:true, cells:[]};
+fog.render(state, 'fog');
+assert.equal(log.filter(([, op]) => op === 'drawImage').length, drawCount + 1, 'evento de névoa repinta sem esperar um quadro');
 console.log('PASS pincel, retângulo, polígono, desfazer preciso, prévia local e bloqueio por papel');

@@ -6318,7 +6318,14 @@
 
   /* ================= montagem ================= */
   var renderRAF = null;
-  function render() {
+  function render(state, reason) {
+    // Reocultar é urgente: o evento SSE atualiza a máscara antes de
+    // depender do próximo quadro geral (inclusive com a aba em segundo plano).
+    if (reason === 'fog' && !$('#table').hidden) {
+      drawFog();
+      if (fogOn) refreshFogTools();
+      return;
+    }
     if (renderRAF) return;
     renderRAF = requestAnimationFrame(function () {
       renderRAF = null; renderNow();
