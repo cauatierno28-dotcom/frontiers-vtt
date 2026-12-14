@@ -3249,6 +3249,306 @@
   function vfxById(id) {
     return VFX_LIBRARY.filter(function (v) { return v.id === id; })[0] || VFX_LIBRARY[0];
   }
+
+  /* Coreografia por família: reconhecível até em preto e branco.
+     Silhueta, trajetória, ritmo e resíduo próprios por família. */
+  function vfxRand(seed, i) { var x = Math.sin(seed * 127.1 + i * 311.7) * 43758.5453; return x - Math.floor(x); }
+  var vfxQualidade = 'normal'; // normal | reduzida (menos partículas/flash)
+  try { vfxQualidade = localStorage.getItem('fvtt:vfx-q') || 'normal'; } catch (e) {}
+  function pintarVfx(ctx, a, cx, cy, base, t, reduzido) {
+    var fam = a.v.family, cor = a.v.color, seed = a.seed;
+    var q = vfxQualidade === 'reduzida' ? 0.45 : 1;
+    var n = function (total) { return Math.max(4, Math.round(total * q * Math.min(1.6, a.v.power))); };
+    ctx.strokeStyle = cor; ctx.fillStyle = cor;
+    ctx.shadowColor = cor; ctx.shadowBlur = reduzido || vfxQualidade === 'reduzida' ? 0 : 12;
+    var i, ang, rad, x, y;
+    if (reduzido) { // anel parado + ícone da família
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(cx, cy, base * .7, 0, Math.PI * 2); ctx.stroke();
+      ctx.font = Math.round(base * .8) + 'px serif'; ctx.textAlign = 'center';
+      ctx.fillText(a.v.icon, cx, cy + base * .28);
+      return;
+    }
+    if (fam === 'fogo') { // faíscas convergem, língua de fogo sobe, brasas
+      for (i = 0; i < n(26); i++) {
+        ang = vfxRand(seed, i) * 6.28; rad = base * (1.1 - Math.min(1, t * 2.2)) * (0.5 + vfxRand(seed, i + 50));
+        x = cx + Math.cos(ang) * rad; y = cy + Math.sin(ang) * rad * .7;
+        ctx.globalAlpha = 1 - t * .6; ctx.beginPath(); ctx.arc(x, y, 2.6, 0, 6.29); ctx.fill();
+      }
+      var alt = base * (0.4 + Math.min(1, t * 1.6) * 1.5) * (1 - Math.max(0, t - .7) * 1.8);
+      ctx.globalAlpha = .9 - t * .5;
+      ctx.beginPath();
+      ctx.moveTo(cx - base * .42, cy + base * .3);
+      ctx.quadraticCurveTo(cx - base * .5, cy - alt * .5, cx + Math.sin(seed + t * 9) * base * .16, cy - alt);
+      ctx.quadraticCurveTo(cx + base * .5, cy - alt * .5, cx + base * .42, cy + base * .3);
+      ctx.quadraticCurveTo(cx, cy + base * .55, cx - base * .42, cy + base * .3);
+      ctx.fill();
+      for (i = 0; i < n(16); i++) { // brasas subindo
+        var bt = (t * 1.3 + vfxRand(seed, i + 90)) % 1;
+        ctx.globalAlpha = (1 - bt) * .9;
+        ctx.beginPath();
+        ctx.arc(cx + (vfxRand(seed, i + 120) - .5) * base, cy - bt * base * 2.1, 2.2, 0, 6.29);
+        ctx.fill();
+      }
+    } else if (fam === 'gelo') { // fissuras no chão, cristais crescem e quebram
+      ctx.lineWidth = 2.4;
+      for (i = 0; i < 7; i++) {
+        ang = (i / 7) * 6.28 + seed;
+        var comp = base * Math.min(1, t * 2.4) * (0.8 + vfxRand(seed, i) * .7);
+        ctx.globalAlpha = .85 - t * .4;
+        ctx.beginPath(); ctx.moveTo(cx, cy + base * .35);
+        var px = cx, py = cy + base * .35;
+        for (var seg = 1; seg <= 3; seg++) {
+          px += Math.cos(ang + (vfxRand(seed, i * 9 + seg) - .5) * .8) * comp / 3;
+          py += Math.sin(ang) * comp / 6;
+          ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      }
+      for (i = 0; i < n(12); i++) {
+        var ct = Math.min(1, Math.max(0, t * 1.8 - vfxRand(seed, i + 30) * .5));
+        var quebra = t > .78 ? (t - .78) * 4 : 0;
+        var h = base * (0.5 + vfxRand(seed, i + 60)) * ct * (1 - quebra * .7);
+        x = cx + (vfxRand(seed, i + 80) - .5) * base * 1.7;
+        var larg = base * .13;
+        ctx.globalAlpha = .95 - quebra * .6;
+        ctx.beginPath();
+        ctx.moveTo(x - larg, cy + base * .4); ctx.lineTo(x, cy + base * .4 - h);
+        ctx.lineTo(x + larg, cy + base * .4); ctx.closePath(); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(x, cy + base * .4 - h);
+        ctx.lineTo(x + larg * .4, cy + base * .4); ctx.stroke();
+      }
+    } else if (fam === 'raio') { // descarga ramificada, segundo pulso
+      var pulso = t < .45 ? 1 : (t > .55 && t < .8 ? .75 : .25);
+      ctx.globalAlpha = pulso;
+      ctx.lineWidth = 3.4;
+      var pontos = [[cx, cy - base * 2.3]];
+      for (i = 1; i <= 6; i++) {
+        pontos.push([cx + (vfxRand(seed + Math.floor(t * 14), i) - .5) * base * .9,
+          cy - base * 2.3 + (base * 2.3 / 6) * i]);
+      }
+      pontos.push([cx, cy]);
+      ctx.beginPath(); ctx.moveTo(pontos[0][0], pontos[0][1]);
+      pontos.forEach(function (p) { ctx.lineTo(p[0], p[1]); });
+      ctx.stroke();
+      ctx.lineWidth = 1.8;
+      for (i = 1; i < 6; i += 2) { // ramificações
+        ctx.beginPath(); ctx.moveTo(pontos[i][0], pontos[i][1]);
+        ctx.lineTo(pontos[i][0] + (vfxRand(seed, i + 7) - .5) * base * 1.2,
+          pontos[i][1] + base * .45); ctx.stroke();
+      }
+      ctx.beginPath(); ctx.ellipse(cx, cy + base * .18, base * .55 * pulso, base * .16, 0, 0, 6.29); ctx.stroke();
+    } else if (fam === 'cura') { // espiral ascendente + folhas + pulso suave
+      for (i = 0; i < n(30); i++) {
+        var ht = (t + vfxRand(seed, i)) % 1;
+        ang = seed + ht * 9 + i;
+        rad = base * .55 * (1 - ht * .4);
+        ctx.globalAlpha = (1 - ht) * .95;
+        ctx.beginPath();
+        ctx.arc(cx + Math.cos(ang) * rad, cy + base * .5 - ht * base * 2, 3, 0, 6.29);
+        ctx.fill();
+      }
+      for (i = 0; i < n(8); i++) { // folhas luminosas
+        var lt = (t * .8 + vfxRand(seed, i + 40)) % 1;
+        x = cx + Math.sin(seed + i * 2.4 + lt * 5) * base * .6;
+        y = cy + base * .4 - lt * base * 1.8;
+        ctx.globalAlpha = (1 - lt) * .9;
+        ctx.save(); ctx.translate(x, y); ctx.rotate(lt * 6 + i);
+        ctx.beginPath(); ctx.ellipse(0, 0, base * .16, base * .07, 0, 0, 6.29); ctx.fill();
+        ctx.restore();
+      }
+      ctx.globalAlpha = .35 * (1 - t);
+      ctx.beginPath(); ctx.arc(cx, cy, base * (.4 + t * .9), 0, 6.29); ctx.stroke();
+    } else if (fam === 'escudo') { // placas encaixam em cúpula, ondulação
+      var encaixe = Math.min(1, t * 2.6);
+      for (i = 0; i < 7; i++) {
+        var a0 = Math.PI + (i / 7) * Math.PI, a1 = Math.PI + ((i + 1) / 7) * Math.PI;
+        var rr = base * (1.35 - encaixe * .35) + Math.sin(t * 12 - i) * base * .03 * Math.max(0, t - .4);
+        ctx.globalAlpha = .28 + encaixe * .4;
+        ctx.beginPath();
+        ctx.arc(cx, cy + base * .35, rr, a0, a1);
+        ctx.arc(cx, cy + base * .35, rr - base * .22, a1, a0, true);
+        ctx.closePath(); ctx.fill();
+        ctx.globalAlpha = .9; ctx.lineWidth = 2; ctx.stroke();
+      }
+      ctx.globalAlpha = .8 - t * .5;
+      ctx.beginPath(); ctx.ellipse(cx, cy + base * .38, base * 1.02, base * .2, 0, 0, 6.29); ctx.stroke();
+    } else if (fam === 'veneno') { // gotas, poça irregular, bolhas, vapor baixo
+      ctx.globalAlpha = .55;
+      ctx.beginPath();
+      for (i = 0; i <= 10; i++) {
+        ang = (i / 10) * 6.28;
+        rad = base * (0.55 + vfxRand(seed, i) * .55) * Math.min(1, t * 2);
+        x = cx + Math.cos(ang) * rad; y = cy + base * .4 + Math.sin(ang) * rad * .32;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.closePath(); ctx.fill();
+      for (i = 0; i < n(14); i++) { // bolhas estourando
+        var bt2 = (t * 1.6 + vfxRand(seed, i + 20)) % 1;
+        x = cx + (vfxRand(seed, i + 44) - .5) * base * 1.5;
+        y = cy + base * .42 - bt2 * base * .28;
+        ctx.globalAlpha = (1 - bt2) * .9; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(x, y, 2 + bt2 * base * .09, 0, 6.29); ctx.stroke();
+      }
+      for (i = 0; i < n(8); i++) { // gotas caindo + vapor
+        var gt = (t * 1.2 + vfxRand(seed, i + 70)) % 1;
+        x = cx + (vfxRand(seed, i + 71) - .5) * base * 1.2;
+        ctx.globalAlpha = .8;
+        ctx.beginPath(); ctx.ellipse(x, cy - base + gt * base * 1.4, 3, 5.5, 0, 0, 6.29); ctx.fill();
+      }
+    } else if (fam === 'explosao') { // núcleo, onda de pressão, fragmentos, poeira
+      if (t < .22) {
+        ctx.globalAlpha = 1 - t * 3;
+        ctx.beginPath(); ctx.arc(cx, cy, base * (.25 + t * 2.4), 0, 6.29); ctx.fill();
+      }
+      ctx.globalAlpha = Math.max(0, .9 - t * 1.1); ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.ellipse(cx, cy + base * .2, base * (.3 + t * 1.9), base * (.12 + t * .6), 0, 0, 6.29); ctx.stroke();
+      for (i = 0; i < n(24); i++) { // fragmentos com peso (parábola)
+        ang = vfxRand(seed, i) * 6.28;
+        var vel = base * (0.7 + vfxRand(seed, i + 33) * 1.1);
+        x = cx + Math.cos(ang) * vel * t;
+        y = cy - Math.abs(Math.sin(ang)) * vel * t + base * 2.4 * t * t;
+        ctx.globalAlpha = 1 - t * .8;
+        ctx.save(); ctx.translate(x, y); ctx.rotate(seed + i + t * 9);
+        ctx.fillRect(-3.4, -2.2, 6.8, 4.4); ctx.restore();
+      }
+      for (i = 0; i < n(10); i++) { // poeira assentando
+        ctx.globalAlpha = .22 * (1 - t);
+        ctx.beginPath();
+        ctx.arc(cx + (vfxRand(seed, i + 55) - .5) * base * 2.2,
+          cy + base * .35 - vfxRand(seed, i + 56) * base * .3 * (1 - t),
+          base * (.2 + t * .3), 0, 6.29); ctx.fill();
+      }
+    } else if (fam === 'portal') { // dois anéis opostos, profundidade, sucção
+      for (var anel = 0; anel < 2; anel++) {
+        ctx.lineWidth = 4 - anel;
+        ctx.globalAlpha = .95 - t * .35;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, base * (1 - anel * .28), base * (1.25 - anel * .35),
+          Math.sin(seed) * .3, 0, 6.29);
+        ctx.stroke();
+        for (i = 0; i < n(10); i++) {
+          ang = (i / 10) * 6.28 + t * (anel ? -7 : 7) + seed;
+          x = cx + Math.cos(ang) * base * (1 - anel * .28);
+          y = cy + Math.sin(ang) * base * (1.25 - anel * .35);
+          ctx.beginPath(); ctx.arc(x, y, 3.2, 0, 6.29); ctx.fill();
+        }
+      }
+      ctx.globalAlpha = .5;
+      ctx.beginPath(); ctx.ellipse(cx, cy, base * .42, base * .62, 0, 0, 6.29); ctx.fill();
+      for (i = 0; i < n(18); i++) { // partículas puxadas p/ dentro
+        var pt = (t * 1.4 + vfxRand(seed, i + 15)) % 1;
+        ang = vfxRand(seed, i + 16) * 6.28;
+        rad = base * (1.9 - pt * 1.7);
+        ctx.globalAlpha = pt * .9;
+        ctx.beginPath();
+        ctx.arc(cx + Math.cos(ang) * rad, cy + Math.sin(ang) * rad * 1.15, 2.6, 0, 6.29);
+        ctx.fill();
+      }
+    } else if (fam === 'flechas') { // sombras antes, impactos escalonados
+      for (i = 0; i < n(16); i++) {
+        var atraso = vfxRand(seed, i) * .55;
+        var ft = Math.min(1, Math.max(0, (t - atraso) / .4));
+        x = cx + (vfxRand(seed, i + 21) - .5) * base * 2.1;
+        var alvoY = cy + (vfxRand(seed, i + 22) - .5) * base * .9;
+        ctx.globalAlpha = .3; // sombra cruzando antes
+        ctx.beginPath(); ctx.ellipse(x - base * .5 + ft * base * .5, alvoY + base * .3,
+          base * .16, base * .05, -.5, 0, 6.29); ctx.fill();
+        if (ft > 0 && ft < 1) { // flecha descendo inclinada
+          var fx = x - (1 - ft) * base * 1.1, fy = alvoY - (1 - ft) * base * 1.9;
+          ctx.globalAlpha = .95; ctx.lineWidth = 2.6;
+          ctx.beginPath(); ctx.moveTo(fx - base * .22, fy - base * .38); ctx.lineTo(fx, fy); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(fx - base * .1, fy - base * .02);
+          ctx.lineTo(fx - base * .02, fy - base * .12); ctx.closePath(); ctx.fill();
+        }
+        if (ft >= 1) { // cravada + poeira do impacto
+          ctx.globalAlpha = .95; ctx.lineWidth = 2.6;
+          ctx.beginPath(); ctx.moveTo(x - base * .22, alvoY - base * .38); ctx.lineTo(x, alvoY); ctx.stroke();
+          ctx.globalAlpha = .35;
+          ctx.beginPath(); ctx.ellipse(x, alvoY + 3, base * .18, base * .05, 0, 0, 6.29); ctx.fill();
+        }
+      }
+    } else if (fam === 'sombra') { // luz contrai, fios escuros, tinta na água
+      ctx.globalAlpha = .45 * (1 - t * .6);
+      ctx.beginPath(); ctx.arc(cx, cy, base * (1.5 - t * .9), 0, 6.29); ctx.fill();
+      ctx.lineWidth = 3;
+      for (i = 0; i < n(9); i++) {
+        ang = (i / 9) * 6.28 + seed;
+        ctx.globalAlpha = .9 - t * .45;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(ang) * base * 1.25, cy + Math.sin(ang) * base * 1.05);
+        ctx.quadraticCurveTo(
+          cx + Math.cos(ang + 1.1 + t * 2) * base * .75,
+          cy + Math.sin(ang + 1.1 + t * 2) * base * .65,
+          cx + Math.cos(ang + 2.2) * base * .3, cy + Math.sin(ang + 2.2) * base * .26);
+        ctx.stroke();
+      }
+      for (i = 0; i < n(12); i++) { // tinta se desfazendo
+        var tt = (t + vfxRand(seed, i + 31)) % 1;
+        ctx.globalAlpha = .3 * (1 - tt);
+        ctx.beginPath();
+        ctx.arc(cx + (vfxRand(seed, i + 32) - .5) * base * 1.6,
+          cy + (vfxRand(seed, i + 33) - .5) * base * 1.2,
+          base * (.12 + tt * .4), 0, 6.29); ctx.fill();
+      }
+    } else if (fam === 'luz') { // selo no chão, feixes verticais, motes
+      ctx.lineWidth = 2.6; ctx.globalAlpha = .9 - t * .4;
+      ctx.beginPath(); ctx.ellipse(cx, cy + base * .42, base * .95, base * .3, 0, 0, 6.29); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(cx, cy + base * .42, base * .6, base * .19, 0, 0, 6.29); ctx.stroke();
+      for (i = 0; i < 6; i++) { // runas do selo
+        ang = (i / 6) * 6.28 + t * 1.4;
+        x = cx + Math.cos(ang) * base * .78; y = cy + base * .42 + Math.sin(ang) * base * .25;
+        ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+        ctx.strokeRect(-4, -4, 8, 8); ctx.restore();
+      }
+      for (i = 0; i < n(7); i++) { // feixes
+        x = cx + (vfxRand(seed, i + 41) - .5) * base * 1.3;
+        var larguraF = base * (.05 + vfxRand(seed, i + 42) * .07);
+        ctx.globalAlpha = .4 * Math.min(1, t * 3) * (1 - t * .6);
+        ctx.fillRect(x - larguraF / 2, cy - base * 2.2, larguraF, base * 2.6);
+      }
+      for (i = 0; i < n(22); i++) { // motes em suspensão
+        ctx.globalAlpha = .55 + Math.sin(seed + i + t * 8) * .35;
+        ctx.beginPath();
+        ctx.arc(cx + (vfxRand(seed, i + 51) - .5) * base * 1.7,
+          cy - vfxRand(seed, i + 52) * base * 1.9 + Math.sin(t * 6 + i) * 5, 2.4, 0, 6.29);
+        ctx.fill();
+      }
+    } else if (fam === 'terra') { // placas sobem, rachaduras, fragmentos caem
+      for (i = 0; i < n(9); i++) {
+        var subida = Math.min(1, Math.max(0, t * 2 - vfxRand(seed, i) * .4));
+        var queda = t > .65 ? (t - .65) * 2.4 : 0;
+        x = cx + (vfxRand(seed, i + 61) - .5) * base * 1.9;
+        var h2 = base * (0.45 + vfxRand(seed, i + 62) * .9) * subida * (1 - queda * .55);
+        var larg2 = base * (.2 + vfxRand(seed, i + 63) * .2);
+        ctx.globalAlpha = .95 - queda * .4;
+        ctx.beginPath();
+        ctx.moveTo(x - larg2, cy + base * .45);
+        ctx.lineTo(x - larg2 * .55, cy + base * .45 - h2);
+        ctx.lineTo(x + larg2 * .7, cy + base * .45 - h2 * .82);
+        ctx.lineTo(x + larg2, cy + base * .45);
+        ctx.closePath(); ctx.fill();
+        ctx.lineWidth = 1.8; ctx.stroke();
+      }
+      ctx.lineWidth = 2.2; // rachaduras
+      for (i = 0; i < 6; i++) {
+        ang = (i / 6) * 6.28 + seed;
+        ctx.globalAlpha = .85 - t * .35;
+        ctx.beginPath(); ctx.moveTo(cx, cy + base * .45);
+        ctx.lineTo(cx + Math.cos(ang) * base * (0.7 + t), cy + base * .45 + Math.sin(ang) * base * .3 * (0.7 + t));
+        ctx.stroke();
+      }
+      for (i = 0; i < n(12); i++) { // poeira
+        ctx.globalAlpha = .25 * (1 - t);
+        ctx.beginPath();
+        ctx.arc(cx + (vfxRand(seed, i + 71) - .5) * base * 2.2,
+          cy + base * .4 - vfxRand(seed, i + 72) * base * .35,
+          base * (.16 + t * .28), 0, 6.29); ctx.fill();
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
   var vfxAtivos = [], vfxRAF = null;
   function tocarVfx(vfxId, x, y) {
     var v = vfxById(vfxId);
@@ -3277,63 +3577,50 @@
       var cx = view.x + a.x * view.scale, cy = view.y + a.y * view.scale;
       var base = Math.max(28, 70 * view.scale) * a.v.power;
       ctx.save();
-      ctx.globalAlpha = reduzido ? .85 : 1 - t * .75;
-      ctx.strokeStyle = a.v.color; ctx.fillStyle = a.v.color;
-      ctx.shadowColor = a.v.color; ctx.shadowBlur = reduzido ? 0 : 14;
-      ctx.lineWidth = 3;
-      if (reduzido || a.v.shape === 'ring') {
-        ctx.beginPath(); ctx.arc(cx, cy, base * (reduzido ? .7 : .35 + t * .75), 0, Math.PI * 2); ctx.stroke();
-        ctx.beginPath(); ctx.arc(cx, cy, base * .45, 0, Math.PI * 2); ctx.stroke();
-      } else if (a.v.shape === 'beam') {
-        ctx.beginPath(); ctx.moveTo(cx, cy - base * 2.2);
-        ctx.lineTo(cx + Math.sin(a.seed + t * 18) * 12, cy); ctx.stroke();
-        ctx.beginPath(); ctx.arc(cx, cy, base * (.3 + t * .5), 0, Math.PI * 2); ctx.stroke();
-      } else if (a.v.shape === 'rain') {
-        for (var i = 0; i < 22; i++) {
-          var px = cx + Math.sin(a.seed + i * 37) * base;
-          var py = cy - base + ((t * 2 + (i % 7) / 7) % 1) * base * 1.7;
-          ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px - 7, py + 18); ctx.stroke();
-        }
-      } else if (a.v.shape === 'spiral') {
-        for (var j = 0; j < 26; j++) {
-          var ang = a.seed + j * .55 + t * 7, rad = base * (j / 26) * (1 - t * .35);
-          ctx.beginPath(); ctx.arc(cx + Math.cos(ang) * rad, cy + Math.sin(ang) * rad, 3.5, 0, Math.PI * 2); ctx.fill();
-        }
-      } else if (a.v.shape === 'rise') {
-        for (var k = 0; k < 24; k++) {
-          var rx = cx + Math.sin(a.seed + k * 29) * base * .75;
-          var ry = cy + base * .55 - ((t + (k % 6) / 6) % 1) * base * 1.45;
-          ctx.beginPath(); ctx.arc(rx, ry, 3 + (k % 3), 0, Math.PI * 2); ctx.fill();
-        }
-      } else { // burst / shards
-        for (var q = 0; q < 28; q++) {
-          var aa = a.seed + q * (Math.PI * 2 / 28);
-          var rr = base * (.25 + t * .95) * (.65 + ((q * 17) % 10) / 18);
-          var x2 = cx + Math.cos(aa) * rr, y2 = cy + Math.sin(aa) * rr;
-          ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x2, y2); ctx.stroke();
-          ctx.beginPath(); ctx.arc(x2, y2, 3, 0, Math.PI * 2); ctx.fill();
-        }
-      }
+      pintarVfx(ctx, a, cx, cy, base, t, reduzido);
       ctx.restore();
     });
     if (vfxAtivos.length) vfxRAF = requestAnimationFrame(desenharVfx);
     else ctx.clearRect(0, 0, r.width, r.height);
   }
+  var vfxBusca = '', vfxFavs = [], vfxRecentes = [];
+  try {
+    vfxFavs = JSON.parse(localStorage.getItem('fvtt:vfx-favs') || '[]');
+    vfxRecentes = JSON.parse(localStorage.getItem('fvtt:vfx-recentes') || '[]');
+  } catch (e) {}
   function vfxSectionHtml() {
     if (!pluginOn('vfx') || isSpectator()) return '';
     var sel = vfxById(selectedVfxId);
+    var q = vfxBusca.trim().toLowerCase();
+    var lista = VFX_LIBRARY.filter(function (v) {
+      return !q || v.name.toLowerCase().indexOf(q) >= 0;
+    }).sort(function (a, b) {
+      var fa = vfxFavs.indexOf(a.id) >= 0 ? 0 : 1, fb = vfxFavs.indexOf(b.id) >= 0 ? 0 : 1;
+      if (fa !== fb) return fa - fb;
+      var ra = vfxRecentes.indexOf(a.id), rb = vfxRecentes.indexOf(b.id);
+      return (ra < 0 ? 99 : ra) - (rb < 0 ? 99 : rb);
+    });
     return '<section class="hub-section"><h3>🎆 Biblioteca de VFX</h3>' +
       '<p class="muted" style="margin:.2rem 0">' + VFX_LIBRARY.length +
-      ' efeitos próprios. Toca pra escolher e ver a prévia no centro; depois solta no token selecionado pra todo mundo ver.</p>' +
-      '<p class="muted" style="margin:.2rem 0">Escolhido: <b>' + sel.icon + ' ' + esc(sel.name) + '</b></p>' +
-      '<div class="vfx-grid">' + VFX_LIBRARY.map(function (v) {
+      ' efeitos próprios em 12 famílias. Tocar = <b>prévia só para mim</b>; lançar manda pra mesa toda. ⭐ favorita.</p>' +
+      '<input id="vfx-search" type="search" placeholder="🔎 Buscar efeito…" value="' + esc(vfxBusca) + '" aria-label="Buscar VFX">' +
+      '<p class="muted" style="margin:.2rem 0">Escolhido: <b>' + sel.icon + ' ' + esc(sel.name) + '</b>' +
+      (vfxFavs.indexOf(sel.id) >= 0 ? ' ⭐' : '') + '</p>' +
+      '<div class="vfx-grid">' + lista.map(function (v) {
         return '<button type="button" class="vfx-btn' + (v.id === sel.id ? ' active' : '') +
           '" data-vfx-pick="' + v.id + '" title="' + esc(v.name) +
           '" aria-label="Escolher VFX ' + esc(v.name) + '" style="--vfx:' + v.color + '">' +
-          '<span>' + v.icon + '</span><small>' + esc(v.name) + '</small></button>';
+          '<span>' + v.icon + (vfxFavs.indexOf(v.id) >= 0 ? '⭐' : '') +
+          '</span><small>' + esc(v.name) + '</small></button>';
       }).join('') + '</div>' +
+      '<div class="hub-row"><button type="button" class="btn" id="hub-vfx-preview">👁 Prévia só para mim</button>' +
+      '<button type="button" class="btn" id="hub-vfx-fav">' +
+      (vfxFavs.indexOf(sel.id) >= 0 ? '⭐ Desfavoritar' : '☆ Favoritar') + '</button></div>' +
       '<div class="hub-row"><button type="button" class="btn primary" id="hub-vfx-play">' +
-      'Soltar no token selecionado</button></div></section>';
+      '🚀 Lançar na mesa (token selecionado)</button></div>' +
+      '<div class="hub-row"><button type="button" class="btn ghost" id="hub-vfx-quality">' +
+      (vfxQualidade === 'reduzida' ? 'Qualidade reduzida: ligada (menos flash)' : 'Qualidade reduzida: desligada') +
+      '</button></div></section>';
   }
   function wireVfx() {
     $$('[data-vfx-pick]').forEach(function (b) {
@@ -3344,7 +3631,32 @@
         buildHub(true);
       });
     });
+    on('vfx-search', 'input', function (ev) {
+      vfxBusca = ev.target.value;
+      var pos = ev.target.selectionStart;
+      buildHub(true);
+      var campo = document.getElementById('vfx-search');
+      if (campo) { campo.focus(); try { campo.setSelectionRange(pos, pos); } catch (e) {} }
+    });
+    on('hub-vfx-preview', 'click', function () {
+      var c = centerWorld(); tocarVfx(selectedVfxId, c.x, c.y);
+    });
+    on('hub-vfx-fav', 'click', function () {
+      var i = vfxFavs.indexOf(selectedVfxId);
+      if (i >= 0) vfxFavs.splice(i, 1); else vfxFavs.push(selectedVfxId);
+      try { localStorage.setItem('fvtt:vfx-favs', JSON.stringify(vfxFavs)); } catch (e) {}
+      buildHub(true);
+    });
+    on('hub-vfx-quality', 'click', function () {
+      vfxQualidade = vfxQualidade === 'reduzida' ? 'normal' : 'reduzida';
+      try { localStorage.setItem('fvtt:vfx-q', vfxQualidade); } catch (e) {}
+      buildHub(true);
+    });
     on('hub-vfx-play', 'click', function () {
+      vfxRecentes = [selectedVfxId].concat(vfxRecentes.filter(function (id) {
+        return id !== selectedVfxId;
+      })).slice(0, 8);
+      try { localStorage.setItem('fvtt:vfx-recentes', JSON.stringify(vfxRecentes)); } catch (e) {}
       var tok = selectedId ? currentToken(selectedId) : null;
       var c = centerWorld();
       App.api('vfx.play', tok ? { vfxId: selectedVfxId, tokenId: tok.id }
