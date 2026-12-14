@@ -100,4 +100,13 @@ teste('timer de turno: opcional, contagem discreta e aviso sem forçar', () => {
   assert.ok(css.includes('.turn-timer') && css.includes('.turn-timer.ended'));
 });
 
+teste('cartas de pista: cinco tipos com visual próprio roxo', () => {
+  ['jornal', 'carta', 'documento', 'cartaz', 'celular'].forEach((k) => {
+    assert.ok(js.includes(k + ':') || js.includes("'" + k + "'"), 'tipo ' + k);
+    assert.ok(css.includes('.clue-' + k), 'visual ' + k);
+  });
+  assert.ok(js.includes('hub-handout-kind') && js.includes('data-handout-to'));
+  assert.ok(css.includes('.clue-bubble.other'));
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');

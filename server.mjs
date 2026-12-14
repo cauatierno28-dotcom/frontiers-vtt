@@ -108,7 +108,7 @@ function novaSala(name, pub) {
     tokens: [], // {id, layer:"publica"|"secreta", ownerId, x, y, ...}
     walls: [], // {x1,y1,x2,y2}
     doors: [], // {id,x,y,open}
-    handouts: [], // {id,title,body,image,revealedTo:"todos"|[],revealedRevision}
+    handouts: [], // cartas de pista {id,kind,title,body,image,revealedTo:"todos"|[],revealedRevision}
     sheets: {}, // ownerId -> ficha (do personagem, não da cena)
     weather: null, // {kind}
     music: null, // {url,playing,loop}
@@ -286,6 +286,19 @@ function tokenVisivel(member, room, token) {
 function tokenPara(member, token) {
   const out = clone(token);
   if (!ehMestre(member) && !out.npcPhraseVisible) delete out.npcPhrase;
+  return out;
+}
+
+const TIPOS_PISTA = new Set(["jornal", "carta", "documento", "cartaz", "celular"]);
+function normalizarTipoPista(v) {
+  const kind = semAcento(v || "documento");
+  return TIPOS_PISTA.has(kind) ? kind : null;
+}
+function handoutPara(handout) {
+  const out = clone(handout);
+  out.kind = normalizarTipoPista(out.kind) || "documento";
+  out.body = typeof out.body === "string" ? out.body : (typeof out.text === "string" ? out.text : "");
+  out.text = out.body;
   return out;
 }
 
@@ -650,7 +663,7 @@ function estadoPara(member, room) {
     tokens: room.tokens.filter((t) => tokenVisivel(member, room, t)).map((t) => tokenPara(member, t)),
     walls: cortina ? [] : clone(room.walls),
     doors: cortina ? [] : clone(room.doors),
-    handouts: room.handouts.filter((h) => handoutVisivel(member, room, h)).map(clone),
+    handouts: room.handouts.filter((h) => handoutVisivel(member, room, h)).map(handoutPara),
     sheets: clone(room.sheets),
     weather: clone(room.weather),
     music: clone(room.music),
@@ -1302,7 +1315,7 @@ function aplicarAcao(room, member, type, payload) {
 
       const destino = (to) => {
         if (to === undefined || to === null) return null;
-        if (to === "todos") return "todos";
+        if (to === "todos" || to === "all") return "todos";
         if (typeof to === "string" && membro(room, to) && !membro(room, to).kicked) return [to];
         throw bad("to deve ser \"todos\" ou o memberId de quem está na mesa.");
       };
@@ -1311,7 +1324,10 @@ function aplicarAcao(room, member, type, payload) {
         if (existente) throw new HttpError(409, "Já existe um handout com esse id.", "conflito");
         const title = str(bruto.title, 200);
         if (!title) throw bad("Handout precisa de title.");
-        const body = typeof bruto.body === "string" ? bruto.body.slice(0, 20000) : "";
+        const kind = normalizarTipoPista(bruto.kind ?? bruto.tipo ?? "documento");
+        if (!kind) throw bad("kind da pista deve ser jornal, carta, documento, cartaz ou celular.");
+        const bodyBruto = typeof bruto.body === "string" ? bruto.body : bruto.text;
+        const body = typeof bodyBruto === "string" ? bodyBruto.slice(0, 20000) : "";
         const image = bruto.image ?? null;
         if (image !== null && (typeof image !== "string" ||
             image.length > 6 * 1024 * 1024 || !/^(data:image\/|https?:\/\/|\/)/.test(image))) {
@@ -1319,15 +1335,15 @@ function aplicarAcao(room, member, type, payload) {
         }
         const revealedTo = destino(payload.to ?? bruto.to) ?? [];
         const handout = {
-          id, title, body, image, revealedTo,
+          id, kind, title, body, text: body, image, revealedTo,
           revealedRevision: revealedTo === "todos" || revealedTo.length ? room.revision : null,
           createdAt: now(),
         };
         room.handouts.push(handout);
         return {
-          resposta: { handout: clone(handout), handoutId: id },
+          resposta: { handout: handoutPara(handout), handoutId: id },
           evento: type,
-          montar: (m) => (handoutVisivel(m, room, handout) ? { handout: clone(handout) } : null),
+          montar: (m) => (handoutVisivel(m, room, handout) ? { handout: handoutPara(handout) } : null),
         };
       }
 
@@ -1350,9 +1366,9 @@ function aplicarAcao(room, member, type, payload) {
       }
       existente.revealedRevision = room.revision;
       return {
-        resposta: { handout: clone(existente), handoutId: id },
+        resposta: { handout: handoutPara(existente), handoutId: id },
         evento: type,
-        montar: (m) => (handoutVisivel(m, room, existente) ? { handout: clone(existente) } : null),
+        montar: (m) => (handoutVisivel(m, room, existente) ? { handout: handoutPara(existente) } : null),
       };
     }
 

@@ -457,6 +457,17 @@ async function main() {
     st = await estado(base, code, ana.memberId);
     check("handout.remove tira de todo mundo",
       !st.handouts.some((h) => h.id === "temporario"));
+    const pistaCelular = await acao(base, code, mestre, "handout.add",
+      { kind: "celular", title: "Conversa", text: "oi\nchegou?", to: ana.memberId });
+    st = await estado(base, code, ana.memberId);
+    const stBetoPista = await estado(base, code, beto.memberId);
+    check("carta de pista: tipo celular e texto chegam só a quem foi revelada",
+      pistaCelular.json.handout.kind === "celular" &&
+      st.handouts.some((h) => h.kind === "celular" && h.body.includes("chegou?")) &&
+      !stBetoPista.handouts.some((h) => h.kind === "celular"));
+    const pistaInvalida = await acao(base, code, mestre, "handout.add",
+      { kind: "telegrama", title: "X" }, true);
+    check("carta de pista: tipo inválido é 400", pistaInvalida.status === 400);
 
     // --- ficha e magia -------------------------------------------------------
     const ficha = await acao(base, code, ana.memberId, "sheet.save", {

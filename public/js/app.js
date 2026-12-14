@@ -190,6 +190,28 @@
         listeners.slice().forEach(function (fn) { try { fn(state, 'macros'); } catch (e) {} });
       } catch (e) {}
     });
+    ['handout.add', 'handout.reveal', 'handout.remove'].forEach(function (nome) {
+      es.addEventListener(nome, function (ev) {
+        try {
+          var d = JSON.parse(ev.data);
+          if (!state || !d) return;
+          var handouts = state.handouts || [];
+          if (nome === 'handout.remove' && d.handoutId) {
+            handouts = handouts.filter(function (h) { return h.id !== d.handoutId; });
+          } else if (d.handout && d.handout.id) {
+            var achou = false;
+            handouts = handouts.map(function (h) {
+              if (h.id === d.handout.id) { achou = true; return d.handout; }
+              return h;
+            });
+            if (!achou) handouts = handouts.concat([d.handout]);
+          } else return;
+          state = Object.assign({}, state, { handouts: handouts,
+            revision: d.revision != null ? d.revision : state.revision });
+          listeners.slice().forEach(function (fn) { try { fn(state, 'handout'); } catch (e) {} });
+        } catch (e) {}
+      });
+    });
     es.addEventListener('ping', function (ev) {
       try {
         var d = JSON.parse(ev.data);

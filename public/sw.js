@@ -2,15 +2,15 @@
    Regra (lição do cache velho): versão nova assume na hora (skipWaiting +
    clients.claim), caches antigos são apagados, /api/ NUNCA é guardado e
    navegação/HTML é rede-primeiro. Cache só como reserva offline do shell. */
-var VERSION = 'fvtt-v17';
+var VERSION = 'fvtt-v18';
 var SHELL = [
   '/',
-  '/css/app.css?v=17',
+  '/css/app.css?v=18',
   '/css/ficha.css?v=2',
   '/css/dados.css?v=1',
-  '/js/app.js?v=12',
+  '/js/app.js?v=13',
   '/js/assets.js?v=2',
-  '/js/mesa.js?v=19',
+  '/js/mesa.js?v=20',
   '/js/ficha.js?v=4',
   '/js/dados.js?v=1',
   '/manifest.webmanifest'

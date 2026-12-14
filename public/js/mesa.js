@@ -1132,10 +1132,25 @@
   }
 
   /* ================= pistas / handouts ================= */
+  var CLUE_KINDS = { jornal: 'Jornal', carta: 'Carta', documento: 'Documento',
+    cartaz: 'Cartaz', celular: 'Conversa de celular' };
+  function clueKind(h) { return CLUE_KINDS[h && h.kind] ? h.kind : 'documento'; }
   function handoutCard(h) {
-    return '<h3>' + esc(h.title || 'Pista') + '</h3>' +
-      (h.image ? '<img src="' + esc(h.image) + '" alt="">' : '') +
-      (h.text ? '<p>' + esc(h.text) + '</p>' : '');
+    var kind = clueKind(h), body = h.body || h.text || '';
+    var inner = '';
+    if (kind === 'celular' && body) {
+      inner = '<div class="clue-chat">' + body.split(/\n+/).filter(Boolean).map(function (linha, i) {
+        return '<span class="clue-bubble' + (i % 2 ? ' other' : '') + '">' + esc(linha) + '</span>';
+      }).join('') + '</div>';
+    } else if (body) {
+      inner = body.split(/\n\s*\n/).filter(Boolean).map(function (par) {
+        return '<p>' + esc(par) + '</p>';
+      }).join('');
+    }
+    return '<article class="clue-card clue-' + kind + '">' +
+      '<span class="clue-kind">' + esc(CLUE_KINDS[kind]) + '</span>' +
+      '<h3>' + esc(h.title || 'Pista') + '</h3>' +
+      (h.image ? '<img src="' + esc(h.image) + '" alt="">' : '') + inner + '</article>';
   }
   function renderHandouts() {
     var list = S().handouts || [];
@@ -2337,7 +2352,7 @@
   function buildHub(force) {
     var st = S(), master = isMaster();
     var sig = JSON.stringify([master, isSpectator(), members().map(function (m) { return m.id + m.role; }),
-      (st.handouts || []).map(function (h) { return h.id + (h.revealed ? 1 : 0); }),
+      (st.handouts || []).map(function (h) { return h.id + clueKind(h) + JSON.stringify(h.revealedTo || []); }),
       st.curtain, normWeather(st.weather), st.public, grid(), activeLayer, tool, visionOn(),
       !!(st.music && (st.music.url || st.music.src || typeof st.music === 'string'))]);
     if (!force && sig === hubSig) return;
@@ -2417,30 +2432,44 @@
         grade(A.ICONES, 'icone') + '</section>';
     }
 
-    // pistas
+    // cartas de pista
     var handouts = st.handouts || [];
-    html += '<section class="hub-section"><h3>Pistas</h3>';
+    var jogadores = members().filter(function (m) { return ['mestre', 'master', 'host', 'gm'].indexOf(m.role) < 0; });
+    html += '<section class="hub-section"><h3>Cartas de pista</h3>';
     if (handouts.length) {
       html += handouts.map(function (h) {
-        var revealed = h.revealed || h.to === 'all' || (Array.isArray(h.to) && h.to.length);
+        var todos = h.revealedTo === 'todos';
+        var quem = Array.isArray(h.revealedTo) ? h.revealedTo : [];
+        var status = !master ? 'toque para ver'
+          : todos ? 'revelada para todos'
+          : quem.length ? 'só ' + quem.map(function (id) { return memberName(id) || 'alguém'; }).join(', ')
+          : 'escondida';
         return '<div class="handout-row">' + (h.image ? '<img src="' + esc(h.image) + '" alt="">' : '') +
           '<span class="who"><b>' + esc(h.title || 'Pista') + '</b><span>' +
-          (master ? (revealed ? 'revelada' : 'escondida') : 'toque para ver') + '</span></span>' +
+          esc(CLUE_KINDS[clueKind(h)]) + ' · ' + esc(status) + '</span></span>' +
           '<button type="button" class="btn small" data-handout-view="' + esc(h.id) + '">Ver</button>' +
-          (master && !revealed ? '<button type="button" class="btn small primary" data-handout-reveal="' + esc(h.id) + '">Revelar</button>' : '') +
           (master ? '<button type="button" class="btn small danger" data-handout-remove="' + esc(h.id) + '">Apagar</button>' : '') +
+          (master && !todos
+            ? '<span class="handout-reveal"><select data-handout-to="' + esc(h.id) + '" aria-label="Revelar para">' +
+              '<option value="todos">Todos</option>' +
+              jogadores.map(function (m) { return '<option value="' + esc(m.id) + '">Só ' + esc(m.name) + '</option>'; }).join('') +
+              '</select><button type="button" class="btn small primary" data-handout-reveal="' + esc(h.id) + '">Revelar</button></span>'
+            : '') +
           '</div>';
       }).join('');
-    } else html += '<p class="muted">Nenhuma pista ainda.</p>';
+    } else html += '<p class="muted">Nenhuma carta de pista ainda.</p>';
     if (master) {
-      html += '<label>Título da pista<input id="hub-handout-title" maxlength="80" placeholder="Ex.: Carta rasgada"></label>' +
-        '<label>Texto<textarea id="hub-handout-text" maxlength="2000" placeholder="O que os jogadores vão ler…"></textarea></label>' +
-        '<label>Revelar para<select id="hub-handout-to"><option value="all">Todos</option>' +
-        members().filter(function (m) { return ['mestre', 'master', 'host', 'gm'].indexOf(m.role) < 0; })
-          .map(function (m) { return '<option value="' + esc(m.id) + '">Só ' + esc(m.name) + '</option>'; }).join('') +
+      html += '<label>Tipo da carta<select id="hub-handout-kind">' +
+        Object.keys(CLUE_KINDS).map(function (k) {
+          return '<option value="' + k + '">' + CLUE_KINDS[k] + '</option>';
+        }).join('') + '</select></label>' +
+        '<label>Título<input id="hub-handout-title" maxlength="80" placeholder="Ex.: Carta rasgada"></label>' +
+        '<label>Texto<textarea id="hub-handout-text" maxlength="2000" placeholder="O que os jogadores vão ler… No celular, uma fala por linha."></textarea></label>' +
+        '<label>Revelar para<select id="hub-handout-to"><option value="todos">Todos</option>' +
+        jogadores.map(function (m) { return '<option value="' + esc(m.id) + '">Só ' + esc(m.name) + '</option>'; }).join('') +
         '</select></label>' +
         '<div class="hub-row">' + fileBtn('hub-handout-file', 'Imagem da pista', 'image/*') +
-        '<button type="button" class="btn" id="hub-handout-add">Guardar pista</button>' +
+        '<button type="button" class="btn" id="hub-handout-add">Guardar escondida</button>' +
         '<button type="button" class="btn primary" id="hub-handout-add-reveal">Criar e revelar</button></div>';
     }
     html += '</section>';
@@ -2656,7 +2685,9 @@
     $$('[data-handout-reveal]').forEach(function (b) {
       b.addEventListener('click', function () {
         var id = b.getAttribute('data-handout-reveal');
-        App.act('handout.reveal', { id: id, handoutId: id, to: 'all' }, 'Não consegui revelar a pista.')
+        var sel = document.querySelector('[data-handout-to="' + id + '"]');
+        App.act('handout.reveal', { id: id, handoutId: id, to: sel ? sel.value : 'todos' },
+          'Não consegui revelar a pista.')
           .catch(function () {});
       });
     });
@@ -2676,10 +2707,11 @@
       var title = ($('#hub-handout-title').value || '').trim();
       var text = ($('#hub-handout-text').value || '').trim();
       if (!title && !text && !pendingHandoutImage) { App.toast('Escreve um título ou texto pra pista.'); return; }
-      var to = ($('#hub-handout-to') || {}).value || 'all';
+      var to = ($('#hub-handout-to') || {}).value || 'todos';
       App.api('handout.add', {
-        title: title || 'Pista', text: text, image: pendingHandoutImage || null,
-        to: revealNow ? to : null, revealed: !!revealNow
+        kind: ($('#hub-handout-kind') || {}).value || 'documento',
+        title: title || 'Pista', body: text, image: pendingHandoutImage || null,
+        to: revealNow ? to : null
       }).then(function () {
         pendingHandoutImage = null;
         App.toast(revealNow ? 'Pista revelada!' : 'Pista guardada (escondida).');

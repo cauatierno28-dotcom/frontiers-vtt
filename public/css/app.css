@@ -331,7 +331,11 @@ input[type="range"]{width:100%;min-height:44px;accent-color:var(--purple)}
 .member-row .who,.handout-row .who{flex:1;min-width:0}
 .member-row .who b,.handout-row .who b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .member-row .who span,.handout-row .who span{color:var(--muted);font-size:.85rem}
+.handout-row{flex-wrap:wrap}
 .handout-row img{width:46px;height:46px;object-fit:cover;border-radius:10px;border:1px solid var(--line)}
+.handout-reveal{display:flex;gap:.4rem;flex:1 1 100%}
+.handout-reveal select{flex:1;min-width:0;min-height:44px;padding:.45rem .6rem;background:#0d0720;
+  border:1px solid var(--line);border-radius:12px;color:var(--ink)}
 
 /* chat */
 #chat-log{flex:1;overflow-y:auto;padding:.6rem .95rem;display:flex;flex-direction:column;gap:.55rem;overscroll-behavior:contain;min-height:180px}
@@ -363,6 +367,26 @@ input[type="range"]{width:100%;min-height:44px;accent-color:var(--purple)}
 #handout-pop h3{margin:.1rem 2.6rem .5rem 0;font-size:1.3rem;color:var(--copper2)}
 #handout-pop img{width:100%;border-radius:13px;border:1px solid var(--line);margin:.4rem 0}
 #handout-pop p{white-space:pre-wrap;overflow-wrap:anywhere}
+.clue-card{position:relative;border:1px solid rgba(166,139,255,.45);border-radius:16px;
+  padding:1.05rem 1.1rem;background:linear-gradient(165deg,rgba(58,35,110,.55),rgba(13,7,32,.92) 62%);
+  box-shadow:inset 0 1px 0 rgba(236,231,247,.12)}
+.clue-kind{display:inline-block;font-size:.72rem;font-weight:800;letter-spacing:.14em;text-transform:uppercase;
+  color:#d9caff;background:rgba(123,92,255,.28);border:1px solid rgba(166,139,255,.55);
+  border-radius:999px;padding:.18rem .6rem;margin-bottom:.55rem}
+.clue-card h3{margin:.05rem 0 .55rem}
+.clue-jornal{font-family:Georgia,'Times New Roman',serif;background:linear-gradient(180deg,#241647,#140b2c)}
+.clue-jornal h3{font-size:1.65rem;line-height:1.12;border-bottom:3px double rgba(196,168,255,.65);padding-bottom:.5rem}
+.clue-carta{font-family:Georgia,'Times New Roman',serif;font-style:italic;
+  background:radial-gradient(420px 220px at 15% 0%,rgba(196,168,255,.22),transparent 60%),linear-gradient(165deg,#2a1850,#120a24)}
+.clue-documento{background:repeating-linear-gradient(180deg,rgba(166,139,255,.05) 0 26px,transparent 26px 52px),linear-gradient(165deg,#20123f,#0d0720)}
+.clue-cartaz{text-align:center;border-width:2px;background:radial-gradient(360px 260px at 50% 0%,rgba(139,92,246,.4),transparent 65%),linear-gradient(180deg,#2b1660,#120a24)}
+.clue-cartaz h3{font-size:1.9rem;text-transform:uppercase;letter-spacing:.03em}
+.clue-celular{max-width:340px;margin:0 auto;border-radius:26px;background:linear-gradient(180deg,#1b0f38,#0a0618)}
+.clue-chat{display:flex;flex-direction:column;gap:.45rem;margin-top:.4rem}
+.clue-bubble{align-self:flex-start;max-width:86%;padding:.55rem .8rem;border-radius:16px 16px 16px 5px;
+  background:#2a1850;border:1px solid rgba(166,139,255,.4);overflow-wrap:anywhere;white-space:pre-wrap}
+.clue-bubble.other{align-self:flex-end;border-radius:16px 16px 5px 16px;
+  background:linear-gradient(135deg,var(--purple),#5a3fe0);color:#fff}
 
 #toast{position:fixed;z-index:100;left:50%;transform:translateX(-50%);
   bottom:calc(6.2rem + var(--safe-b));max-width:min(480px,92vw);text-align:center;
