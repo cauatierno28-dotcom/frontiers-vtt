@@ -610,7 +610,7 @@
       el.setAttribute('aria-label', 'Token ' + (t.name || 'sem nome') + vidaTxt + luzTxt +
         (conds.length ? ' — condições: ' +
           conds.map(function (c) { return c.nome; }).join(', ') : ''));
-      el.title = (t.name || 'Token') +
+      el.title = (t.name || 'Token') + (t.npcPhrase ? '\n' + t.npcPhrase : '') +
         (hp && hp.visible ? '\nVida: ' + hp.current + '/' + hp.max : '') +
         (luz && luz.on ? '\nTocha acesa: ' + luz.radius + ' casas' : '') + (conds.length
         ? '\nCondições: ' + conds.map(function (c) { return c.nome; }).join(', ') : '');
@@ -747,7 +747,7 @@
     }
     else {
       tools.hidden = false;
-      $('#token-tools-name').textContent = t.name || 'Token';
+      $('#token-tools-name').textContent = (t.name || 'Token') + (t.npcPhrase ? ' — ' + t.npcPhrase : '');
       $('#tt-layer').hidden = !isMaster();
       var mine = isMaster() || t.ownerId === me().id;
       $('#tt-remove').hidden = !mine;
@@ -2142,6 +2142,14 @@
         '<p class="muted" style="margin:.2rem 0" id="hub-token-photo-note">Sem foto, entra com a inicial do nome. Entra no centro da sua tela.</p></section>';
     }
 
+    if (master) {
+      html += '<section class="hub-section"><h3>Ficha rápida de NPC</h3>' +
+        '<label>Nome<input id="hub-npc-name" maxlength="40" placeholder="Ex.: Goblin batedor"></label>' +
+        '<label>Vida<input id="hub-npc-hp" type="number" min="1" max="9999" value="10"></label>' +
+        '<label>Uma frase<input id="hub-npc-phrase" maxlength="140" placeholder="Ex.: foge se perder metade da vida"></label>' +
+        '<div class="hub-row"><button type="button" class="btn primary" id="hub-npc-add">Pôr NPC no mapa</button></div>' +
+        '<p class="muted" style="margin:.2rem 0">Nome, vida e frase. Sem ficha completa. A frase aparece ao selecionar o token.</p></section>';
+    }
     if (!isSpectator() && window.FrontiersAssets) {
       var A = window.FrontiersAssets;
       var grade = function (lista, tipo) {
@@ -2313,6 +2321,25 @@
       App.act('weather', { kind: v, weather: v }, 'Não consegui mudar o clima.').catch(function () {});
     });
 
+    on('hub-npc-add', 'click', async function () {
+      var name = (($('#hub-npc-name') || {}).value || '').trim() || 'NPC';
+      var hpMax = Math.max(1, Math.min(9999, +($('#hub-npc-hp') || {}).value || 10));
+      var phrase = (($('#hub-npc-phrase') || {}).value || '').trim();
+      var c = centerWorld();
+      try {
+        var criado = await App.api('token.add', {
+          name: name, x: Math.round(c.x), y: Math.round(c.y), size: grid().size,
+          layer: activeLayer, ownerId: null, npcPhrase: phrase || null,
+          hp: { current: hpMax, max: hpMax, visible: true }
+        });
+        var criadoId = criado.tokenId || (criado.token && criado.token.id);
+        if (criadoId) registrarDesfazer('colocar NPC ' + name, function () {
+          return App.api('token.remove', { id: criadoId, tokenId: criadoId });
+        });
+        App.toast(name + ' entrou no mapa com ' + hpMax + ' de vida.');
+        openDrawer(null);
+      } catch (e) { App.toast('Não consegui pôr o NPC.'); }
+    });
     on('hub-token-file', 'change', async function (ev) {
       var f = ev.target.files[0]; if (!f) return;
       try {

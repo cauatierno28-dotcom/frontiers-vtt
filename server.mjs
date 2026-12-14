@@ -863,6 +863,7 @@ function aplicarAcao(room, member, type, payload) {
           throw forbidden("Jogador só adiciona token dele ou sem dono.");
         }
         token.ownerId = token.ownerId ?? null;
+        token.npcPhrase = str(token.npcPhrase ?? token.frase, 140) || null; delete token.frase;
         token.conditions = normalizarCondicoes(token.conditions);
         if (normalizarVida(token.hp) === undefined) {
           throw bad("Vida do token deve ser {current: 0–max, max: 1–9999}.");
@@ -939,6 +940,10 @@ function aplicarAcao(room, member, type, payload) {
         campos.conditions = normalizarCondicoes(campos.conditions);
       }
       delete campos.hp; delete campos.vida; // vida só pela ação token.hp
+      if (campos.npcPhrase !== undefined || campos.frase !== undefined) {
+        campos.npcPhrase = str(campos.npcPhrase ?? campos.frase, 140) || null;
+        delete campos.frase;
+      }
       delete campos.light; delete campos.luz; // luz só pela ação token.light
       Object.assign(existente, campos);
       return {

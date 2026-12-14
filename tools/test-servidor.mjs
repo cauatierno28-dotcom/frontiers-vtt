@@ -689,6 +689,20 @@ async function main() {
     st = await estado(base, code, ana.memberId);
     check("apagar névoa zera explorado", st.fog.on === false && st.fog.cells.length === 0);
 
+    // --- ficha rápida de NPC: nome, vida, frase, token ligado ------------
+    const npc = await acao(base, code, mestre, "token.add", { token: {
+      id: "tok-npc-rapido", name: "Goblin batedor", x: 200, y: 200,
+      hp: { current: 7, max: 7, visible: true },
+      npcPhrase: "Foge se perder metade da vida" } });
+    check("NPC rápido entra com vida e frase",
+      npc.status === 200 && npc.json.token.hp.current === 7 &&
+      npc.json.token.npcPhrase === "Foge se perder metade da vida");
+    const npcEdit = await acao(base, code, mestre, "token.move",
+      { id: "tok-npc-rapido", npcPhrase: "Agora negocia" });
+    check("frase do NPC edita sem quebrar o token",
+      npcEdit.status === 200 && npcEdit.json.token.npcPhrase === "Agora negocia");
+    await acao(base, code, mestre, "token.remove", { id: "tok-npc-rapido" });
+
     // --- régua/área de magia + voltar (ações inversas) ----------------------
     const mapaMetros = await acao(base, code, mestre, "map.set",
       { image: null, grid: { size: 64, metersPerCell: 1.5 } });
