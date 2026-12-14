@@ -125,7 +125,7 @@
       <span id="room-code-label"></span>
     </button>
     <div id="presence" aria-label="Quem está na mesa"></div>
-    <button type="button" id="music-mute" class="icon-btn" aria-label="Silenciar música" data-label="Som" hidden>
+    <button type="button" id="music-mute" class="icon-btn" aria-label="Silenciar som da mesa" data-label="Som" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h3.5L12 18.5v-13L7.5 10H4z" fill="currentColor"/><path class="snd-waves" d="M15.5 9.5a4 4 0 0 1 0 5M18 7a7.4 7.4 0 0 1 0 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path class="snd-x" d="M16 9.5l5 5M21 9.5l-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" hidden/></svg>
     </button>
     <div id="conn-dot" title="Conexão" aria-label="Estado da conexão"></div>
@@ -313,13 +313,14 @@
 
   <div id="nav-tip" hidden aria-hidden="true"></div>
   <audio id="music-audio" loop preload="none"></audio>
+  <audio id="ambience-audio" loop preload="none"></audio>
 </div>
 
 <div id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="/js/app.js?v=14" defer></script>
+<script src="/js/app.js?v=15" defer></script>
 <script src="/js/assets.js?v=2" defer></script>
-<script src="/js/mesa.js?v=21" defer></script>
+<script src="/js/mesa.js?v=22" defer></script>
 <script src="/js/ficha.js?v=4" defer></script>
 <script src="/js/dados.js?v=1" defer></script>
 </body>

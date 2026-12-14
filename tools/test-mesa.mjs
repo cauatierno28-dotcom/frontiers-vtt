@@ -117,4 +117,13 @@ teste('loja: comprar debita e cai no inventário, mestre vê vendas', () => {
   assert.ok(css.includes('.shop-row'));
 });
 
+teste('sons de ambiente: loop junto da música, volume por pessoa', () => {
+  assert.ok(html.includes('id="ambience-audio"') && html.includes('id="music-audio"'));
+  assert.ok(js.includes('hub-ambience-file') && js.includes('data-ambience-preset') &&
+    js.includes("'ambience'") && js.includes('Chuva') && js.includes('Taverna') &&
+    js.includes('Floresta'));
+  assert.ok(js.includes('fvtt:ambience-volume') && js.includes('fvtt:music-volume') &&
+    js.includes('hub-ambience-volume'));
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');

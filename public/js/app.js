@@ -228,6 +228,18 @@
         listeners.slice().forEach(function (fn) { try { fn(state, 'shop'); } catch (e) {} });
       } catch (e) {}
     });
+    ['music', 'ambience', 'weather'].forEach(function (nome) {
+      es.addEventListener(nome, function (ev) {
+        try {
+          var d = JSON.parse(ev.data);
+          if (!state || !d || !(nome in d)) return;
+          var patch = { revision: d.revision != null ? d.revision : state.revision };
+          patch[nome] = d[nome];
+          state = Object.assign({}, state, patch);
+          listeners.slice().forEach(function (fn) { try { fn(state, nome); } catch (e) {} });
+        } catch (e) {}
+      });
+    });
     es.addEventListener('ping', function (ev) {
       try {
         var d = JSON.parse(ev.data);

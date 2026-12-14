@@ -21,7 +21,14 @@
   var visionLocal = null;      // null = segue estado/paredes; true/false = escolha do mestre
   var chatSeen = 0, chatInit = false, chatTo = ''; // '' = todos; id = sussurro
   var handoutsSeen = null;     // Set de ids já conhecidos (p/ pop só de pista nova)
-  var musicSrc = null, musicMuted = false;
+  var musicSrc = null, ambienceSrc = null, musicMuted = false;
+  var musicVolume = 0.8, ambienceVolume = 0.6; // volume é de cada pessoa
+  try {
+    var mv = parseFloat(localStorage.getItem('fvtt:music-volume'));
+    if (isFinite(mv)) musicVolume = Math.min(1, Math.max(0, mv));
+    var av = parseFloat(localStorage.getItem('fvtt:ambience-volume'));
+    if (isFinite(av)) ambienceVolume = Math.min(1, Math.max(0, av));
+  } catch (e) {}
   var hubSig = '';
   var snap = false;
   var measureOn = false, measureShape = 'line', measureDraft = null, ruler = null;
@@ -1164,31 +1171,38 @@
     }
   }
 
-  /* ================= música ================= */
-  function renderMusic() {
-    var m = S().music;
-    var src = !m ? null : (typeof m === 'string' ? m : (m.url || m.src || null));
-    var audio = $('#music-audio');
-    $('#music-mute').hidden = !src;
-    if (src === musicSrc) { syncMute(); return; }
-    musicSrc = src;
-    if (!src) { audio.pause(); audio.removeAttribute('src'); return; }
-    audio.src = src; audio.loop = true; syncMute();
-    var startedAt = m && m.startedAt;
+  /* ================= música + som de ambiente ================= */
+  function tocarFaixa(audio, faixa, srcAtual, aviso) {
+    var src = !faixa ? null : (typeof faixa === 'string' ? faixa : (faixa.url || faixa.src || null));
+    if (src === srcAtual) return srcAtual;
+    if (!src) { audio.pause(); audio.removeAttribute('src'); return null; }
+    audio.src = src; audio.loop = true;
+    var startedAt = faixa && faixa.startedAt;
     audio.addEventListener('loadedmetadata', function once() {
       audio.removeEventListener('loadedmetadata', once);
       if (startedAt && isFinite(audio.duration) && audio.duration > 0) {
         audio.currentTime = ((Date.now() - startedAt) / 1000) % audio.duration;
       }
     });
-    audio.play().catch(function () { App.toast('Tem música na mesa — toca em qualquer lugar pra ouvir.'); });
+    audio.play().catch(function () { App.toast(aviso); });
+    return src;
+  }
+  function renderMusic() {
+    musicSrc = tocarFaixa($('#music-audio'), S().music, musicSrc,
+      'Tem som na mesa — toca em qualquer lugar pra ouvir.');
+    ambienceSrc = tocarFaixa($('#ambience-audio'), S().ambience, ambienceSrc,
+      'Tem som de ambiente na mesa — toca em qualquer lugar pra ouvir.');
+    $('#music-mute').hidden = !(musicSrc || ambienceSrc);
+    syncMute();
   }
   function syncMute() {
-    var audio = $('#music-audio'); audio.muted = musicMuted;
+    var music = $('#music-audio'), amb = $('#ambience-audio');
+    music.muted = musicMuted; amb.muted = musicMuted;
+    music.volume = musicVolume; amb.volume = ambienceVolume;
     var btn = $('#music-mute');
     btn.querySelector('.snd-waves').toggleAttribute('hidden', musicMuted);
     btn.querySelector('.snd-x').toggleAttribute('hidden', !musicMuted);
-    btn.setAttribute('aria-label', musicMuted ? 'Ouvir música' : 'Silenciar música');
+    btn.setAttribute('aria-label', musicMuted ? 'Ouvir som da mesa' : 'Silenciar som da mesa');
     btn.classList.toggle('active', musicMuted);
   }
 
@@ -2408,7 +2422,7 @@
     var sig = JSON.stringify([master, isSpectator(), members().map(function (m) { return m.id + m.role; }),
       (st.handouts || []).map(function (h) { return h.id + clueKind(h) + JSON.stringify(h.revealedTo || []); }),
       st.curtain, normWeather(st.weather), st.public, grid(), activeLayer, tool, visionOn(),
-      !!(st.music && (st.music.url || st.music.src || typeof st.music === 'string')), JSON.stringify(st.shop || {}), meuDinheiro()]);
+      !!(st.music && (st.music.url || st.music.src || typeof st.music === 'string')), JSON.stringify(st.shop || {}), meuDinheiro(), !!(st.ambience && st.ambience.url), st.ambience && st.ambience.name]);
     if (!force && sig === hubSig) return;
     var focused = document.activeElement;
     if (!force && focused && $('#drawer-more').contains(focused) &&
@@ -2540,6 +2554,24 @@
         '<button type="button" class="btn ghost" id="hub-music-stop">Parar</button></div>' +
         '<p class="muted" style="margin:.2rem 0">Cada um pode silenciar no botão de som, no topo.</p></section>';
 
+      var amb = st.ambience || {};
+      var ambUrl = amb.url || '';
+      html += '<section class="hub-section"><h3>Sons de ambiente</h3>' +
+        (ambUrl ? '<p class="muted" style="margin:.2rem 0">Tocando em loop: <b>' +
+          esc(amb.name || 'Ambiente') + '</b>, junto da música.</p>' : '') +
+        '<div class="hub-row">' +
+        ['Chuva', 'Taverna', 'Floresta'].map(function (nome) {
+          return '<button type="button" class="btn small" data-ambience-preset="' + nome + '">' + nome + '</button>';
+        }).join('') + '</div>' +
+        '<label>Nome do ambiente<input id="hub-ambience-name" maxlength="60" placeholder="Ex.: Chuva na floresta" value="' +
+          esc(amb.name || '') + '"></label>' +
+        '<label>URL do áudio (loop pra todo mundo)<input id="hub-ambience-url" placeholder="https://…/chuva.mp3" value="' +
+          esc(/^data:/.test(ambUrl) ? '' : ambUrl) + '"></label>' +
+        '<div class="hub-row"><button type="button" class="btn primary" id="hub-ambience-play">Tocar ambiente</button>' +
+        fileBtn('hub-ambience-file', 'Importar arquivo', 'audio/*') +
+        '<button type="button" class="btn ghost" id="hub-ambience-stop">Parar</button></div>' +
+        '<p class="muted" style="margin:.2rem 0">O som é o arquivo/URL que você trouxer. Cada um ajusta o volume em Mais, Mesa.</p></section>';
+
       html += '<section class="hub-section"><h3>Mesa pública</h3>' +
         switchRow('hub-public-on', 'Aberta na lista pública', 'Qualquer pessoa pode entrar pelo início', !!pub.on) +
         '<label>Descrição<input id="hub-public-desc" maxlength="140" placeholder="Ex.: aventura leve, iniciantes bem-vindos" value="' +
@@ -2560,6 +2592,10 @@
     html += '<section class="hub-section"><h3>Mesa</h3>' +
       switchRow('hub-snap', 'Encaixar token na grade', 'Ao arrastar, o token gruda nas casas', snap) +
       switchRow('hub-breathing', 'Tokens respirando', 'Animação leve de personagem vivo; só na sua tela', breathing) +
+      '<label>Volume da música<input id="hub-music-volume" type="range" min="0" max="100" value="' +
+        Math.round(musicVolume * 100) + '"></label>' +
+      '<label>Volume do ambiente<input id="hub-ambience-volume" type="range" min="0" max="100" value="' +
+        Math.round(ambienceVolume * 100) + '"></label>' +
       '<div class="hub-row"><button type="button" class="btn" id="hub-copy-link">Copiar link da sala</button>' +
       '<button type="button" class="btn ghost" id="hub-copy-code">Copiar código</button></div>' +
       '<div class="hub-row"><a class="btn ghost" href="/" style="text-decoration:none">Sair para o início</a></div></section>';
@@ -2820,6 +2856,47 @@
     on('hub-music-stop', 'click', function () {
       App.act('music', { url: null, src: null }, 'Não consegui parar a música.').catch(function () {});
     });
+    $$('[data-ambience-preset]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var nome = b.getAttribute('data-ambience-preset');
+        var campo = $('#hub-ambience-name'); if (campo) campo.value = nome;
+        App.toast(nome + ': importa o arquivo ou cola a URL e toca.');
+      });
+    });
+    function tocarAmbiente(url) {
+      var nome = (($('#hub-ambience-name') || {}).value || '').trim() || 'Ambiente';
+      App.act('ambience', { url: url, name: nome },
+        'Não consegui tocar o ambiente.').then(function () {
+          App.toast('Ambiente tocando: ' + nome + '.');
+        }).catch(function () {});
+    }
+    on('hub-ambience-play', 'click', function () {
+      var url = ($('#hub-ambience-url').value || '').trim();
+      if (!url) { App.toast('Cola a URL do áudio ou importa um arquivo.'); return; }
+      tocarAmbiente(url);
+    });
+    on('hub-ambience-file', 'change', function (ev) {
+      var f = ev.target.files[0]; if (!f) return;
+      if (f.size > 8 * 1024 * 1024) { App.toast('Arquivo grande demais (máx. ~8 MB). Usa uma URL.'); return; }
+      var nome = $('#hub-ambience-name');
+      if (nome && !nome.value.trim()) nome.value = f.name.replace(/\.[^.]+$/, '').slice(0, 60);
+      var reader = new FileReader();
+      reader.onload = function () { tocarAmbiente(reader.result); };
+      reader.readAsDataURL(f);
+    });
+    on('hub-ambience-stop', 'click', function () {
+      App.act('ambience', { url: null }, 'Não consegui parar o ambiente.').catch(function () {});
+    });
+    on('hub-music-volume', 'input', function () {
+      musicVolume = Math.min(1, Math.max(0, Number(this.value) / 100));
+      try { localStorage.setItem('fvtt:music-volume', String(musicVolume)); } catch (e) {}
+      syncMute();
+    });
+    on('hub-ambience-volume', 'input', function () {
+      ambienceVolume = Math.min(1, Math.max(0, Number(this.value) / 100));
+      try { localStorage.setItem('fvtt:ambience-volume', String(ambienceVolume)); } catch (e) {}
+      syncMute();
+    });
 
     var pubOn = !!(S().public && S().public.on);
     on('hub-public-on', 'click', function () { pubOn = !pubOn; this.setAttribute('aria-checked', pubOn); });
@@ -2946,8 +3023,10 @@
           }, 550);
         }
       }
-      var audio = $('#music-audio');
-      if (musicSrc && audio.paused && !musicMuted) audio.play().catch(function () {});
+      if (!musicMuted) {
+        if (musicSrc && $('#music-audio').paused) $('#music-audio').play().catch(function () {});
+        if (ambienceSrc && $('#ambience-audio').paused) $('#ambience-audio').play().catch(function () {});
+      }
     });
     stage.addEventListener('pointermove', function (ev) {
       if (fogDraft && pointers[ev.pointerId]) {
@@ -3157,8 +3236,10 @@
     });
     $('#music-mute').addEventListener('click', function () {
       musicMuted = !musicMuted; syncMute();
-      var audio = $('#music-audio');
-      if (!musicMuted && musicSrc && audio.paused) audio.play().catch(function () {});
+      if (!musicMuted) {
+        if (musicSrc && $('#music-audio').paused) $('#music-audio').play().catch(function () {});
+        if (ambienceSrc && $('#ambience-audio').paused) $('#ambience-audio').play().catch(function () {});
+      }
     });
     $('#handout-pop-close').addEventListener('click', function () { $('#handout-pop').hidden = true; });
 

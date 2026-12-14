@@ -111,7 +111,8 @@ function novaSala(name, pub) {
     handouts: [], // cartas de pista {id,kind,title,body,image,revealedTo:"todos"|[],revealedRevision}
     sheets: {}, // ownerId -> ficha (do personagem, não da cena)
     weather: null, // {kind}
-    music: null, // {url,playing,loop}
+    music: null, // {url,playing,loop,startedAt}
+    ambience: null, // som de ambiente do mestre {url,name,playing,loop,startedAt}
     members: [], // {id,name,role,joinedAt,kicked}
     chat: [], // {id,kind,authorId,authorName,text,rollId?,spell?,createdAt,revision}
     rolls: [], // registro oficial único {id,authorId,mode,dice,modifier,total,...}
@@ -220,7 +221,7 @@ function carregar() {
       room.macroUses = normalizarUsosMacro(room.macroUses);
       room.shop = normalizarLoja(room.shop);
       for (const t of room.tokens) if (isObj(t)) sincronizarVidaDoToken(room, t);
-      room.map ??= null; room.weather ??= null; room.music ??= null;
+      room.map ??= null; room.weather ??= null; room.music ??= null; room.ambience ??= null;
       room.curtain = !!room.curtain; room.public = !!room.public;
       rooms.set(room.code, room);
     }
@@ -761,6 +762,7 @@ function estadoPara(member, room) {
     sheets: clone(room.sheets),
     weather: clone(room.weather),
     music: clone(room.music),
+    ambience: clone(room.ambience ?? null),
     chat: room.chat.map((msg) => filtrarMensagem(member, room, msg)).filter(Boolean),
     rolls: room.rolls.map((r) => filtrarRolagem(member, r)).filter(Boolean),
     initiative: iniciativaPara(member, room),
@@ -881,7 +883,7 @@ function registrarRolagem(room, member, roll, textoChat) {
 
 const ACOES_MESTRE = new Set([
   "map.set", "curtain", "walls.set", "handout.add", "handout.reveal",
-  "handout.remove", "weather", "music", "public", "kick",
+  "handout.remove", "weather", "music", "ambience", "public", "kick",
   "initiative.next", "initiative.clear", "initiative.call", "initiative.rollNpcs", "initiative.timer",
   "groupRoll.call", "groupRoll.rollNpcs", "groupRoll.close", "groupRoll.clear", "fog.set", "fog.paint", "fog.clear", "clock.add", "clock.set", "clock.remove",
   "macro.confirm", "macro.reject", "shop.add", "shop.remove",
@@ -1559,18 +1561,29 @@ function aplicarAcao(room, member, type, payload) {
       };
     }
 
-    case "music": {
-      const bruto = isObj(payload.music) ? payload.music : payload;
-      const url = bruto.url ?? null;
-      if (url !== null && (typeof url !== "string" || url.length > 2048 ||
-          !/^(https?:\/\/|\/)/.test(url))) throw bad("music.url inválida.");
-      room.music = url === null ? null : {
-        url, playing: bruto.playing !== false, loop: !!bruto.loop,
+    case "music":
+    case "ambience": { // só mestre; ambiente toca em loop junto da música
+      const bruto = isObj(payload[type]) ? payload[type] : payload;
+      const url = bruto.url ?? bruto.src ?? null;
+      // URL externa ou arquivo importado pelo mestre (data:audio). Nada
+      // embutido de terceiros: o som é sempre o que o mestre trouxer.
+      const urlOk = typeof url === "string" &&
+        ((url.length <= 4096 && /^(https?:\/\/|\/)/.test(url)) ||
+         (url.length <= 12 * 1024 * 1024 && /^data:audio\/[\w.+-]+;base64,/.test(url)));
+      if (url !== null && !urlOk) throw bad(`${type}.url inválida.`);
+      const faixa = url === null ? null : {
+        url,
+        ...(type === "ambience"
+          ? { name: str(bruto.name ?? bruto.nome, 60) || "Ambiente" } : {}),
+        playing: bruto.playing !== false,
+        loop: true,
+        startedAt: Date.now(),
       };
+      room[type] = faixa;
       return {
-        resposta: { music: clone(room.music) },
+        resposta: { [type]: clone(faixa) },
         evento: type,
-        montar: () => ({ music: clone(room.music) }),
+        montar: () => ({ [type]: clone(faixa) }),
       };
     }
 

@@ -203,6 +203,7 @@ async function main() {
       ["curtain", "curtain", { on: true }],
       ["weather", "weather", { kind: "chuva" }],
       ["music", "music", { url: "https://exemplo.com/a.mp3" }],
+      ["ambience", "ambience", { url: "https://exemplo.com/chuva.mp3", name: "Chuva" }],
       ["public", "public", { on: true }],
       ["kick", "kick", { memberId: beto.memberId }],
       ["walls.set", "walls.set", { walls: [] }],
@@ -498,6 +499,19 @@ async function main() {
     st = await estado(base, code, ana.memberId);
     check("weather e music do mestre chegam ao jogador",
       st.weather?.kind === "chuva" && st.music?.playing === true && st.music?.loop === true);
+    const ambInvalido = await acao(base, code, mestre, "ambience",
+      { url: "javascript:alert(1)", name: "X" });
+    check("ambiente com URL inválida é 400", ambInvalido.status === 400);
+    const amb = await acao(base, code, mestre, "ambience",
+      { url: "data:audio/mpeg;base64,SUQz", name: "Chuva na floresta" });
+    st = await estado(base, code, ana.memberId);
+    check("ambiente importado pelo mestre chega em loop sincronizado ao jogador",
+      amb.status === 200 && st.ambience?.name === "Chuva na floresta" &&
+      st.ambience.loop === true && typeof st.ambience.startedAt === "number" &&
+      st.music?.playing === true);
+    await acao(base, code, mestre, "ambience", { url: null });
+    st = await estado(base, code, ana.memberId);
+    check("parar o ambiente limpa para todo mundo", st.ambience === null);
 
     let publicas = (await req(base, "GET", "/api/public-rooms")).json.rooms;
     check("mesa privada não aparece nas públicas", !publicas.some((r) => r.code === code));
