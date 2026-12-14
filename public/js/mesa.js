@@ -4652,9 +4652,29 @@
     });
     on('campaign-import-file', 'change', async function (ev) {
       var f = ev.target.files[0]; if (!f) return;
-      if (!confirm('Importar substitui o conteúdo desta mesa. Continuar?')) return;
       try {
         var campaign = JSON.parse(await f.text());
+        if (!campaign || campaign.format !== 'frontiers-campaign') {
+          App.toast('Arquivo de campanha inválido.'); return;
+        }
+        var conta = function (k) { return Array.isArray(campaign[k]) ? campaign[k].length : 0; };
+        var previa = 'Prévia do backup:\n' +
+          '• ' + conta('tokens') + ' token(s)\n' +
+          '• ' + conta('handouts') + ' pista(s)\n' +
+          '• ' + conta('props') + ' prop(s)\n' +
+          '• ' + Object.keys(campaign.sheets || {}).length + ' ficha(s)\n' +
+          '• mapa: ' + (campaign.map && (campaign.map.image || campaign.map.src) ? 'sim' : 'não') + '\n\n' +
+          'Importar substitui o conteúdo desta mesa. Antes, baixo um ponto de restauração do estado atual. Continuar?';
+        if (!confirm(previa)) return;
+        try { // ponto de restauração antes de substituir
+          var atual = await App.act('campaign.export', {}, 'Não consegui baixar o ponto de restauração.');
+          var blobR = new Blob([JSON.stringify(atual.campaign, null, 2)], { type: 'application/json' });
+          var aR = document.createElement('a');
+          aR.href = URL.createObjectURL(blobR);
+          aR.download = 'frontiers-restauracao-' + (App.roomCode() || 'mesa') + '.json';
+          aR.click();
+          setTimeout(function () { URL.revokeObjectURL(aR.href); }, 4000);
+        } catch (e) { App.toast('Sem ponto de restauração, importação cancelada.'); return; }
         await App.act('campaign.import', { campaign: campaign }, 'Não consegui importar essa campanha.');
         App.toast('📦 Campanha importada!');
         if (App.refresh) await App.refresh();

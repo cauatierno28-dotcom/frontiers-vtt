@@ -365,6 +365,7 @@
     raf: 0,
     ultimoQuadro: 0,
     sementeVisual: (Date.now() % 2147483647) || 1,
+    exploding: false,
     skin: 'frontiers',
     modo: 'bandeja' // bandeja | mapa
   };
@@ -516,7 +517,34 @@
     els.limpar.dataset.tip = 'Limpar';
     els.rolar = el('button', 'dados-rolar-btn');
     els.rolar.type = 'button';
-    barra.append(els.modo, els.modificador, els.skin, els.limpar, els.rolar);
+    els.explodir = el('button', 'dados-icone-btn', '💥');
+    els.explodir.type = 'button';
+    els.explodir.setAttribute('aria-label', 'Dados explosivos: máximo rola de novo e soma (limite 5 por dado)');
+    els.explodir.dataset.tip = 'Explosivos';
+    els.explodir.addEventListener('click', function () {
+      estado.exploding = !estado.exploding;
+      els.explodir.classList.toggle('dados-adv-ativo', estado.exploding);
+      toast(estado.exploding ? '💥 Explosivos ligados: máximo rola de novo.' : 'Explosivos desligados.');
+    });
+    els.favoritar = el('button', 'dados-icone-btn', '⭐');
+    els.favoritar.type = 'button';
+    els.favoritar.setAttribute('aria-label', 'Salvar a seleção atual como favorita');
+    els.favoritar.dataset.tip = 'Favoritar fórmula';
+    els.favoritar.addEventListener('click', function () {
+      var sel = selecaoAtual();
+      if (!sel.length) { toast('Seleciona os dados primeiro.'); return; }
+      var favs = [];
+      try { favs = JSON.parse(localStorage.getItem('fvtt:dice-favs') || '[]'); } catch (e) {}
+      favs.unshift({ dice: sel, modifier: estado.modifier, advantage: estado.advantage,
+        exploding: estado.exploding, label: estado.label || '' });
+      favs = favs.slice(0, 8);
+      try { localStorage.setItem('fvtt:dice-favs', JSON.stringify(favs)); } catch (e) {}
+      renderFavoritos();
+      toast('⭐ Fórmula favoritada!');
+    });
+    els.favoritos = el('div', 'dados-historico');
+    els.favoritos.setAttribute('aria-label', 'Fórmulas favoritas');
+    barra.append(els.modo, els.modificador, els.explodir, els.favoritar, els.skin, els.limpar, els.rolar);
 
     /* Popup +/- modificador e vantagem/desvantagem. */
     els.popup = el('div', 'dados-popup');
@@ -559,7 +587,7 @@
           sk.luz + ',' + sk.base + ' 58%,' + sk.sombra + ');border-color:' + sk.borda +
           ';color:' + sk.numero + '">20</span><span>' + sk.nome + '</span></button>';
       }).join('') + '</div>';
-    bandeja.append(topo, corpo, els.historico, barra, els.popup, els.skins);
+    bandeja.append(topo, corpo, els.favoritos, els.historico, barra, els.popup, els.skins);
     fundo.appendChild(bandeja);
     document.body.appendChild(fundo);
     Object.assign(els, { fundo: fundo, bandeja: bandeja });
@@ -817,6 +845,35 @@
     els.rerrolar.disabled = estado.rolando || (totalSelecionado() === 0 && !estado.ultimaSelecao);
   }
 
+  function renderFavoritos() {
+    if (!els.favoritos) return;
+    var favs = [];
+    try { favs = JSON.parse(localStorage.getItem('fvtt:dice-favs') || '[]'); } catch (e) {}
+    els.favoritos.textContent = '';
+    els.favoritos.hidden = !favs.length;
+    favs.forEach(function (fav, idx) {
+      var linha = el('button', 'dados-historico-item');
+      linha.type = 'button';
+      linha.innerHTML = '<span class="dados-historico-rotulo"></span>' +
+        '<span class="dados-historico-formula"></span>' +
+        '<strong class="dados-historico-total">⭐</strong>';
+      linha.querySelector('.dados-historico-rotulo').textContent = fav.label || 'Favorita';
+      linha.querySelector('.dados-historico-formula').textContent =
+        formulaTextual(fav.dice || [], fav.modifier || 0, fav.advantage) +
+        (fav.exploding ? ' 💥' : '');
+      linha.addEventListener('click', function () {
+        estado.selecao = {};
+        (fav.dice || []).forEach(function (g) { estado.selecao[g.sides] = g.count; });
+        estado.modifier = fav.modifier || 0;
+        estado.advantage = fav.advantage || null;
+        estado.exploding = !!fav.exploding;
+        estado.label = fav.label || '';
+        if (els.explodir) els.explodir.classList.toggle('dados-adv-ativo', estado.exploding);
+        aoMudarSelecao();
+      });
+      els.favoritos.appendChild(linha);
+    });
+  }
   function renderHistorico() {
     var a = app();
     var rolls = [];
@@ -1376,6 +1433,7 @@
       mode: opts.mode || 'publica',
       label: opts.label || '',
       advantage: opts.advantage || null,
+      exploding: opts.exploding || (estado.exploding ? 5 : null),
       clientId: gerarClientId()
     };
 
@@ -1452,6 +1510,7 @@
       else { desenhar(performance.now()); iniciarLaco(); }
     });
     atualizarBarra();
+    renderFavoritos();
     renderHistorico();
     els.fechar.focus({ preventScroll: true });
   }

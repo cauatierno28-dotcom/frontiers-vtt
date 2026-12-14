@@ -1870,6 +1870,23 @@ function sortearRolagem(member, payload) {
     return { sides, count, results };
   });
   if (totalDados > 200) throw bad("Dados demais numa rolagem só (máx. 200).");
+  // Dados explosivos: máximo rola de novo e soma, com limite configurável.
+  let exploding = 0;
+  if (bruto.exploding) {
+    exploding = bruto.exploding === true ? 5 : intIn(bruto.exploding, 1, 10);
+    if (exploding === null) throw bad("exploding deve ser true ou limite 1–10.");
+    for (const grupo of dice) {
+      let extras = 0;
+      let fila = grupo.results.filter((v) => v === grupo.sides).length;
+      while (fila > 0 && extras < exploding * grupo.count) {
+        fila -= 1; extras += 1;
+        const novo = crypto.randomInt(1, grupo.sides + 1);
+        grupo.results.push(novo);
+        if (novo === grupo.sides) fila += 1;
+      }
+      grupo.count = grupo.results.length;
+    }
+  }
 
   const roll = {
     id: uid(),
@@ -1882,6 +1899,7 @@ function sortearRolagem(member, payload) {
     dice,
     modifier,
     advantage: vantagem,
+    exploding: exploding || null,
     total: 0,
     createdAt: now(),
   };
