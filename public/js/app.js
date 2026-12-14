@@ -323,6 +323,16 @@
         listeners.slice().forEach(function (fn) { try { fn(state, 'skilltree'); } catch (e) {} });
       } catch (e) {}
     });
+    es.addEventListener('quests', function (ev) {
+      try {
+        var d = JSON.parse(ev.data);
+        if (!state || !d || !('quests' in d)) return;
+        state = Object.assign({}, state, { quests: d.quests,
+          history: d.history || state.history || [],
+          revision: d.revision != null ? d.revision : state.revision });
+        listeners.slice().forEach(function (fn) { try { fn(state, 'quests'); } catch (e) {} });
+      } catch (e) {}
+    });
     es.addEventListener('campaign', function (ev) {
       try {
         var d = JSON.parse(ev.data);

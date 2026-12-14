@@ -3497,7 +3497,8 @@
     ['search', '🔎 Busca na mesa', 'Achar token, item, pista e prop pelo nome'],
     ['history', '🕘 Histórico da sessão', 'Linha do tempo do que aconteceu na mesa'],
     ['export', '📦 Exportar e importar campanha', 'Arquivo da campanha pra guardar ou trocar de mesa'],
-    ['skilltree', '🌿 Árvore de habilidades', 'Nós custom do mestre; desbloquear gasta ponto']
+    ['skilltree', '🌿 Árvore de habilidades', 'Nós custom do mestre; desbloquear gasta ponto'],
+    ['quests', '📜 Missões da campanha', 'Objetivos com recompensa pra mesa']
   ];
   function pluginOn(id) { return !!((S().plugins || {})[id]); }
   function pluginsSectionHtml() {
@@ -3769,6 +3770,57 @@
       }, 'Não adicionou o nó.').then(function () { buildHub(true); }).catch(function () {});
     });
   }
+  function questsSectionHtml() {
+    if (!pluginOn('quests')) return '';
+    var quests = S().quests || [];
+    var icone = { aberta: '📜', concluida: '🏆', falhou: '💀' };
+    var html = '<section class="hub-section"><h3>📜 Missões da campanha</h3>';
+    if (!quests.length) html += '<p class="muted">Nenhuma missão ainda.</p>';
+    html += quests.map(function (q) {
+      return '<div class="ini-row"><span class="who"><b>' + icone[q.status] + ' ' + esc(q.title) +
+        (q.secret ? ' 🔒' : '') + '</b><span>' + esc(q.desc || '') +
+        (q.rewardGold ? ' · 🪙 ' + esc(q.rewardGold) + ' ouro cada' : '') +
+        (q.rewardText ? ' · 🎁 ' + esc(q.rewardText) : '') + '</span></span>' +
+        (isMaster() && q.status === 'aberta'
+          ? '<button type="button" class="btn small primary" data-quest-complete="' + esc(q.id) + '">Concluir</button>' +
+            '<button type="button" class="btn small" data-quest-fail="' + esc(q.id) + '">Falhou</button>' +
+            (q.secret ? '<button type="button" class="btn small" data-quest-reveal="' + esc(q.id) + '">Revelar</button>' : '')
+          : '') +
+        (isMaster() ? '<button type="button" class="icon-btn danger" data-quest-remove="' + esc(q.id) +
+          '" data-label="Apagar missão" aria-label="Apagar missão">✕</button>' : '') + '</div>';
+    }).join('');
+    if (isMaster()) {
+      html += '<div class="hub-form"><input id="quest-title" maxlength="120" placeholder="Título da missão">' +
+        '<input id="quest-desc" maxlength="600" placeholder="Objetivo (texto livre)">' +
+        '<input id="quest-gold" type="number" min="0" value="0" aria-label="Ouro pra cada jogador">' +
+        '<input id="quest-reward" maxlength="200" placeholder="Outra recompensa (item, favor...)">' +
+        '<label class="check"><input type="checkbox" id="quest-secret"> Secreta (só mestre vê)</label>' +
+        '<button type="button" class="btn primary" id="quest-add">📜 Nova missão</button></div>';
+    }
+    return html + '</section>';
+  }
+  function wireQuests() {
+    [['data-quest-complete', 'quest.complete', '🏆 Missão concluída, recompensa paga!'],
+     ['data-quest-fail', 'quest.fail', '💀 Missão falhou.'],
+     ['data-quest-reveal', 'quest.reveal', '📜 Missão revelada!'],
+     ['data-quest-remove', 'quest.remove', 'Missão apagada.']].forEach(function (t) {
+      document.querySelectorAll('[' + t[0] + ']').forEach(function (b) {
+        b.addEventListener('click', function () {
+          App.act(t[1], { questId: b.getAttribute(t[0]) }, 'Não consegui.')
+            .then(function () { App.toast(t[2]); buildHub(true); }).catch(function () {});
+        });
+      });
+    });
+    on('quest-add', 'click', function () {
+      App.act('quest.add', {
+        title: (($('#quest-title') || {}).value || '').trim(),
+        desc: (($('#quest-desc') || {}).value || '').trim(),
+        rewardGold: Number((($('#quest-gold') || {}).value) || 0),
+        rewardText: (($('#quest-reward') || {}).value || '').trim(),
+        secret: !!(($('#quest-secret') || {}).checked)
+      }, 'Não criou a missão.').then(function () { buildHub(true); }).catch(function () {});
+    });
+  }
   function historySectionHtml() {
     if (!pluginOn('history')) return '';
     var lista = (S().history || []).slice().reverse();
@@ -3842,6 +3894,7 @@
         '<div class="hub-row"><button type="button" class="btn primary" id="hub-ambush">' +
         'Revelar emboscada</button></div></section>';
     }
+    html += questsSectionHtml();
     html += skillTreeSectionHtml();
     html += exportSectionHtml();
     html += historySectionHtml();
@@ -4184,6 +4237,7 @@
     wireSearch();
     wireExport();
     wireSkillTree();
+    wireQuests();
     on('hub-ambush', 'click', function () {
       App.act('ambush.reveal', {}, 'Não consegui revelar a emboscada.')
         .then(function (r) { App.toast('👁 ' + (r.revealed || 0) + ' token(s) revelados!'); buildHub(true); })

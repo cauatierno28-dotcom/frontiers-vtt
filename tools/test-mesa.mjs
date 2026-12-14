@@ -307,4 +307,8 @@ teste('árvore de habilidades custom atrás do plugin', () => {
   assert.ok(js.includes('sem sistema imposto') && css.includes('.skilltree-node'));
 });
 
+teste('missões da campanha atrás do plugin', () => {
+  assert.ok(js.includes("pluginOn('quests')") && js.includes('questsSectionHtml'));
+});
+
 console.log('\n' + passaram + ' testes de mesa passaram.');

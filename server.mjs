@@ -1166,6 +1166,44 @@ function pontosHabilidade(room, memberId) {
   return { sheet, bloco: null, pontos: 0 };
 }
 
+
+function normalizarQuests(lista) {
+  const out = [];
+  for (const q of Array.isArray(lista) ? lista : []) {
+    if (!isObj(q)) continue;
+    const id = str(q.id, 80), title = str(q.title ?? q.titulo, 120);
+    if (!id || !title) continue;
+    out.push({ id, title, desc: str(q.desc ?? q.descricao, 600) || "",
+      rewardText: str(q.rewardText ?? q.recompensa, 200) || "",
+      rewardGold: intIn(q.rewardGold ?? q.ouro ?? 0, 0, 999999) ?? 0,
+      status: ["aberta", "concluida", "falhou"].includes(q.status) ? q.status : "aberta",
+      secret: q.secret === true, createdAt: q.createdAt || now(),
+      completedAt: q.completedAt || null });
+    if (out.length >= 60) break;
+  }
+  return out;
+}
+function questsPara(member, room) {
+  if (!normalizarPlugins(room.plugins).quests) return null;
+  const quests = normalizarQuests(room.quests);
+  return ehMestre(member) ? quests : quests.filter((q) => !q.secret);
+}
+function creditarOuro(room, memberId, valor) {
+  if (!valor) return false;
+  let sheet = room.sheets?.[memberId];
+  if (!isObj(sheet)) { room.sheets = room.sheets || {}; sheet = room.sheets[memberId] = { blocos: [], blocks: [] }; }
+  const saldo = saldoDinheiro(sheet);
+  if (!saldo) {
+    const id = uid();
+    sheet.blocos.push({ id, tipo: "contador", nome: "Ouro", valor });
+    sheet.blocks.push({ id, type: "counter", name: "Ouro", value: valor });
+    return true;
+  }
+  for (const lista of blocosDaFicha(sheet)) for (const b of lista)
+    if (isObj(b) && b.id === saldo.bloco.id) { b.valor = saldo.valor + valor; b.value = b.valor; }
+  return true;
+}
+
 function normalizarBestiario(lista) {
   if (!Array.isArray(lista)) return [];
   const out = [];
@@ -1391,6 +1429,7 @@ function exportarCampanha(room) {
     bestiary: clone(normalizarBestiario(room.bestiary)),
     worldMap: clone(normalizarMapaMundi(room.worldMap)),
     skillTree: clone(normalizarSkillTree(room.skillTree)),
+    quests: clone(normalizarQuests(room.quests)),
     abilities: clone(normalizarHabilidades(room.abilities)),
     equipment: clone(normalizarEquipamentos(room.equipment)),
   };
@@ -1531,6 +1570,7 @@ function estadoPara(member, room) {
     bestiary: mestre && normalizarPlugins(room.plugins).bestiary ? clone(normalizarBestiario(room.bestiary)) : [],
     worldMap: mapaMundiPara(member, room),
     skillTree: skillTreePara(member, room),
+    quests: questsPara(member, room),
     history: historicoPara(member, room),
     abilities: habilidadesPara(member, room),
     abilityUses: usosHabilidadePara(member, room),
@@ -3161,6 +3201,59 @@ function aplicarAcao(room, member, type, payload) {
       registrarHistorico(room, "habilidade",
         `🌿 ${member.name} desbloqueou ${node.icon} ${node.name}.`);
       return respostaTree({ node, pointsLeft: pontos - node.cost });
+    }
+
+    case "quest.add":
+    case "quest.remove":
+    case "quest.complete":
+    case "quest.fail":
+    case "quest.reveal": {
+      exigirPlugin(room, "quests");
+      if (!mestre) throw forbidden("Só o mestre mexe nas missões.");
+      room.quests = normalizarQuests(room.quests);
+      const respostaQuests = (extra = {}) => ({
+        resposta: { quests: questsPara(member, room), ...extra },
+        evento: "quests",
+        montar: (m) => ({ quests: questsPara(m, room), history: historicoPara(m, room) }),
+      });
+      if (type === "quest.add") {
+        const title = str(payload.title ?? payload.titulo, 120);
+        if (!title) throw bad("Missão precisa de título.");
+        const quest = { id: uid(), title,
+          desc: str(payload.desc, 600) || "",
+          rewardText: str(payload.rewardText ?? payload.recompensa, 200) || "",
+          rewardGold: intIn(payload.rewardGold ?? payload.ouro ?? 0, 0, 999999) ?? 0,
+          status: "aberta", secret: payload.secret === true,
+          createdAt: now(), completedAt: null };
+        room.quests.push(quest);
+        if (!quest.secret) registrarHistorico(room, "missao", `📜 Nova missão: ${title}.`);
+        return respostaQuests({ quest });
+      }
+      const quest = room.quests.find((q) => q.id === str(payload.questId ?? payload.id, 80));
+      if (!quest) throw notFound("Missão não encontrada.");
+      if (type === "quest.remove") {
+        room.quests = room.quests.filter((q) => q.id !== quest.id);
+        return respostaQuests();
+      }
+      if (type === "quest.reveal") {
+        quest.secret = false;
+        registrarHistorico(room, "missao", `📜 Missão revelada: ${quest.title}.`);
+        return respostaQuests({ quest });
+      }
+      if (quest.status !== "aberta") throw bad("Missão já encerrada.");
+      quest.status = type === "quest.complete" ? "concluida" : "falhou";
+      quest.completedAt = now();
+      quest.secret = false;
+      let pagos = [];
+      if (type === "quest.complete" && quest.rewardGold > 0) {
+        for (const m of room.members.filter((x) => !x.kicked && x.role === "jogador"))
+          if (creditarOuro(room, m.id, quest.rewardGold)) pagos.push(m.name);
+      }
+      registrarHistorico(room, "missao",
+        type === "quest.complete"
+          ? `🏆 Missão concluída: ${quest.title}.${quest.rewardGold ? ` +${quest.rewardGold} ouro pra cada jogador.` : ""}${quest.rewardText ? ` Recompensa: ${quest.rewardText}.` : ""}`
+          : `💀 Missão falhou: ${quest.title}.`);
+      return respostaQuests({ quest, pagos });
     }
 
     case "bestiary.add":

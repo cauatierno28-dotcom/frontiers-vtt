@@ -1923,6 +1923,29 @@ async function main() {
       !(stTreeAna.skillTree.unlocked[beto.memberId] || []).length &&
       stTreeAna.skillTree.nodes.length === 2);
 
+    // --- missões da campanha (plugin) ------------------------------------
+    const questSem = await acao(base, code, mestre, "quest.add", { title: "X" });
+    check("missões sem plugin são recusadas", questSem.status === 403);
+    await acao(base, code, mestre, "plugin.set", { plugin: "quests", on: true });
+    const questSecreta = await acao(base, code, mestre, "quest.add",
+      { title: "Segredo do rei", secret: true, rewardGold: 50 });
+    const stQuestAna = await estado(base, code, ana.memberId);
+    check("missão secreta não vaza pra jogadora",
+      !stQuestAna.quests.some((q) => q.title === "Segredo do rei"));
+    const quest = await acao(base, code, mestre, "quest.add",
+      { title: "Salvar a vila", desc: "Expulsar os goblins", rewardGold: 30, rewardText: "Espada velha" });
+    const concluiu = await acao(base, code, mestre, "quest.complete",
+      { questId: quest.json.quest.id });
+    const stQuestDepois = await estado(base, code, ana.memberId);
+    const ouroAna = (stQuestDepois.sheets?.[ana.memberId]?.blocos || [])
+      .find((b) => /ouro|dinheiro/i.test(b.nome || ""));
+    check("concluir missão paga ouro pra cada jogador",
+      concluiu.status === 200 && concluiu.json.pagos.includes("Ana") && ouroAna?.valor >= 30,
+      JSON.stringify(ouroAna));
+    const concluiu2 = await acao(base, code, mestre, "quest.complete",
+      { questId: quest.json.quest.id });
+    check("concluir de novo não paga duas vezes", concluiu2.status === 400);
+
     // --- exportar/importar campanha (plugin) -------------------------------
     const expSem = await acao(base, code, mestre, "campaign.export", {});
     check("exportar sem plugin é recusado", expSem.status === 403);
