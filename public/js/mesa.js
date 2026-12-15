@@ -4026,7 +4026,7 @@
       }).join('') + '</select></label></div><p id="vfx-layout-help" class="muted">' + esc(caption) + '</p></div>';
   }
   var vfxPinEls = Object.create(null), vfxPinExpiry = null;
-  var pinSeconds = 0, pinPrivate = false;
+  var pinDuration = '0', pinCondition = '', pinPrivate = false;
   function vfxPinsVivos() {
     if (!pluginOn('vfx') || (S().curtain && !isMaster())) return [];
     var now=Date.now();
@@ -4082,8 +4082,11 @@
     return pins.length ? pins.map(function(p){
       var fx=vfxById(p.vfxId), token=p.tokenId&&currentToken(p.tokenId);
       var anchor=token ? (token.name||'Token') : 'Ponto no mapa';
+      var duracao = p.lifetimeMode === 'turn' ? 'até o fim do turno'
+        : p.lifetimeMode === 'condition' ? 'enquanto ' + (p.conditionName || 'a condição') + ' durar'
+        : p.expiresAt == null ? 'até remover' : 'temporário';
       return '<li><div><strong>'+fx.icon+' '+esc(fx.name)+'</strong><small>'+esc(anchor)+
-        ' · '+(p.expiresAt==null?'até remover':'temporário')+(p.private?' · só o mestre':'')+'</small></div>'+
+        ' · '+esc(duracao)+(p.private?' · só o mestre':'')+'</small></div>'+
         (isMaster()?'<button class="btn ghost" type="button" data-vfx-unpin="'+esc(p.id)+
           '" aria-label="Remover '+esc(fx.name)+' de '+esc(anchor)+'">Remover</button>':'')+'</li>';
     }).join(''):'<li class="muted">Nenhum efeito persistente visível.</li>';
@@ -4093,25 +4096,63 @@
     var html=vfxPinListHtml();if(list._vfxMarkup!==html){list._vfxMarkup=html;list.innerHTML=html;}
   }
   function vfxPinsHtml() {
-    var t=selectedId&&currentToken(selectedId);
     return '<details class="vfx-pins" open><summary>Efeitos persistentes</summary>'+
       '<p class="muted vfx-intro">'+(isMaster()
-        ? 'Marcadores visuais que acompanham o token ou ficam em um ponto do mapa. Até três por token.'
+        ? 'Marcadores visuais sem efeito nas regras. Até três por token.'
         : 'Você vê os efeitos que o mestre compartilha. Só o mestre fixa ou remove marcadores.')+'</p>'+
       (isMaster()?'<div class="vfx-pin-options"><label>Duração<select id="vfx-pin-seconds">'+
-        [[0,'Até remover'],[15,'15 segundos'],[60,'1 minuto'],[180,'3 minutos'],[600,'10 minutos']].map(function(x){
-          return '<option value="'+x[0]+'"'+(x[0]===pinSeconds?' selected':'')+'>'+x[1]+'</option>';
-        }).join('')+'</select></label><label class="check"><input type="checkbox" id="vfx-pin-private"'+
+        [['0','Até remover'],['15','15 segundos'],['60','1 minuto'],['180','3 minutos'],['600','10 minutos'],
+         ['turn','Até o fim do turno atual'],['condition','Enquanto a condição estiver ativa']].map(function(x){
+          return '<option value="'+x[0]+'"'+(x[0]===pinDuration?' selected':'')+'>'+x[1]+'</option>';
+        }).join('')+'</select></label><label id="vfx-pin-condition-label" hidden>Condição do token'+
+        '<select id="vfx-pin-condition" aria-describedby="vfx-pin-duration-help"></select></label>'+
+        '<label class="check"><input type="checkbox" id="vfx-pin-private"'+
         (pinPrivate?' checked':'')+'> Só para o mestre</label></div>'+
-        '<div class="hub-row"><button type="button" class="btn" id="hub-vfx-pin-token"'+
-        (t?'':' disabled')+'>Fixar no token</button><button type="button" class="btn" id="hub-vfx-pin-map">Fixar no mapa</button></div>':'')+
+        '<p class="muted" id="vfx-pin-duration-help" role="status"></p>'+
+        '<div class="hub-row"><button type="button" class="btn" id="hub-vfx-pin-token">Fixar no token</button>'+
+        '<button type="button" class="btn" id="hub-vfx-pin-map">Fixar no mapa</button></div>':'')+
       '<ul id="vfx-pin-list" class="vfx-pin-list" aria-label="Efeitos persistentes ativos">'+vfxPinListHtml()+'</ul></details>';
   }
+  function estadoPinVfx(){
+    var t=selectedId&&currentToken(selectedId), ini=iniData();
+    return {t:t,ini:ini,conditions:conditionsOf(t)};
+  }
+  function syncVfxPinOptions(){
+    var token=$('#hub-vfx-pin-token'), map=$('#hub-vfx-pin-map');if(!token||!map)return;
+    var s=estadoPinVfx(), cond=pinDuration==='condition', turno=pinDuration==='turn';
+    var help=$('#vfx-pin-duration-help'), sel=$('#vfx-pin-condition');
+    $('#vfx-pin-condition-label').hidden=!cond;
+    var sig=JSON.stringify(s.conditions.map(function(c){return [c.id,c.nome];}));
+    if(sel._sig!==sig){
+      sel._sig=sig;
+      sel.replaceChildren(new Option(s.conditions.length?'Selecione…':'Nenhuma condição ativa',''));
+      s.conditions.forEach(function(c){sel.append(new Option(c.nome,c.id));});
+    }
+    sel.value=s.conditions.some(function(c){return c.id===pinCondition;})?pinCondition:'';
+    var msg=cond?'Selecione um token com uma condição ativa. O efeito termina quando ela for removida.'
+      : turno&&!s.ini.turnId?'Comece um turno na iniciativa para usar essa duração.'
+      : turno?'O efeito termina quando você avançar a iniciativa.':'';
+    if(help.textContent!==msg)help.textContent=msg;
+    token.disabled=!s.t||(cond&&!sel.value)||(turno&&!s.ini.turnId);
+    map.disabled=cond||(turno&&!s.ini.turnId);
+  }
+  function configPinVfx(){
+    var s=estadoPinVfx(), lifetime=null, seconds=Number(pinDuration)||0;
+    if(pinDuration==='turn'){
+      if(!s.ini.turnId){App.toast('Inicie um turno antes de fixar o efeito.');return null;}
+      lifetime={kind:'turn',round:s.ini.round,turnId:s.ini.turnId};
+    }else if(pinDuration==='condition'){
+      var condition=$('#vfx-pin-condition');
+      if(!s.t||!condition||!condition.value){App.toast('Selecione uma condição ativa do token.');return null;}
+      lifetime={kind:'condition',conditionId:condition.value};
+    }
+    return {seconds:seconds,private:pinPrivate,lifetime:lifetime};
+  }
   function fixarVfx(id, target, style, cfg) {
-    if (!isMaster() || !pluginOn('vfx')) return;
+    if (!isMaster() || !pluginOn('vfx') || !cfg) return;
     var point=target.tokenId ? {tokenId:target.tokenId} : {x:target.x,y:target.y};
-    return App.act('vfx.pin.add',Object.assign(point,{vfxId:id,style:style||{},seconds:cfg.seconds,private:cfg.private}),
-      'Não consegui fixar o efeito.').then(function(){App.toast('Efeito fixado.');}).catch(function(){});
+    return App.api('vfx.pin.add',Object.assign(point,{vfxId:id,style:style||{},seconds:cfg.seconds,private:cfg.private,lifetime:cfg.lifetime}))
+      .then(function(){App.toast('Efeito fixado.');}).catch(function(e){App.toast(e.message||'Não consegui fixar o efeito.');});
   }
 
   function vfxFavoritosRapidos(sel) {
@@ -4287,13 +4328,16 @@
         previewSelectedVfx(false);
       });
     });
-    on('vfx-pin-seconds','change',function(ev){pinSeconds=Number(ev.target.value);});
+    on('vfx-pin-seconds','change',function(ev){pinDuration=ev.target.value;syncVfxPinOptions();});
+    on('vfx-pin-condition','change',function(ev){pinCondition=ev.target.value;syncVfxPinOptions();});
     on('vfx-pin-private','change',function(ev){pinPrivate=ev.target.checked;});
     on('hub-vfx-pin-token','click',function(){
-      var target=vfxAtSelection();if(target.tokenId)
-        fixarVfx(selectedVfxId,target,vfxStyle(),{seconds:pinSeconds,private:pinPrivate});
+      var target=vfxAtSelection(),cfg=configPinVfx();if(target.tokenId&&cfg)fixarVfx(selectedVfxId,target,vfxStyle(),cfg);
     });
-    on('hub-vfx-pin-map','click',function(){armVfxAim({seconds:pinSeconds,private:pinPrivate});});
+    on('hub-vfx-pin-map','click',function(){
+      var cfg=configPinVfx();if(cfg&&cfg.lifetime?.kind!=='condition')armVfxAim(cfg);
+    });
+    syncVfxPinOptions();
     on('vfx-pin-list','click',function(ev){
       var button=ev.target.closest('[data-vfx-unpin]');
       if(!button||!isMaster())return;
@@ -7080,6 +7124,7 @@
     renderEmptyMap();
     renderTokens();
     renderVfxPins();
+    syncVfxPinOptions();
     renderProps();
     renderAreas();
     renderDrawings();

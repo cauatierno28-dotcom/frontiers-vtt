@@ -695,6 +695,7 @@
       } catch (e) {}
     });
     es.addEventListener('vfx.pins', function (ev) {
+      if (es !== stream) return;
       try {
         var d=JSON.parse(ev.data);
         if (!state || !d || !Array.isArray(d.vfxPins) || d.revision < state.revision) return;

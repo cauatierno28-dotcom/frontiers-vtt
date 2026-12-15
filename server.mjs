@@ -280,6 +280,7 @@ function carregar() {
         room.initiative = { round: 1, turnId: null, entries: [], call: null };
       room.initiative.call ??= null;
       normalizarTimerTurno(room);
+      room.vfxPins = vfxPersistentesAtivos(room);
       if (!isObj(room.groupRoll) || !isObj(room.groupRoll.call) || !Array.isArray(room.groupRoll.entries)) room.groupRoll = null;
       room.fog = normalizarNevoa(room.fog);
       room.clocks = normalizarRelogios(room.clocks);
@@ -1846,6 +1847,19 @@ const VFX_PIN_LIFETIMES = new Set([0, 15, 60, 180, 600]);
 const VFX_PIN_LAYOUTS = new Set(["impacto", "aura", "onda"]);
 const VFX_PIN_TINTS = new Set(["original", "rubra", "glacial", "esmeralda", "violeta", "dourada"]);
 const coordenadaVfxPin = (value) => Number.isFinite(value) && value >= -20000 && value <= 40000;
+function normalizarVidaVfx(bruto) {
+  if (!isObj(bruto)) return null;
+  if (bruto.kind === "turn") {
+    const id = str(bruto.turnId, 80);
+    const round = bruto.round;
+    return id && Number.isSafeInteger(round) && round >= 1 ? { kind: "turn", turnId: id, round } : null;
+  }
+  if (bruto.kind === "condition") {
+    const id = str(bruto.conditionId, 80);
+    return id ? { kind: "condition", conditionId: id } : null;
+  }
+  return null;
+}
 function normalizarVfxPins(lista, tokens, agora = Date.now()) {
   const out = [], ids = new Set(), tokenIds = new Set(tokens.map((t) => t.id));
   for (const p of Array.isArray(lista) ? lista.slice(0, MAX_VFX_PINS * 2) : []) {
@@ -1857,9 +1871,13 @@ function normalizarVfxPins(lista, tokens, agora = Date.now()) {
     const tokenId = str(p.tokenId, 80) || null;
     if (tokenId ? !tokenIds.has(tokenId) : (!coordenadaVfxPin(p.x) || !coordenadaVfxPin(p.y))) continue;
     const style = isObj(p.style) ? p.style : {};
+    const lifetime = normalizarVidaVfx(p.lifetime);
+    if (p.lifetime != null && (!lifetime || p.expiresAt !== null ||
+       (lifetime.kind === "condition" && !tokenId))) continue;
     ids.add(p.id);
     out.push({ id: p.id, vfxId: p.vfxId, ...(tokenId ? { tokenId } : { x: p.x, y: p.y }),
       private: p.private === true, createdAt: p.createdAt, expiresAt: p.expiresAt,
+      ...(lifetime ? { lifetime } : {}),
       style: { layout: VFX_PIN_LAYOUTS.has(style.layout) ? style.layout : "aura",
         tint: VFX_PIN_TINTS.has(style.tint) ? style.tint : "original",
         scale: Number.isFinite(style.scale) && style.scale >= .55 && style.scale <= 1.8 ? style.scale : 1 } });
@@ -1874,12 +1892,30 @@ function vfxPinVisivel(member, room, pin) {
   const token = room.tokens.find((t) => t.id === pin.tokenId);
   return !!token && tokenVisivel(member, room, token);
 }
+function vfxPersistentesAtivos(room) {
+  const ini = room.initiative;
+  return normalizarVfxPins(room.vfxPins, room.tokens).filter((p) => {
+    if (!p.lifetime) return true;
+    if (p.lifetime.kind === "turn") return p.lifetime.turnId === ini?.turnId && p.lifetime.round === ini?.round &&
+      ini.entries.some((e) => e.id === ini.turnId);
+    const token = room.tokens.find((t) => t.id === p.tokenId);
+    return token?.conditions?.some((c) => c.id === p.lifetime.conditionId) === true;
+  });
+}
 function vfxPinsPara(member, room) {
   if (room.curtain && !ehMestre(member)) return [];
-  return normalizarVfxPins(room.vfxPins, room.tokens).filter((pin) => vfxPinVisivel(member, room, pin));
+  return vfxPersistentesAtivos(room).filter((pin) => vfxPinVisivel(member, room, pin)).map((pin) => {
+    const { lifetime, ...publico } = pin;
+    if (!lifetime) return publico;
+    if (lifetime.kind === "condition") {
+      const nome = room.tokens.find((t) => t.id === pin.tokenId)?.conditions?.find((c) => c.id === lifetime.conditionId)?.nome;
+      return { ...publico, lifetimeMode: "condition", ...(nome ? { conditionName: nome } : {}) };
+    }
+    return { ...publico, lifetimeMode: "turn" }; // identifica duração sem revelar o turno oculto do mestre
+  });
 }
 function removerVfxDoMapa(room) {
-  room.vfxPins = normalizarVfxPins(room.vfxPins, room.tokens).filter((pin) => pin.tokenId);
+  room.vfxPins = vfxPersistentesAtivos(room).filter((pin) => pin.tokenId);
 }
 
 // ------------------------------------------------- exportar/importar campanha
@@ -1892,7 +1928,7 @@ function exportarCampanha(room) {
     members: room.members.filter((m) => !m.kicked)
       .map((m) => ({ id: m.id, name: m.name, role: m.role })),
     map: clone(room.map ?? null), tokens: clone(room.tokens || []),
-    vfxPins: normalizarVfxPins(room.vfxPins, room.tokens),
+    vfxPins: vfxPersistentesAtivos(room),
     walls: clone(room.walls || []), doors: clone(room.doors || []),
     handouts: clone(room.handouts || []), secrets: clone(normalizarSegredos(room.secrets)),
     sheets: clone(room.sheets || {}), weather: clone(room.weather ?? null),
@@ -2018,6 +2054,7 @@ function importarCampanha(room, member, bruto) {
     // A rodada é retomada, mas não relançamos um relógio antigo do backup.
     call: null, timer: { on: false, seconds: intIn(ini.timer?.seconds ?? 60, 10, 600) ?? 60,
       endsAt: null, turnId: null } };
+  room.vfxPins = vfxPersistentesAtivos(room);
   for (const t of room.tokens) sincronizarVidaDoToken(room, t);
   registrarHistorico(room, "campanha", "📦 Campanha importada pelo mestre.");
 }
@@ -5238,7 +5275,7 @@ function aplicarAcao(room, member, type, payload) {
     case "vfx.pin.remove": {
       exigirPlugin(room, "vfx");
       if (!mestre) throw forbidden("Só o mestre fixa ou remove efeitos persistentes.");
-      const pins = normalizarVfxPins(room.vfxPins, room.tokens);
+      const pins = vfxPersistentesAtivos(room);
       let pin;
       if (type === "vfx.pin.add") {
         const seconds = payload.seconds ?? 0;
@@ -5248,8 +5285,24 @@ function aplicarAcao(room, member, type, payload) {
         const tokenId = str(payload.tokenId, 80) || null;
         if (tokenId && pins.filter((p) => p.tokenId === tokenId).length >= 3)
           throw bad("Máximo de três efeitos persistentes no mesmo token.");
+        let lifetime = null;
+        if (payload.lifetime != null) {
+          lifetime = normalizarVidaVfx(payload.lifetime);
+          if (!lifetime || seconds !== 0) throw bad("Escolha uma única duração para o efeito.");
+          if (lifetime.kind === "turn") {
+            const ini = room.initiative;
+            if (!ini?.turnId || !ini.entries.some((e) => e.id === ini.turnId))
+              throw bad("Inicie um turno na iniciativa antes de fixar o efeito.");
+            if (lifetime.turnId !== ini.turnId || lifetime.round !== ini.round)
+              throw new HttpError(409, "O turno mudou. Fixe o efeito de novo no turno atual.", "vfx_turno_alterado");
+          } else {
+            const token = room.tokens.find((t) => t.id === tokenId);
+            if (!token || !token.conditions?.some((c) => c.id === lifetime.conditionId))
+              throw bad("Vincule o efeito a uma condição ativa de um token.");
+          }
+        }
         const createdAt = Date.now();
-        pin = normalizarVfxPins([{ ...payload, id: uid(), createdAt,
+        pin = normalizarVfxPins([{ ...payload, lifetime, id: uid(), createdAt,
           expiresAt: seconds ? createdAt + seconds * 1000 : null }], room.tokens, createdAt)[0];
         if (!pin) throw bad("Efeito persistente, token ou ponto no mapa inválido.");
         room.vfxPins = [...pins, pin];
@@ -5734,6 +5787,12 @@ async function rotaApi(req, res, url, partes) {
         throw forbidden("Só o mestre faz isso nesta mesa.");
       }
 
+      // Snapshot only the visibility of previous anchors; don't notify players
+      // about removal of private or hidden markers.
+      const vinculadosAntes = (room.vfxPins || []).filter((p) => p.lifetime).map((p) => ({
+        id: p.id, publico: !p.private && !room.curtain &&
+          (!p.tokenId || room.tokens.some((t) => t.id === p.tokenId && t.layer !== "secreta")),
+      }));
       room.revision += 1;
       let resultado;
       try {
@@ -5741,6 +5800,12 @@ async function rotaApi(req, res, url, partes) {
       } catch (err) {
         room.revision -= 1; // ação recusada não consome revisão
         throw err;
+      }
+      let expiraram = [];
+      if (vinculadosAntes.length || (room.vfxPins || []).some((p) => p.lifetime)) {
+        room.vfxPins = vfxPersistentesAtivos(room);
+        const idsAtivos = new Set(room.vfxPins.map((p) => p.id));
+        expiraram = vinculadosAntes.filter((p) => !idsAtivos.has(p.id));
       }
       const registro = { revision: room.revision, type, ...resultado.resposta };
       if (chave) {
@@ -5757,6 +5822,9 @@ async function rotaApi(req, res, url, partes) {
       dirty = true;
       await garantirPersistido(); // confirma só depois de salvar
       broadcast(room, resultado.evento, resultado.montar);
+      if (expiraram.length && resultado.evento !== "vfx.pins")
+        broadcast(room, "vfx.pins", (m) => ehMestre(m) || (!room.curtain && expiraram.some((p) => p.publico))
+          ? { vfxPins: vfxPinsPara(m, room) } : null);
       return responderJson(res, 200, { ok: true, type, ...registro });
     }
   }
