@@ -534,7 +534,7 @@
         // O dado cego continua com o material antigo e todas as faces '?';
         // não mostra nenhuma pista visual ligada ao núcleo ou ao resultado.
         var pele = corpo.coberto && material ? skinsPorId('frontiers') : skin;
-        var tetra=real&&corpo.sides===4;
+        var tetra=real&&corpo.sides===4&&!corpo.previa;
         gl.bindTexture(gl.TEXTURE_2D,texturaGL(estado,pele,tetra?'apex-'+face.valor+(corpo.coberto?'?':''):rotulo,
           corpo.sides,tetra?marcas4(face,corpo.coberto):null));
         var dados = bufferFace(estado, corpo.sides, face);

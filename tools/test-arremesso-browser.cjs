@@ -20,11 +20,11 @@ assert.equal(new URL(origin).hostname,'127.0.0.1');
      window.throwQA=[];window.eventsQA=[];window.posesQA=[];window.afterRelease=false;
      const render=FrontiersDados3D.render;
      document.querySelector('.dados-feltro canvas').addEventListener('pointerup',()=>{
-       if(window.gravarSoltura)window.afterRelease=true;
+       if(window.gravarSoltura){window.afterRelease=true;window.releaseQA=performance.now();}
      },true);
      FrontiersDados3D.render=function(canvas,corpos,...args){
        if(afterRelease&&canvas.closest('.dados-feltro')&&corpos.length&&throwQA.length===0){
-         const {x,y,r}=corpos[0];posesQA.push({x,y,r});
+         const {x,y,r,previa,rotulo}=corpos[0];posesQA.push({x,y,r,previa,rotulo,t:performance.now()-releaseQA});
        }
        return render.call(this,canvas,corpos,...args);
      };
@@ -71,13 +71,17 @@ assert.equal(new URL(origin).hostname,'127.0.0.1');
    assert.equal(data.at(-1).value,total);
    const held=await page.evaluate(()=>posesQA);
    assert.ok(held.length>=2,JSON.stringify(held));
-   const pose=held[0];
-   assert.ok(Math.abs(pose.x-first.x)<2&&Math.abs(pose.y-first.y)<2,JSON.stringify({pose,first}));
-   assert.ok(Math.abs(pose.r-first.r)<.01,JSON.stringify({pose,first}));
-   assert.ok(held.every(h=>Math.hypot(h.x-pose.x,h.y-pose.y)<.1&&Math.abs(h.r-pose.r)<.1),JSON.stringify(held));
+   const pose=held[0],last=held.at(-1);
+   const moved=held.find(h=>Math.hypot(h.x-pose.x,h.y-pose.y)>2);
+   assert.ok(moved&&moved.t<235,JSON.stringify({moved,held}));
+   assert.ok(moved.previa&&moved.rotulo==='·','pré-movimento não mostra número');
+   assert.ok(last.x>pose.x&&last.y<pose.y,'primeiros pixels seguem o gesto');
+   assert.ok(Math.hypot(last.x-first.x,last.y-first.y)<2,JSON.stringify({pose,last,first}));
+   assert.ok(held.every(h=>Math.abs(h.r-first.r)<.01),JSON.stringify(held));
+   assert.equal(data.at(-1).value,total);
    assert.equal(await page.evaluate(()=>App.state().rolls.length),1);
    await page.locator('.dados-rolar-btn').click();await page.waitForFunction(()=>App.state().rolls.length===2);
-   console.log('PASS '+(mobile?'toque celular':'mouse desktop')+': segura, reposiciona sem rolar, sem salto ou encolhimento com atraso de 310 ms, total oficial e botão');
+   console.log('PASS '+(mobile?'toque celular':'mouse desktop')+': segura, reposiciona sem rolar, primeiro movimento em '+Math.round(moved.t)+' ms com rede atrasada 310 ms; continuidade, tamanho e total oficial');
    await context.close();
   }
  }finally{await browser.close()}

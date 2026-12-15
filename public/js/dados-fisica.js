@@ -5,7 +5,7 @@
 'use strict';
 var C=global.CANNON, G=global.FrontiersDados3D;
 if(!C||!G)return;
-var W=7.6,H=5,DT=1/120,MAX_FRAMES=510,LIMIT=64;
+var W=7.6,H=5,DT=1/120,MAX_FRAMES=510,LIMIT=64, FATOR_MASSA=.92;
 var sym=Object.create(null);
 var perfis={
   resina:{massa:1,atrito:.49,rebote:.32,giro:.38},
@@ -80,7 +80,7 @@ function simularLancamento(id,corpos,gesto){
  kinds.forEach(function(k){
    mats[k]=new C.Material(k);
    var f=perfis[k];
-   world.addContactMaterial(new C.ContactMaterial(table,mats[k],{friction:f.atrito,restitution:f.rebote}));
+   world.addContactMaterial(new C.ContactMaterial(table,mats[k],{friction:f.atrito,restitution:f.rebote+.026}));
  });
  kinds.forEach(function(a,i){kinds.slice(i).forEach(function(b){
    world.addContactMaterial(new C.ContactMaterial(mats[a],mats[b],{
@@ -113,7 +113,7 @@ function simularLancamento(id,corpos,gesto){
      return geo.vertices.findIndex(function(q){return Math.hypot(q[0]-p[0],q[1]-p[1],q[2]-p[2])<1e-8;});
    });});
    var material=perfil(c.coberto?'frontiers':c.skinId), f0=perfis[material];
-   var b=new C.Body({mass:f0.massa,material:mats[material],linearDamping:.21,angularDamping:f0.giro,
+   var b=new C.Body({mass:f0.massa*FATOR_MASSA,material:mats[material],linearDamping:.21,angularDamping:f0.giro,
      allowSleep:true,sleepSpeedLimit:.19,sleepTimeLimit:.32});
    b.addShape(new C.ConvexPolyhedron(v,f));
    var column=Math.floor(i/rows), row=i%rows;
@@ -122,21 +122,21 @@ function simularLancamento(id,corpos,gesto){
    var jitter=(rnd()-.5)*Math.min(.40,Math.max(0,H/rows-2*r-.04));
    var energy=.86+rnd()*.96;
    b.position.set(direction===1?fromEdge:W-fromEdge,lane+jitter,r+.44+rnd()*.62);
-   b.velocity.set(direction*(4.05+energy*2.65),(rnd()-.5)*4.3+bias+(H/2-lane)*.31,.24+rnd()*1.32);
+   b.velocity.set(direction*(4.22+energy*2.83),(rnd()-.5)*4.3+bias+(H/2-lane)*.31,.24+rnd()*1.32);
    b.quaternion.setFromEuler(rnd()*6.2,rnd()*6.2,rnd()*6.2);
    b.angularVelocity.set((rnd()-.5)*22,direction*(5.0+rnd()*13.5),(rnd()-.5)*17);
    if(gesto){
-     var sp=spots[i], speed=(3.1+gesto.impulso*6.5)*(.92+rnd()*.15), lateral=(rnd()-.5)*1.20;
+     var sp=spots[i], speed=(3.28+gesto.impulso*8.36)*(.92+rnd()*.15), lateral=(rnd()-.5)*1.20;
      var ux=gesto.vx, uy=-gesto.vy;
-     b.position.set(sp[0],sp[1],r+.17+gesto.impulso*.26+rnd()*.20);
-     b.velocity.set(ux*speed-uy*lateral,uy*speed+ux*lateral,.20+gesto.impulso*.95);
+     b.position.set(sp[0],sp[1],r+.14+gesto.impulso*.28+rnd()*.18);
+     b.velocity.set(ux*speed-uy*lateral,uy*speed+ux*lateral,.22+gesto.impulso*1.55);
      b.angularVelocity.set(-uy*(7+speed),ux*(7+speed),(rnd()-.5)*12);
    }
    b.addEventListener('collide',function(ev){
      if(contatos.length>=42 || (ev.body.mass>0 && b.id>ev.body.id))return;
      var velocidade=Math.abs(ev.contact.getImpactVelocityAlongNormal());
      if(!Number.isFinite(velocidade) || velocidade<.52)return;
-     var energia=Math.min(1, Math.sqrt(f0.massa)*velocidade*.13), anterior=contatos[contatos.length-1];
+     var energia=Math.min(1, Math.sqrt(b.mass)*velocidade*.13), anterior=contatos[contatos.length-1];
      var ct=ev.contact, off=ct.bi===b?ct.ri:ct.rj;
      var ponto={x:limite(b.position.x+off.x,0,W)/W,y:1-limite(b.position.y+off.y,0,H)/H};
      var item={ms:(frameAtual+1)*DT*1000,energia:energia,material:material,
@@ -223,10 +223,10 @@ function create(id,corpos,lance){var p=simulate(id,corpos,lance);return p&&repla
 // Use a self-hosted worker for those so Cannon never monopolizes dragging,
 // map/initiative rendering or scrolling in the middle of a session.
 function workerLaunch(id,corpos,lance){
- if(corpos.length<5||(corpos.length>8&&corpos.length<=18)||!global.Worker)return create(id,corpos,lance);
+ if((!lance&&(corpos.length<5||(corpos.length>8&&corpos.length<=18)))||(lance&&corpos.length<2)||!global.Worker)return create(id,corpos,lance);
  if(corpos.length>LIMIT)return null;
  var worker;
- try{worker=new Worker('/js/dados-fisica-worker.js?v=5');}
+ try{worker=new Worker('/js/dados-fisica-worker.js?v=6');}
  catch(_){return create(id,corpos,lance);}
  var real=null, failed=false, start=null, ready=false, forced=false, eventos=null;
  var ttl=setTimeout(function(){ if(!ready) fail(); },12000);

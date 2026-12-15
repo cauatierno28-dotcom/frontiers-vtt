@@ -1015,7 +1015,7 @@
       if(cancelou){c.x=d.original.x;c.y=d.original.y;}
       desenhar(performance.now());
       if(cancelou||d.dist<12||speed<Math.max(120,Math.min(a.w,a.h)*.52)||estado.rolando)return;
-      var lance={x:(c.x-a.x)/a.w,y:(c.y-a.y)/a.h,vx:v.x,vy:v.y,
+      var lance={x:(c.x-a.x)/a.w,y:(c.y-a.y)/a.h,vx:v.x,vy:v.y,indice:estado.corpos.indexOf(c),
         impulso:dentro(speed/Math.max(390,Math.min(a.w,a.h)*2.05),.18,1)};
       if(selecaoAtual().length)executarRolagem(lance);
       else if(estado.ultimaRolagem)repetirUltimaRolagem(lance);
@@ -1491,7 +1491,7 @@
       ctx.fillStyle=skin.base;ctx.fill();
       ctx.fillStyle='rgba(0,0,0,'+(1-n[2])*.55+')';ctx.fill();
       ctx.lineWidth=Math.max(.6,r*.018);ctx.strokeStyle=skin.sombra;ctx.stroke();
-      if(corpo.sides===4&&G.rotuloVertice4){
+      if(corpo.sides===4&&!corpo.previa&&G.rotuloVertice4){
         var centro=G.aplicarMatriz(m,f.centro);
         ctx.font='800 '+Math.max(5,r*.22)+'px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
         ctx.fillStyle=skin.numero;
@@ -1690,7 +1690,7 @@
   }
   function desenhar(agora) {
     if (!ctx || !largura) return;
-    var corpos=voo&&voo.projetar.pendente&&voo.espera.length?voo.espera:estado.corpos;
+    var corpos=arranque?arranque.lista:voo&&voo.projetar.pendente&&voo.espera.length?voo.espera:estado.corpos;
     var mostrandoPrevia = !estado.rolando && corpos.length > 0 && corpos.every(function (d) { return d.previa; });
     if (els.previa.hidden === mostrandoPrevia) els.previa.hidden = !mostrandoPrevia;
     ctx.clearRect(0, 0, largura, altura);
@@ -1828,9 +1828,48 @@
   function movimentoReduzido() {
     return ritmoDados === 'resultado' || !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   }
-  function arremessar(corpos, id, lance) {
+  // A resposta da mão é visual e local. Nenhuma face ou valor oficial
+  // aparece antes da resposta da mesa. A simulação parte da posição alcançada.
+  var arranque=null;
+  function mostrarArranque(lance,modo){
+    if(!lance||movimentoReduzido()||!estado.aberto||!estado.corpos.length)return;
+    var n=Math.min(estado.corpos.length-1,Math.max(0,Number(lance.indice)||0));
+    var v=Math.hypot(lance.vx,lance.vy);
+    if(!v)return;
+    var lista=estado.corpos.map(function(c){
+      return Object.assign({},c,{previa:true,rotulo:'·',fase:'voando',coberto:modo==='cega',alturaVisual:0});
+    });
+    var d=lista[n],az=areaDados(largura,altura),span=Math.min(az.w,az.h)*(.045+lance.impulso*.09);
+    var a=arranque={lista:lista,corpo:d,lance:lance,sx:d.x,sy:d.y,dx:lance.vx/v*span,
+      dy:lance.vy/v*span,inicio:performance.now(),raf:0};
+    function quadro(now){
+      if(arranque!==a||!estado.aberto)return;
+      var t=avancarArranque(a,now);
+      desenhar(now);
+      if(t<1)a.raf=requestAnimationFrame(quadro);
+    }
+    a.raf=requestAnimationFrame(quadro);
+  }
+  function avancarArranque(a,agora){
+    var t=dentro((agora-a.inicio)/138,0,1), s=1-Math.pow(1-t,2);
+    var area=areaDados(largura,altura),m=Math.min(a.corpo.r+(area.scale||0)*.078,area.w/2,area.h/2);
+    a.corpo.x=dentro(a.sx+a.dx*s,area.x+m,area.x+area.w-m);
+    a.corpo.y=dentro(a.sy+a.dy*s,area.y+m,area.y+area.h-m);
+    a.corpo.alturaVisual=Math.sin(Math.PI*t)*.11;
+    return t;
+  }
+  function encerrarArranque(continuar){
+    var a=arranque;arranque=null;
+    if(!a)return null;
+    cancelAnimationFrame(a.raf);
+    if(!continuar||!estado.aberto)return null;
+    var area=areaDados(largura,altura),d=a.corpo;
+    // Continue from the last pose that was actually shown.
+    return {espera:a.lista,lance:Object.assign({},a.lance,{x:(d.x-area.x)/area.w,y:(d.y-area.y)/area.h})};
+  }
+  function arremessar(corpos, id, lance, preparados) {
     var cego=corpos.some(function(c){return c.coberto;});
-    var espera=estado.corpos.filter(function(c){return (c.previa||lance)&&!c.amostra;}).map(function(c){
+    var espera=preparados||estado.corpos.filter(function(c){return (c.previa||lance)&&!c.amostra;}).map(function(c){
       return cego?Object.assign({},c,{coberto:true}):c;
     });
     estado.corpos = corpos;
@@ -1932,6 +1971,7 @@
       clientId: gerarClientId()
     };
 
+    mostrarArranque(opts.lance,pedido.mode);
     return Promise.resolve()
       .then(function () { return a.api('roll', pedido); })
       .then(function (resposta) {
@@ -1990,7 +2030,9 @@
             revelar(roll);
             resolve(concluir());
           };
-          arremessar(corposDoRegistro(registroVisivel, selecao), roll.id, opts.lance);
+          var arranqueFeito=encerrarArranque(true);
+          arremessar(corposDoRegistro(registroVisivel, selecao),roll.id,
+            arranqueFeito?arranqueFeito.lance:opts.lance,arranqueFeito?arranqueFeito.espera:null);
           /* Reduced-motion / sem movimento: pousa na hora. */
           if (!estado.corpos.some(function (c) { return c.fase !== 'pousado'; })) {
             var cb = aoPousarTudo; aoPousarTudo = null; if (cb) cb();
@@ -1998,6 +2040,7 @@
         });
       })
       .catch(function (erro) {
+        encerrarArranque(false);
         estado.rolando = false;
         els.total.textContent = '—';
         if (estado.aberto) mostrarPrevia();
@@ -2026,6 +2069,7 @@
   }
 
   function fechar() {
+    encerrarArranque(false);
     estado.aberto = false;
     els.fundo.hidden = true;
     els.popup.hidden = true;
