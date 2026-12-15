@@ -131,5 +131,5 @@ for(let i=0;i<48;i++){
  assert.equal(normaisD20.reduce((a,b)=>G.aplicarMatriz(dice[0].fisicaMatriz,b.normal)[2]>
     G.aplicarMatriz(dice[0].fisicaMatriz,a.normal)[2]?b:a).valor,17);
 }
-assert.ok(trocasBandeja/48>=11 && contatosBandeja/48>=8 && duracaoBandeja/48<3100);
+assert.ok(trocasBandeja/48>=11 && contatosBandeja/48>=12.2 && duracaoBandeja/48<3100);
 console.log('PASS D20: '+(trocasBandeja/48).toFixed(2)+' trocas de face, '+(contatosBandeja/48).toFixed(2)+' contatos e '+(duracaoBandeja/48/1000).toFixed(2)+' s em média.');

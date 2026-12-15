@@ -83,11 +83,11 @@ function simularLancamento(id,corpos,gesto){
    mats[k]=new C.Material(k);
    var f=perfis[k];
    world.addContactMaterial(new C.ContactMaterial(table,mats[k],{
-     friction:f.atrito*.94,restitution:f.rebote+.064
+     friction:f.atrito*.94,restitution:Math.min(.64,f.rebote+0.285)
    }));
    // The side rail returns more momentum than felt but is less grabby.
    world.addContactMaterial(new C.ContactMaterial(bumper,mats[k],{
-     friction:.25+f.atrito*.22,restitution:limite(.42+f.rebote*.43,.43,.62)
+     friction:.25+f.atrito*.22,restitution:limite(0.49+f.rebote*.43,.43,.74)
    }));
  });
  kinds.forEach(function(a,i){kinds.slice(i).forEach(function(b){
@@ -121,7 +121,7 @@ function simularLancamento(id,corpos,gesto){
      return geo.vertices.findIndex(function(q){return Math.hypot(q[0]-p[0],q[1]-p[1],q[2]-p[2])<1e-8;});
    });});
    var material=perfil(c.coberto?'frontiers':c.skinId), f0=perfis[material];
-   var b=new C.Body({mass:f0.massa*FATOR_MASSA,material:mats[material],linearDamping:.17,angularDamping:f0.giro*.90,
+   var b=new C.Body({mass:f0.massa*FATOR_MASSA,material:mats[material],linearDamping:0.18,angularDamping:f0.giro*.90,
      allowSleep:true,sleepSpeedLimit:.16,sleepTimeLimit:.35});
    b.addShape(new C.ConvexPolyhedron(v,f));
    var column=Math.floor(i/rows), row=i%rows;
@@ -138,7 +138,7 @@ function simularLancamento(id,corpos,gesto){
      var ux=gesto.vx, uy=-gesto.vy;
      if(n===1&&gesto.q)b.quaternion.set(gesto.q[0],gesto.q[1],gesto.q[2],gesto.q[3]);
      b.position.set(sp[0],sp[1],r+.14+gesto.impulso*.28+rnd()*.18);
-     b.velocity.set(ux*speed-uy*lateral,uy*speed+ux*lateral,.22+gesto.impulso*1.55);
+     b.velocity.set(ux*speed-uy*lateral,uy*speed+ux*lateral,.22+gesto.impulso*1.96);
      b.angularVelocity.set(-uy*(7+speed),ux*(7+speed),(rnd()-.5)*12);
    }
    b.addEventListener('collide',function(ev){
@@ -248,7 +248,7 @@ function workerLaunch(id,corpos,lance){
  if((!lance&&(corpos.length<5||(corpos.length>8&&corpos.length<=18)))||(lance&&corpos.length<2)||!global.Worker)return create(id,corpos,lance);
  if(corpos.length>LIMIT)return null;
  var worker;
- try{worker=new Worker('/js/dados-fisica-worker.js?v=8');}
+ try{worker=new Worker('/js/dados-fisica-worker.js?v=9');}
  catch(_){return create(id,corpos,lance);}
  var real=null, failed=false, start=null, ready=false, forced=false, eventos=null;
  var ttl=setTimeout(function(){ if(!ready) fail(); },12000);
