@@ -64,13 +64,14 @@ function gestoSeguro(g){
  if(len<.001)return null;
  return {x:limite(g.x,0,1),y:limite(g.y,0,1),vx:g.vx/len,vy:g.vy/len,impulso:limite(g.impulso,.1,1)};
 }
+function raioFisico(n){return Math.min(n===1?.60:.53,1.56/Math.sqrt(Math.max(1,n)));}
 function simularLancamento(id,corpos,gesto){
  var n=corpos.length;
  if(!n||n>LIMIT||!corpos.every(function(c){return c&&c.sides;}))return null;
  var seed=2166136261;
  for(var si=0;si<id.length;si++)seed=Math.imul(seed^id.charCodeAt(si),16777619);
  function rnd(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;}
- var r=Math.min(n===1?.60:.53,1.56/Math.sqrt(n));
+ var r=raioFisico(n);
  var world=new C.World();world.gravity.set(0,0,-17.8);world.allowSleep=true;
  world.broadphase=new C.SAPBroadphase(world); world.broadphase.useBoundingBoxes=true;
  world.solver.iterations=n>40?6:n>18?8:11;world.solver.tolerance=n>18?.0012:.0007;
@@ -225,7 +226,7 @@ function workerLaunch(id,corpos,lance){
  if(corpos.length<5||(corpos.length>8&&corpos.length<=18)||!global.Worker)return create(id,corpos,lance);
  if(corpos.length>LIMIT)return null;
  var worker;
- try{worker=new Worker('/js/dados-fisica-worker.js?v=4');}
+ try{worker=new Worker('/js/dados-fisica-worker.js?v=5');}
  catch(_){return create(id,corpos,lance);}
  var real=null, failed=false, start=null, ready=false, forced=false, eventos=null;
  var ttl=setTimeout(function(){ if(!ready) fail(); },12000);
@@ -266,7 +267,7 @@ function workerLaunch(id,corpos,lance){
  return projected;
 }
 global.FrontiersDadosFisica={create:create,launch:workerLaunch,simulate:simulate,replay:replay,
- moldura:moldura,symmetry:symmetry,limit:LIMIT,maxDuration:MAX_FRAMES*DT*1000};
+ moldura:moldura,raioFisico:raioFisico,symmetry:symmetry,limit:LIMIT,maxDuration:MAX_FRAMES*DT*1000};
 })(typeof window!=='undefined'?window:globalThis);
 
 

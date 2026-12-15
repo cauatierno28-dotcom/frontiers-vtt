@@ -17,7 +17,17 @@ assert.equal(new URL(origin).hostname,'127.0.0.1');
    const box=await canvas.boundingBox();
    const x=box.x+box.width/2,y=box.y+box.height/2;
    await page.evaluate(()=>{
-     window.throwQA=[];window.eventsQA=[];
+     window.throwQA=[];window.eventsQA=[];window.posesQA=[];window.afterRelease=false;
+     const render=FrontiersDados3D.render;
+     document.querySelector('.dados-feltro canvas').addEventListener('pointerup',()=>{
+       if(window.gravarSoltura)window.afterRelease=true;
+     },true);
+     FrontiersDados3D.render=function(canvas,corpos,...args){
+       if(afterRelease&&canvas.closest('.dados-feltro')&&corpos.length&&throwQA.length===0){
+         const {x,y,r}=corpos[0];posesQA.push({x,y,r});
+       }
+       return render.call(this,canvas,corpos,...args);
+     };
      for(const ev of ['pointerdown','pointermove','pointerup','pointercancel'])document.addEventListener(ev,e=>{if(e.target.matches('.dados-feltro canvas'))eventsQA.push([ev,e.clientX,e.clientY,e.timeStamp,e.pointerType]);},true);
      const fn=FrontiersDadosFisica.launch;
      FrontiersDadosFisica.launch=function(id,cs,gesture){
@@ -42,6 +52,12 @@ assert.equal(new URL(origin).hostname,'127.0.0.1');
    await move(x+17,y-8);await new Promise(r=>setTimeout(r,175));await end();
    assert.equal(await page.evaluate(()=>App.state().rolls.length),0,'soltar devagar não rola');
    const x1=x+17,y1=y-8;
+   await page.route('**/api/rooms/*/action',async route=>{
+     const req=route.request();
+     if(req.method()==='POST'&&req.postDataJSON()?.type==='roll')await new Promise(r=>setTimeout(r,310));
+     return route.continue();
+   });
+   await page.evaluate(()=>{window.gravarSoltura=true;});
    await start(x1,y1);
    for(let i=1;i<=3;i++)await move(x1+24*i,y1-7*i);
    await end();
@@ -53,9 +69,15 @@ assert.equal(new URL(origin).hostname,'127.0.0.1');
    assert.ok(first,JSON.stringify(data));assert.ok(first.gesture.vx>0&&first.gesture.vy<0);
    assert.ok(first.r/first.size<=.121,'dado ocupa até 24,2% da altura em diâmetro');
    assert.equal(data.at(-1).value,total);
+   const held=await page.evaluate(()=>posesQA);
+   assert.ok(held.length>=2,JSON.stringify(held));
+   const pose=held[0];
+   assert.ok(Math.abs(pose.x-first.x)<2&&Math.abs(pose.y-first.y)<2,JSON.stringify({pose,first}));
+   assert.ok(Math.abs(pose.r-first.r)<.01,JSON.stringify({pose,first}));
+   assert.ok(held.every(h=>Math.hypot(h.x-pose.x,h.y-pose.y)<.1&&Math.abs(h.r-pose.r)<.1),JSON.stringify(held));
    assert.equal(await page.evaluate(()=>App.state().rolls.length),1);
    await page.locator('.dados-rolar-btn').click();await page.waitForFunction(()=>App.state().rolls.length===2);
-   console.log('PASS '+(mobile?'toque celular':'mouse desktop')+': segura, reposiciona sem rolar, arremessa, mantém total oficial e botão');
+   console.log('PASS '+(mobile?'toque celular':'mouse desktop')+': segura, reposiciona sem rolar, sem salto ou encolhimento com atraso de 310 ms, total oficial e botão');
    await context.close();
   }
  }finally{await browser.close()}

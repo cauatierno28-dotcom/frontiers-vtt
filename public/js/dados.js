@@ -1283,7 +1283,7 @@
   /* ============================ CANVAS / FÍSICA ============================ */
   var ctx = null, largura = 0, altura = 0, dpr = 1;
 
-  function dimensionarCanvas() {
+  function dimensionarCanvas(preservarPoses) {
     if (!els.canvas || !els.feltro) return;
     var r = els.feltro.getBoundingClientRect();
     if (r.width < 10 || r.height < 10) return;
@@ -1293,7 +1293,7 @@
     els.canvas.height = Math.round(altura * dpr);
     ctx = els.canvas.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (!voo && !arrasto) {
+    if (!voo && !arrasto && preservarPoses!==true && !estado.rolando) {
       if (pouso) pouso(duracaoLancamento(pouso), estado.corpos, largura, altura);
       else distribuir(estado.corpos, largura, altura);
     }
@@ -1346,7 +1346,7 @@
       var linha=Math.floor(i/cols),qtd=Math.min(cols,n-linha*cols);
       c.x=w/2+(i%cols+.5-qtd/2)*cell;
       c.y=h/2+(linha+.5-Math.ceil(n/cols)/2)*cell;
-      c.r=Math.min(a.h*.116,34,cell*.375);
+      c.r=global.FrontiersDadosFisica ? FrontiersDadosFisica.raioFisico(n)*a.scale : Math.min(a.h*.116,34,cell*.375);
     });
   }
   function mostrarPrevia(exemplo) {
@@ -1829,7 +1829,10 @@
     return ritmoDados === 'resultado' || !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   }
   function arremessar(corpos, id, lance) {
-    var espera=estado.corpos.filter(function(c){return c.previa&&!c.amostra;});
+    var cego=corpos.some(function(c){return c.coberto;});
+    var espera=estado.corpos.filter(function(c){return (c.previa||lance)&&!c.amostra;}).map(function(c){
+      return cego?Object.assign({},c,{coberto:true}):c;
+    });
     estado.corpos = corpos;
     pouso = lancamento(String(id), corpos.length, corpos, lance);
     var animar = estado.aberto && !movimentoReduzido() && corpos.length <= 64;
@@ -1897,14 +1900,14 @@
     minhaSkin();
     var noMapa = estado.modo === 'mapa' && !opts.lance;
     if (noMapa) { if (estado.aberto) fechar(); }
-    else abrir();
+    else if (!opts.lance || !estado.aberto) abrir();
     if (estado.rolando) return Promise.reject(new Error('já há uma rolagem em andamento'));
     var a = app();
     if (!a || !a.api) {
       toast('Sem conexão com a mesa — nada foi rolado.');
       return Promise.reject(new Error('App.api indisponível'));
     }
-    if (!noMapa) dimensionarCanvas(); // física nasce com tamanho real
+    if (!noMapa) dimensionarCanvas(!!opts.lance); // o gesto não volta ao centro enquanto espera
     estado.rolando = true;
     els.skins.hidden = true;
     arrasto = null;
