@@ -94,11 +94,14 @@
   /* ---------- API de ações ---------- */
   async function api(type, payload, opts) {
     if (!session || !session.code || !session.memberId) throw new Error('Você ainda não entrou numa sala.');
-    return fetchJSON('/api/rooms/' + encodeURIComponent(session.code) + '/action', {
+    var importando = type === 'campaign.import';
+    return fetchJSON('/api/rooms/' + encodeURIComponent(session.code) + '/action' + (importando ? '?backup=1' : ''), {
       method: 'POST',
-      headers: Object.assign({'Content-Type':'application/json'},accountToken?{Authorization:'Bearer '+accountToken}:{}),
+      headers: Object.assign({'Content-Type':'application/json'},accountToken?{Authorization:'Bearer '+accountToken}:{},
+        importando ? {'X-Frontiers-Member':session.memberId} : {}),
       signal: opts && opts.signal,
-      body: JSON.stringify({ memberId: session.memberId, type: type, payload: payload || {}, clientId: uid() })
+      body: JSON.stringify({ memberId: session.memberId, type: type, payload: payload || {}, clientId: uid(),
+        boardEpoch: state && state.code === session.code ? state.boardEpoch || null : null })
     });
   }
   function act(type, payload, errMsg) { // api com toast de erro, p/ UI
@@ -225,6 +228,10 @@
         patch.walls = data.walls;
         patch.doors = data.doors;
         break;
+      case 'vision.set':
+        if (typeof data.visionShared !== 'boolean') return;
+        patch.vision = data.vision; patch.visionShared = data.visionShared;
+        break;
       case 'door.toggle':
         if (!data.door) return;
         patch.doors = (state.doors || []).map(function (door) {
@@ -257,7 +264,7 @@
     });
     var stream = es;
     ['members', 'kick', 'journal.summary', 'journal.add', 'journal.remove', 'walls.set',
-      'door.toggle', 'public', 'curtain'].forEach(function (name) {
+      'door.toggle', 'vision.set', 'public', 'curtain'].forEach(function (name) {
       stream.addEventListener(name, function (ev) {
         if (stream === es) updateFields(name, JSON.parse(ev.data));
       });

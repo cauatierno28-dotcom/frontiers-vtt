@@ -22,7 +22,7 @@
   var activeLayer = 'tokens';  // camada de trabalho do mestre: map | tokens | secret
   var tool = 'move';           // move | wall | door | erase (só mestre)
   var draft = null;            // {x,y} primeiro ponto da parede/porta
-  var visionLocal = null;      // null = segue estado/paredes; true/false = escolha do mestre
+  var sightGeometryCache = null, sightPreviewOwner = null, sightPreviewSig = null;
   var chatSeen = 0, chatInit = false, chatTo = ''; // '' = todos; id = sussurro
   var handoutsSeen = null;     // Set de ids já conhecidos (p/ pop só de pista nova)
   var secretsSeen = null;      // ids de segredos já revelados vistos (pop só na revelação)
@@ -50,7 +50,7 @@
   var fogShape = 'brush', fogPreview = false, fogManualCanvas = null, fogPaintBase = null, fogPaintKey = null;
   var fogQueue = [], fogAck = [], fogSaving = false, fogRetry = null, fogRoomKey = '', fogBackoff = 500;
   var fogRedraw = null, fogOpacity = 55;
-  var fogPrepareName = '', fogRegionBusy = false, fogRegionSig = '';
+  var fogPrepareName = '', fogReshape = null, fogRegionBusy = false, fogRegionSig = '';
   try { var alphaFog = parseInt(localStorage.getItem('fvtt:fog-opacity'), 10);
     if (Number.isFinite(alphaFog)) fogOpacity = Math.max(5, Math.min(95, alphaFog)); } catch (_) {}
 
@@ -192,9 +192,48 @@
     }).filter(Boolean);
   }
   function visionOn() {
-    if (visionLocal !== null) return visionLocal;
     if (S().vision != null) return !!S().vision;
-    return walls().length > 0; // parede desenhada = visão bloqueada p/ jogador
+    return (S().walls || []).length > 0 || (S().doors || []).length > 0;
+  }
+  function sightGeometry() {
+    var st = S();
+    if (sightGeometryCache && st.walls === sightGeometryCache.w && st.doors === sightGeometryCache.d)
+      return sightGeometryCache;
+    var ds = doors();
+    var pieces = walls().flatMap(function (w) {
+      var dx = w.x2 - w.x1, dy = w.y2 - w.y1, len = Math.hypot(dx, dy);
+      if (!len) return [];
+      var cuts = [];
+      ds.forEach(function (d) {
+        function off(x, y) { return Math.abs((x - w.x1) * dy - (y - w.y1) * dx) / len; }
+        // Recorta só portas alinhadas, nunca as que apenas cruzam a parede.
+        if (off(d.x1, d.y1) > 1 || off(d.x2, d.y2) > 1) return;
+        function project(x, y) { return ((x - w.x1) * dx + (y - w.y1) * dy) / (len * len); }
+        var a = project(d.x1, d.y1), b = project(d.x2, d.y2);
+        var l = Math.max(0, Math.min(a, b)), h = Math.min(1, Math.max(a, b));
+        if (l < h) cuts.push([l, h]);
+      });
+      if (!cuts.length) return [w];
+      cuts.sort(function (a, b) { return a[0] - b[0]; });
+      function part(a, b) { return {x1:w.x1+dx*a,y1:w.y1+dy*a,x2:w.x1+dx*b,y2:w.y1+dy*b}; }
+      var from = 0, out = [];
+      cuts.forEach(function (cut) {
+        if (cut[0] > from) out.push(part(from, cut[0]));
+        from = Math.max(from, cut[1]);
+      });
+      if (from < 1) out.push(part(from, 1));
+      return out;
+    });
+    return sightGeometryCache = { w:st.walls, d:st.doors, walls:pieces,
+      blockers:pieces.concat(ds.filter(function (d) { return !d.open; })) };
+  }
+  function tokenPublicoVisao(t) { return t.layer !== 'secreta' && t.layer !== 'secret'; }
+  function sightParty() {
+    return members().filter(function (m) { return ['jogador','player'].indexOf(m.role) >= 0; });
+  }
+  function sightRangeOf(t) {
+    var m = t && t.sightRangeM;
+    return typeof m === 'number' && m >= 1.5 && m <= 60 ? m : null;
   }
 
   /* ================= vista (pan/zoom) =================
@@ -383,7 +422,7 @@
     }
     // paredes
     ctx.lineCap = 'round';
-    walls().forEach(function (w) {
+    sightGeometry().walls.forEach(function (w) {
       ctx.strokeStyle = 'rgba(8,10,14,.9)'; ctx.lineWidth = 11;
       ctx.beginPath(); ctx.moveTo(w.x1, w.y1); ctx.lineTo(w.x2, w.y2); ctx.stroke();
       ctx.strokeStyle = '#c98a4b'; ctx.lineWidth = 5;
@@ -430,6 +469,10 @@
   }
   function visibilityPolygon(o, segs, radius) {
     var angles = [];
+    segs = segs.filter(function (s) {
+      return o.x + radius >= Math.min(s.x1, s.x2) && o.x - radius <= Math.max(s.x1, s.x2) &&
+        o.y + radius >= Math.min(s.y1, s.y2) && o.y - radius <= Math.max(s.y1, s.y2);
+    });
     segs.forEach(function (s) {
       [[s.x1, s.y1], [s.x2, s.y2]].forEach(function (p) {
         var a = Math.atan2(p[1] - o.y, p[0] - o.x);
@@ -536,7 +579,7 @@
     var btn = $('#fog-regions-btn'); btn.disabled = !visible;
     if (!visible) { panel.hidden = true; btn.setAttribute('aria-expanded', 'false'); }
     $('#fog-region-armed').hidden = !fogPrepareName;
-    if (fogPrepareName) $('#fog-region-armed-name').textContent = 'Desenhando: ' + fogPrepareName;
+    if (fogPrepareName) $('#fog-region-armed-name').textContent = (fogReshape ? 'Redesenhando: ' : 'Desenhando: ') + fogPrepareName;
     if (panel.hidden) return;
     var fog = nevoaManual(), regions = fog.regions || [], modes = new Map((fog.ops || [])
       .filter(function (op) { return op.id.indexOf('fog-region-') === 0; })
@@ -569,9 +612,16 @@
       name.append(status); li.append(name); box.append(li);
       create(li, r, mode === 'reveal' ? 'hide' : 'reveal', mode === 'reveal' ? 'Cobrir' : 'Revelar',
         mode === 'reveal' ? 'Cobrir' : 'Revelar', busy);
+      create(li, r, 'reshape', 'Redesenhar', 'Redesenhar', busy);
       create(li, r, 'rename', '✎', 'Renomear', busy);
       create(li, r, 'remove', '×', 'Excluir', busy);
     });
+  }
+  function cancelarPreparoNevoa() { fogPrepareName = ''; fogReshape = null; }
+  function modoRegiaoNevoa(id) {
+    var fog = nevoaManual();
+    var op = fog.on && (fog.ops || []).find(function (o) { return o.id === 'fog-region-' + id; });
+    return op ? op.mode : null;
   }
   function atuarRegiaoNevoa(type, payload, done) {
     if (!isMaster() || fogPreview || fogRegionBusy || fogSaving || fogQueue.length) return;
@@ -597,10 +647,28 @@
     refreshRegioesNevoa();
     var status = $('#fog-hint');
     if (status) status.textContent = fogPreview ? 'Prévia local. Saia da prévia para editar.' :
-      fogPrepareName ? ('Delimite «' + fogPrepareName + '». Salvar a região não revela nada.') :
+      fogPrepareName ? (fogReshape ? 'Trace a nova área. O recorte atual só muda ao confirmar.' :
+        ('Delimite «' + fogPrepareName + '». Salvar a região não revela nada.')) :
       fogShape === 'polygon' ? 'Marque 3 ou mais pontos e finalize (Enter).' :
       fogShape === 'rect' ? 'Arraste entre os cantos da área.' :
       fogShape === 'circle' ? 'Arraste do centro até a borda.' : 'Pincel livre · [ e ] mudam o tamanho · Alt inverte';
+    var viewer = $('#fog-sight-viewer');
+    if (viewer) {
+      viewer.hidden = !(isMaster() && fogPreview && visionOn() && !S().visionShared);
+      if (!viewer.hidden) {
+        var party = sightParty(), sig = JSON.stringify(party.map(function (m) { return [m.id,m.name]; }));
+        if (sig !== sightPreviewSig) {
+          sightPreviewSig = sig;
+          viewer.replaceChildren();
+          if (!party.length) viewer.add(new Option('Nenhum jogador na mesa', ''));
+          party.forEach(function (m) { viewer.add(new Option('Visão: ' + m.name, m.id)); });
+        }
+        if (!party.some(function (m) { return m.id === sightPreviewOwner; }))
+          sightPreviewOwner = party.length ? party[0].id : null;
+        viewer.value = sightPreviewOwner || '';
+        viewer.disabled = !party.length;
+      }
+    }
     var preview = $('#fog-preview');
     if (preview) { preview.classList.toggle('active', fogPreview); preview.setAttribute('aria-pressed', fogPreview); }
     var toggle = $('#fog-toggle');
@@ -617,7 +685,7 @@
     var key = identidadeFilaNevoa();
     if (key === fogRoomKey) return;
     clearTimeout(fogRetry); fogRetry = null; fogAck = []; fogQueue = []; fogSaving = false;
-    fogRoomKey = key; fogDraft = null; fogCursor = null; fogPrepareName = '';
+    fogRoomKey = key; fogDraft = null; fogCursor = null; cancelarPreparoNevoa();
     try { fogQueue = JSON.parse(localStorage.getItem('fvtt:fog-queue:' + key) || '[]'); }
     catch (_) { fogQueue = []; }
     if (!Array.isArray(fogQueue)) fogQueue = [];
@@ -680,7 +748,7 @@
       Math.round(Math.max(-20000, Math.min(40000, p.y)) * 10) / 10];
   }
   function pintarNevoa(p, comecar, inverter) {
-    if (!isMaster() || !fogOn || fogPreview) return;
+    if (!isMaster() || !fogOn || fogPreview || (fogRegionBusy && fogPrepareName)) return;
     var point = pontoNevoa(p);
     if (!fogDraft) {
       if (!comecar) return;
@@ -710,6 +778,22 @@
           (op.points.length < 2 || op.points[0].join(',') === op.points[1].join(',')))) { drawFog(); return; }
     if (fogPrepareName && op.kind !== 'brush') {
       var name = fogPrepareName;
+      if (fogReshape) {
+        var prev = fogReshape, sceneKey = S().fogScene;
+        if (prev.mode && !confirm('Aplicar a nova forma de «' + name + '» para todo mundo?')) { drawFog(); return; }
+        atuarRegiaoNevoa('reshape', {id:prev.id, kind:op.kind, points:op.points,
+          baseKind:prev.kind, basePoints:prev.points, baseMode:prev.mode}, function () {
+          if (S().fogScene !== sceneKey) return;
+          cancelarPreparoNevoa();
+          registrarDesfazer('ajustar a área ' + name, function () {
+            if (S().fogScene !== sceneKey) return Promise.reject(new Error('Outra cena.'));
+            return App.api('fog.region.reshape', {sceneKey:sceneKey,id:prev.id,kind:prev.kind,points:prev.points,
+              baseKind:op.kind,basePoints:op.points,baseMode:prev.mode});
+          });
+          refreshFogTools(); drawFog(); App.toast('Área ajustada.');
+        });
+        drawFog(); return;
+      }
       var id = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() :
         'room-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
       if (fogRegionBusy || fogSaving || fogQueue.length) {
@@ -739,6 +823,15 @@
     if (!fogOn || fogPreview || !isMaster()) return;
     var op = fogDraft;
     ctx.save();
+    if (fogReshape) {
+      var points = fogReshape.points.map(function (p) { return [view.x + p[0] * view.scale, view.y + p[1] * view.scale]; });
+      var a0 = points[0], a1 = points[1];
+      ctx.beginPath(); ctx.strokeStyle = '#f3bf72'; ctx.lineWidth = 2; ctx.setLineDash([4, 5]);
+      if (fogReshape.kind === 'rect') ctx.rect(a0[0], a0[1], a1[0]-a0[0], a1[1]-a0[1]);
+      else if (fogReshape.kind === 'circle') ctx.arc(a0[0],a0[1],Math.hypot(a1[0]-a0[0],a1[1]-a0[1]),0,Math.PI*2);
+      else { points.forEach(function (p,i) { if (i) ctx.lineTo(p[0],p[1]); else ctx.moveTo(p[0],p[1]); }); ctx.closePath(); }
+      ctx.stroke(); ctx.setLineDash([]);
+    }
     if (fogShape === 'brush' && fogCursor) {
       var centro = fogCursor.point;
       ctx.beginPath();
@@ -774,7 +867,7 @@
     fogOn = !!on && isMaster();
     if (mode && mode !== fogMode) { fogMode = mode; fogDraft = null; }
     if (fogOn) { if (measureOn) setMeasure(false); if (pingOn) setPing(false); if (drawOn) setDraw(false); }
-    if (!fogOn) { fogDraft = null; fogCursor = null; fogPreview = false; fogPrepareName = ''; }
+    if (!fogOn) { fogDraft = null; fogCursor = null; fogPreview = false; cancelarPreparoNevoa(); }
     var tools = $('#fog-tools'); if (tools) tools.hidden = !fogOn;
     var btn = $('#fog-btn');
     if (btn) { btn.classList.toggle('active', fogOn); btn.setAttribute('aria-pressed', fogOn); }
@@ -808,23 +901,27 @@
     desenharGuiaNevoa(ctx);
   }
   function desenharVisaoDinamica(ctx, r) {
-    var segs = walls().concat(doors().filter(function (d) { return !d.open; }));
-    if (!segs.length && isMaster()) return;
-    var toks = (S().tokens || []).filter(function (t) { return t.layer !== 'secret'; });
-    // Sigilo: jogador só enxerga pelo token dele; sem token próprio, nada
-    // de revelar pelo token dos outros. Espectador acompanha a cena pública.
-    var origins = (isMaster() || isSpectator()) ? toks
-      : toks.filter(function (t) { return t.ownerId === me().id; });
+    var segs = sightGeometry().blockers;
+    var gm = isMaster() && !fogPreview;
+    var toks = (S().tokens || []).filter(tokenPublicoVisao);
+    var party = new Set(sightParty().map(function (m) { return m.id; }));
+    var shared = S().visionShared === true;
+    var origins = gm ? toks : toks.filter(function (t) {
+      if (isMaster() && fogPreview && !shared) return party.has(t.ownerId) && t.ownerId === sightPreviewOwner;
+      return ((isSpectator() || shared) && party.has(t.ownerId)) ||
+        (!isMaster() && !isSpectator() && t.ownerId === me().id);
+    });
     origins = origins.map(function (t) {
-      var p = posExibida(t), luz = lightOf(t);
-      return { x: p.x, y: p.y, luz: luz && luz.on ? luz : null };
+      var p = posExibida(t), luz = lightOf(t), sight = sightRangeOf(t);
+      return { x: p.x, y: p.y, range: sight === null ? null : alcanceLuz({rangeM:sight}),
+        luz: sight === null && luz && luz.on ? luz : null };
     });
     var radiusPadrao = Math.max(grid().size * 9, 480);
-    ctx.fillStyle = isMaster() ? 'rgba(6,12,10,.34)' : 'rgba(4,10,8,.90)';
+    ctx.fillStyle = gm ? 'rgba(6,12,10,.34)' : 'rgb(4,10,8)';
     ctx.fillRect(0, 0, r.width, r.height);
     ctx.globalCompositeOperation = 'destination-out';
     origins.forEach(function (t) {
-      var radius = t.luz ? Math.max(alcanceLuz(t.luz), grid().size * 1.5) : radiusPadrao;
+      var radius = t.range || (t.luz ? Math.max(alcanceLuz(t.luz), grid().size * 1.5) : radiusPadrao);
       var poly = visibilityPolygon(t, segs, radius);
       ctx.beginPath();
       poly.forEach(function (p, i) {
@@ -845,7 +942,7 @@
         });
         ctx.closePath();
       }
-      var grad = ctx.createRadialGradient(cx, cy, 10, cx, cy, radius * view.scale);
+      var grad = ctx.createRadialGradient(cx, cy, Math.min(10, radius * view.scale * .2), cx, cy, radius * view.scale);
       grad.addColorStop(0, 'rgba(0,0,0,1)'); grad.addColorStop(.78, 'rgba(0,0,0,.96)');
       grad.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = grad; ctx.fill();
@@ -863,7 +960,7 @@
     if (S().curtain && !isMaster()) return [];
     return (S().tokens || []).filter(function (t) {
       var l = lightOf(t);
-      return l && l.on && (isMaster() || t.layer !== 'secret');
+      return l && l.on && (isMaster() && !fogPreview || tokenPublicoVisao(t));
     }).map(function (t) {
       var pos = posExibida(t), luz = lightOf(t);
       return { x: pos.x, y: pos.y, radius: alcanceLuz(luz), id: t.id, luz: luz };
@@ -887,7 +984,7 @@
     var agora = typeof t === 'number' ? t : performance.now();
     var semMovimento = window.matchMedia &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    var segs = walls().concat(doors().filter(function (d) { return !d.open; }));
+    var segs = sightGeometry().blockers;
     // escurece o resto de leve (mestre vê um pouco mais)
     ctx.fillStyle = isMaster() ? 'rgba(8,4,20,.30)' : 'rgba(6,3,18,.46)';
     ctx.fillRect(0, 0, r.width, r.height);
@@ -1691,8 +1788,8 @@
       'Não consegui mexer na tocha.').then(function () {
         registrarDesfazer(rotulo + ' de ' + (t.name || 'token'), function () {
           return App.api('token.light', antes
-            ? { tokenId: t.id, on: antes.on, radius: antes.radius }
-            : { tokenId: t.id, on: false });
+            ? Object.assign({ tokenId:t.id }, antes)
+            : { tokenId:t.id, on:false, remove:true });
         });
       }).catch(function () {});
   }
@@ -1705,7 +1802,8 @@
     if (!lightOpen || !canLight(t)) { panel.hidden = true; lightSig = ''; return; }
     var luz = lightOf(t) || { on: false, radius: 4, rangeM: 6, angle: 360,
       direction: 0, edge: 'suave', kind: 'tocha' };
-    var sig = t.id + '|' + JSON.stringify(luz) + '|' + (t.heightM || 0);
+    var sightRange = sightRangeOf(t);
+    var sig = t.id + '|' + JSON.stringify(luz) + '|' + (t.heightM || 0) + '|' + sightRange + '|' + isMaster();
     panel.hidden = false;
     if (sig === lightSig) return;
     lightSig = sig;
@@ -1754,9 +1852,19 @@
             return esc(o.nome) + ' a ' + o.m.toFixed(1).replace('.', ',') + ' m';
           }).join(' · ') + '</p>'
         : '') +
-      '<p class="light-note">' + (luz.on
-        ? 'Acesa: revela ao redor e parede corta a luz. Com a visão dinâmica do mestre, jogador só vê o que o token dele ilumina.'
-        : 'Apagada. Acende pra iluminar ao redor do token.') + '</p>';
+      '<p class="light-note">A luz ilumina o mapa; paredes e portas fechadas cortam o feixe. A névoa manual continua por cima.</p>' +
+      (isMaster() ? '<form id="token-sight-form"><label class="light-slider">Visão própria (m) ' +
+        '<input type="number" id="token-sight-range" min="1.5" max="60" step="0.1" placeholder="Automática" value="' +
+        (sightRange === null ? '' : sightRange) + '"></label>' +
+        '<button class="btn small" type="submit">Salvar visão</button>' +
+        '<p class="light-note">Funciona com a Visão dinâmica ligada. Preencha para separar a visão da tocha; deixe vazio para manter o modo anterior.</p></form>' : '');
+    on('token-sight-form', 'submit', function (ev) {
+      ev.preventDefault();
+      var input = $('#token-sight-range');
+      var value = input.value === '' ? null : input.valueAsNumber;
+      App.act('token.move', { id:t.id, sightRangeM:value }, 'Não consegui salvar a visão.')
+        .then(function () { App.toast('Alcance de visão salvo.'); }).catch(function () {});
+    });
     function enviar(extra, rotulo) {
       ajustarLuz(Object.assign({}, luz, extra, { on: true }), rotulo);
     }
@@ -5515,8 +5623,8 @@
   function exportSectionHtml() {
     if (!pluginOn('export') || !isMaster()) return '';
     return '<section class="hub-section"><h3>📦 Campanha</h3>' +
-      '<p class="muted" style="margin:.2rem 0">Exporta mapa, tokens, fichas, pistas, loja e plugins. ' +
-      'Sem senha, sem sessão, sem chat, sem sussurro e sem nota pessoal.</p>' +
+      '<p class="muted" style="margin:.2rem 0">Exporta cenas prontas, o retorno da última troca, fila da trilha, fichas, pistas, loja e plugins. ' +
+      'Só para o mestre: o arquivo inclui a névoa e conteúdo secreto da campanha. Não inclui senha, sessão, chat nem nota pessoal.</p>' +
       '<div class="hub-row"><button type="button" class="btn primary" id="campaign-export">Exportar campanha</button>' +
       fileBtn('campaign-import-file', 'Importar campanha', 'application/json,.json') + '</div>' +
       '<p class="muted" style="margin:.2rem 0">Importar substitui o conteúdo desta mesa. Pessoas são ligadas pelo nome e papel.</p></section>';
@@ -5524,25 +5632,29 @@
   function wireExport() {
     on('campaign-export', 'click', async function () {
       try {
-        var r = await App.act('campaign.export', {}, 'Não consegui exportar a campanha.');
-        var blob = new Blob([JSON.stringify(r.campaign, null, 2)], { type: 'application/json' });
+        var r = await App.api('campaign.export', {});
+        var blob = new Blob([JSON.stringify(r.campaign)], { type: 'application/json' });
         var a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
         a.download = 'frontiers-campanha-' + (App.roomCode() || 'mesa') + '.json';
         a.click();
         setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
         App.toast('📦 Campanha exportada!');
-      } catch (e) {}
+      } catch (e) { App.toast(e.message || 'Não consegui exportar a campanha.'); }
     });
     on('campaign-import-file', 'change', async function (ev) {
       var f = ev.target.files[0]; if (!f) return;
+      var importRoom = App.roomCode(), importEpoch = S().boardEpoch;
       try {
+        if (f.size > 72 * 1024 * 1024) { App.toast('Arquivo maior que 72 MiB.'); return; }
         var campaign = JSON.parse(await f.text());
-        if (!campaign || campaign.format !== 'frontiers-campaign') {
+        if (!campaign || campaign.format !== 'frontiers-campaign' || [1,2].indexOf(campaign.version) < 0) {
           App.toast('Arquivo de campanha inválido.'); return;
         }
         var conta = function (k) { return Array.isArray(campaign[k]) ? campaign[k].length : 0; };
         var previa = 'Prévia do backup:\n' +
+          (campaign.version === 1 ? '• backup antigo: mantém as cenas prontas já salvas nesta mesa\n' :
+            '• ' + conta('preparedScenes') + ' cena(s) pronta(s)\n') +
           '• ' + conta('tokens') + ' token(s)\n' +
           '• ' + conta('handouts') + ' pista(s)\n' +
           '• ' + conta('props') + ' prop(s)\n' +
@@ -5552,18 +5664,21 @@
         if (!confirm(previa)) return;
         try { // ponto de restauração antes de substituir
           var atual = await App.act('campaign.export', {}, 'Não consegui baixar o ponto de restauração.');
-          var blobR = new Blob([JSON.stringify(atual.campaign, null, 2)], { type: 'application/json' });
+          var blobR = new Blob([JSON.stringify(atual.campaign)], { type: 'application/json' });
           var aR = document.createElement('a');
           aR.href = URL.createObjectURL(blobR);
           aR.download = 'frontiers-restauracao-' + (App.roomCode() || 'mesa') + '.json';
           aR.click();
           setTimeout(function () { URL.revokeObjectURL(aR.href); }, 4000);
         } catch (e) { App.toast('Sem ponto de restauração, importação cancelada.'); return; }
-        await App.act('campaign.import', { campaign: campaign }, 'Não consegui importar essa campanha.');
+        if (App.roomCode() !== importRoom || S().boardEpoch !== importEpoch) {
+          App.toast('A cena mudou durante o backup. Importação cancelada.'); return;
+        }
+        await App.api('campaign.import', { campaign: campaign });
         App.toast('📦 Campanha importada!');
         if (App.refresh) await App.refresh();
         buildHub(true);
-      } catch (e) { App.toast('Arquivo de campanha inválido.'); }
+      } catch (e) { App.toast(e.status ? e.message : 'Não consegui ler ou importar o arquivo.'); }
     });
   }
   var combatKey = null, combatMarkup = null, turnAnnouncement = null, turnRoom = null;
@@ -5618,12 +5733,78 @@
       '<p class="muted" style="margin:.2rem 0">Esconde toda a interface nesta tela, sem mostrar código nem controles. Esc sai.</p>' +
       '<div class="hub-row"><button type="button" class="btn primary" id="hub-live-on">Entrar na tela limpa</button></div></section>';
   }
+  var cenaProntaOcupada = false;
+  function cenasProntasHtml(st) {
+    var dados = st.preparedScenes;
+    if (!dados || !isMaster()) return '';
+    return '<section class="hub-section ready-scenes"><h3>Cenas prontas</h3>' +
+      '<p class="muted">Guarde mapa, tokens, névoa e visão. Ao abrir, a cena atual fica disponível em Voltar. Fichas e chat continuam.</p>' +
+      '<form id="ready-scene-form"><label for="ready-scene-name">Nome da cena</label>' +
+      '<div class="hub-row"><input id="ready-scene-name" maxlength="64" required placeholder="Ex.: Taverna da Ponte">' +
+      '<button type="submit" class="btn primary">Salvar montagem atual</button></div>' +
+      '<label><input type="checkbox" id="ready-scene-with-music"> Guardar a fila de música também (abre pausada)</label></form>' +
+      (dados.canReturn ? '<button type="button" class="btn ghost" id="ready-scene-back">Voltar à montagem anterior</button>' : '') +
+      (dados.scenes?.length ? '<ul class="ready-scene-list">' + dados.scenes.map(function (c) {
+        return '<li><div><strong>' + esc(c.name) + '</strong><small>' +
+          (c.id === dados.activeId ? 'Nesta mesa · ' : '') + (c.hasMap ? 'Mapa' : 'Sem imagem') + (c.hasTrilha ? ' · Trilha' : '') + ' · ' +
+          c.tokens + (c.tokens === 1 ? ' token' : ' tokens') + '</small></div>' +
+          '<button type="button" class="btn small" data-ready-scene-open="' + esc(c.id) +
+          '" aria-label="' + esc('Abrir ' + c.name) + '">Abrir</button>' +
+          '<button type="button" class="btn small ghost" data-ready-scene-remove="' + esc(c.id) +
+          '" aria-label="' + esc('Remover cópia de ' + c.name) + '">Remover</button></li>';
+      }).join('') + '</ul>' : '<p class="muted">Nenhuma cena salva nesta mesa ainda.</p>') + '</section>';
+  }
+  function wireCenasProntas() {
+    var st = S(), dados = st.preparedScenes, sec = $('.ready-scenes');
+    if (!sec || !dados || !isMaster()) return;
+    function run(type, payload, feedback) {
+      if (cenaProntaOcupada) return;
+      if (fogDraft || fogPrepareName || fogSaving || fogRegionBusy || fogQueue.length || fogAck.length) {
+        App.toast('Aguarde a névoa ser salva antes de usar as cenas prontas.'); return;
+      }
+      cenaProntaOcupada = true;
+      $$('button', sec).forEach(function (b) { b.disabled = true; });
+      App.api(type, payload).then(function () {
+        return App.refresh().catch(function () {});
+      }).then(function () {
+        buildHub(true); App.toast(feedback);
+      }).catch(function (e) { App.toast(e.message || 'Não consegui atualizar as cenas.'); })
+        .finally(function () {
+          cenaProntaOcupada = false;
+          $$('button', sec).forEach(function (b) { b.disabled = false; });
+        });
+    }
+    on('ready-scene-form', 'submit', function (event) {
+      event.preventDefault();
+      var nome = $('#ready-scene-name').value.trim();
+      if (!nome) { App.toast('Dê um nome para a cena.'); return; }
+      run('scene.save', { name: nome, withMusic: $('#ready-scene-with-music').checked }, 'Cena salva nesta mesa.');
+    });
+    $$('[data-ready-scene-open]', sec).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var c = dados.scenes.find(function (z) { return z.id === b.dataset.readySceneOpen; });
+        if (c && confirm('Abrir "' + c.name + '" para a mesa inteira? A montagem atual ficará em Voltar.'))
+          run('scene.open', { id: c.id }, 'Cena aberta para a mesa.');
+      });
+    });
+    on('ready-scene-back', 'click', function () {
+      if (confirm('Voltar à montagem anterior para todos? A atual fica guardada no lugar dela.'))
+        run('scene.return', {}, 'Montagem anterior recuperada.');
+    });
+    $$('[data-ready-scene-remove]', sec).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var c = dados.scenes.find(function (z) { return z.id === b.dataset.readySceneRemove; });
+        if (c && confirm('Remover a cópia salva de "' + c.name + '"? O que está no mapa não muda.'))
+          run('scene.remove', { id: c.id }, 'Cópia salva removida.');
+      });
+    });
+  }
   function buildHub(force) {
     var st = S(), master = isMaster();
-    var sig = JSON.stringify([master, isSpectator(), members().map(function (m) { return m.id + m.role + m.online; }),
+    var sig = JSON.stringify([master, st.preparedScenes || null, isSpectator(), members().map(function (m) { return m.id + m.role + m.online; }),
       (st.handouts || []).map(function (h) { return h.id + clueKind(h) + JSON.stringify(h.revealedTo || []); }),
       (st.secrets || []).map(function (s) { return s.id + (s.revealed ? '1' : '0'); }),
-      st.curtain, normWeather(st.weather), weatherOn, JSON.stringify(st.calendar || null), JSON.stringify(st.journal || null), st.public, grid(), activeLayer, tool, visionOn(),
+      st.curtain, normWeather(st.weather), weatherOn, JSON.stringify(st.calendar || null), JSON.stringify(st.journal || null), st.public, grid(), activeLayer, tool, visionOn(), st.visionShared,
       !!(st.music && (st.music.url || st.music.src || typeof st.music === 'string')), JSON.stringify(st.shop || {}), meuDinheiro(), !!(st.ambience && st.ambience.url), st.ambience && st.ambience.name, propStyle, selectedId, selectedPropId,
       JSON.stringify(st.plugins || {}), JSON.stringify(st.bestiary || []), JSON.stringify(st.worldMap || null), JSON.stringify(st.history || []), JSON.stringify(st.abilities || []), JSON.stringify(st.abilityUses || []), JSON.stringify(st.equipment || []), JSON.stringify(st.bestiary || []), JSON.stringify(st.sheets || {}),
       App.account ? (App.account() ? App.account().id + ':' + (App.account().library || []).map(function (i) { return i.id + i.name; }).join(',') : 'sem-conta') : 'sem-conta']);
@@ -5636,6 +5817,7 @@
     var g = grid(), pub = st.public || {};
     var html = '';
 
+    if (master) html += cenasProntasHtml(st);
     html += pluginsSectionHtml();
     if (master && pluginOn('ambush')) {
       var escondidos = (S().tokens || []).filter(function (t) { return t.layer === 'secreta'; }).length;
@@ -5738,6 +5920,7 @@
       html += '<section class="hub-section"><h3>Mestre</h3>' +
         switchRow('hub-curtain', 'Cortina', 'Esconde a cena dos jogadores enquanto você prepara', !!st.curtain) +
         switchRow('hub-vision', 'Visão dinâmica', 'Paredes e portas fechadas bloqueiam a visão dos jogadores', visionOn()) +
+        switchRow('hub-vision-shared', 'Visão do grupo', 'Com a visão dinâmica ligada, jogadores compartilham a visão dos tokens do grupo. A névoa manual tem prioridade.', st.visionShared === true) +
         '</section>';
 
       html += '<section class="hub-section"><h3>Mapa</h3><div class="hub-row">' +
@@ -5760,7 +5943,7 @@
 
       html += '<section class="hub-section"><h3>Paredes e portas</h3>' +
         segRow('hub-tool', [['move', 'Mover'], ['wall', 'Parede'], ['door', 'Porta'], ['erase', 'Apagar']], tool) +
-        '<p class="muted" style="margin:.2rem 0">Parede/porta: toca em dois pontos do mapa. Apagar: toca numa parede ou porta. Jogador abre e fecha porta tocando nela.</p>' +
+        '<p class="muted" style="margin:.2rem 0">Parede e porta: marque dois pontos. Se a porta ficar junto da parede, ela encaixa e abre um vão. Jogador abre e fecha tocando nela.</p>' +
         '<div class="hub-row"><button type="button" class="btn danger" id="hub-walls-clear">Apagar todas as paredes</button></div></section>';
 
       html += '<section class="hub-section"><h3>Clima</h3>' +
@@ -6042,14 +6225,13 @@
   }
   function sendWalls(nextWalls, nextDoors) {
     return App.act('walls.set', {
-      walls: nextWalls, doors: nextDoors != null ? nextDoors : (S().doors || []),
-      vision: visionOn()
+      walls: nextWalls, doors: nextDoors != null ? nextDoors : (S().doors || [])
     }, 'Não consegui salvar as paredes.');
   }
 
   var pendingTokenPhoto = null, pendingHandoutImage = null;
   var HUB_GROUPS = [
-    ['Cena', /mapa|mestre|cortina|névoa|terreno|clima|calendário|pista|segredo|emboscada|live|grade|parede/i],
+    ['Cena', /cenas prontas|mapa|mestre|cortina|névoa|terreno|clima|calendário|pista|segredo|emboscada|live|grade|parede/i],
     ['Personagens', /ficha|equipamento|mochila|fome|nível|habilidade|árvore|npc|bestiário|token|condi/i],
     ['Combate', /iniciativa|combate|reação|movimento|crítico|dado|macro/i],
     ['Efeitos', /vfx|efeito|gerador|enquete/i],
@@ -6154,6 +6336,7 @@
     });
     wirePlugins();
     wireWorldMap();
+    wireCenasProntas();
     wireSearch();
     wireExport();
     wireSkillTree();
@@ -6249,9 +6432,10 @@
         .catch(function () {});
     });
     on('hub-vision', 'click', function () {
-      visionLocal = !visionOn();
-      sendWalls(S().walls || []).catch(function () {});
-      drawFog(); buildHub(true);
+      App.act('vision.set', {on:!visionOn()}, 'Não consegui atualizar a visão.').catch(function () {});
+    });
+    on('hub-vision-shared', 'click', function () {
+      App.act('vision.set', {shared:S().visionShared !== true}, 'Não consegui atualizar a visão do grupo.').catch(function () {});
     });
     on('hub-map-file', 'change', importMap);
     on('hub-map-clear', 'click', function () { sendMap({ image: null }).catch(function () {}); });
@@ -6720,6 +6904,23 @@
     var qx = s.x1 + t * dx, qy = s.y1 + t * dy;
     return Math.hypot(p.x - qx, p.y - qy);
   }
+  function alinharPorta(segment) {
+    var best = Math.min(28, 12 / view.scale), out = segment;
+    walls().forEach(function (w) {
+      var dx = w.x2 - w.x1, dy = w.y2 - w.y1, len2 = dx * dx + dy * dy;
+      if (len2 < 144) return;
+      function closest(x, y) {
+        var t = Math.max(0, Math.min(1, ((x - w.x1) * dx + (y - w.y1) * dy) / len2));
+        return {x:w.x1+t*dx,y:w.y1+t*dy};
+      }
+      var a = closest(segment.x1, segment.y1), b = closest(segment.x2, segment.y2);
+      var dist = Math.max(Math.hypot(a.x-segment.x1, a.y-segment.y1), Math.hypot(b.x-segment.x2, b.y-segment.y2));
+      if (dist < best && Math.hypot(b.x-a.x, b.y-a.y) >= 12) {
+        best = dist; out = {x1:a.x,y1:a.y,x2:b.x,y2:b.y};
+      }
+    });
+    return out;
+  }
   function stageTap(p) { // ferramentas do mestre
     if (!isMaster() || tool === 'move') return false;
     if (tool === 'erase') {
@@ -6729,7 +6930,7 @@
       ws.forEach(function (w, i) { var s = seg(w); if (s) { var d = distToSeg(p, s); if (d < wd) { wd = d; wi = i; } } });
       var di = -1, dd = 1e9;
       doors().forEach(function (d, i) { var dist = distToSeg(p, d); if (dist < dd) { dd = dist; di = i; } });
-      if (wd < tol && wd <= dd) sendWalls(ws.filter(function (_, i) { return i !== wi; })).catch(function () {});
+      if (wd < tol && wd + 0.1 < dd) sendWalls(ws.filter(function (_, i) { return i !== wi; })).catch(function () {});
       else if (dd < tol) sendWalls(ws, ds.filter(function (_, i) { return i !== di; })).catch(function () {});
       else App.toast('Nada pra apagar aí.');
       return true;
@@ -6742,7 +6943,7 @@
       sendWalls((S().walls || []).concat([segment])).catch(function () {});
       draft = { x: segment.x2, y: segment.y2 }; // continua a parede em cadeia; Esc/toque em Mover encerra
     } else {
-      var door = Object.assign({ id: 'door-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), open: false }, segment);
+      var door = Object.assign({ id: 'door-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), open: false }, alinharPorta(segment));
       sendWalls(S().walls || [], (S().doors || []).concat([door])).catch(function () {});
     }
     drawMap();
@@ -7081,17 +7282,29 @@
   }
 
   /* ================= montagem ================= */
-  var renderRAF = null, ultimaMascara = null;
+  var renderRAF = null, ultimaMascara = null, boardKeyLocal = null;
   function render(state, reason) {
     // Reocultar é urgente tanto em uma atualização isolada de névoa como
     // em um snapshot de reconexão. O mapa inteiro ainda pode esperar o RAF.
     if (state && !$('#table').hidden) {
+      var boardKey = state.code + ':' + (state.boardEpoch || '');
+      if (boardKeyLocal !== null && boardKeyLocal !== boardKey) {
+        cancelTokenDrag();cancelarMiraVfx();
+        propDragging = textDrag = areaDrag = null;
+        selectedId = selectedPropId = selectedAreaId = tapMoveId = null;
+        draft = fogDraft = drawDraft = measureDraft = ruler = presetArea = null;
+        conditionOpen = hpOpen = lightOpen = npcOpen = false;
+        undoStack = []; atualizarUndo();
+        Object.keys(tokenEls).forEach(function (k) { tokenEls[k]._anim = tokenEls[k]._pos = null; });
+        if (fogOn) setFog(false);
+      }
+      boardKeyLocal = boardKey;
       if (isMaster()) { restaurarFilaNevoa(); nevoaConfirmada(); }
-      var mascara = [state.code, state.fog, state.map, state.curtain, state.walls, state.doors, state.vision];
+      var mascara = [state.code, state.fog, state.map, state.curtain, state.walls, state.doors, state.vision, state.visionShared, state.tokens, state.members];
       if (reason === 'fog' || !ultimaMascara || mascara.some(function (value, i) { return value !== ultimaMascara[i]; })) {
+        if (fogOn) refreshFogTools();
         drawFog();
         ultimaMascara = mascara;
-        if (fogOn) refreshFogTools();
       }
     }
     if (window.FrontiersPoderes) window.FrontiersPoderes.stateChanged(state, reason);
@@ -7220,7 +7433,11 @@
           toggleDrawer('initiative');
         }).catch(function () {});
     });
-    wireNavButton($('#fog-btn'), function () { cancelarMiraVfx();setFog(!fogOn); });
+    wireNavButton($('#fog-btn'), function () {
+      cancelarMiraVfx();
+      if (!fogOn && openedDrawer) openDrawer(null);
+      setFog(!fogOn);
+    });
     wireNavButton($('#vfx-aim-cancel'),cancelarMiraVfx);
     $$('[data-fog-mode]').forEach(function (b) {
       wireNavButton(b, function () { setFog(true, b.getAttribute('data-fog-mode')); });
@@ -7237,7 +7454,7 @@
     });
     $('#fog-shape').addEventListener('change', function (ev) {
       if (ev.target.value === 'brush' && fogPrepareName) {
-        fogPrepareName = ''; App.toast('Preparação cancelada. Pincel livre ativo.');
+        cancelarPreparoNevoa(); App.toast('Preparação cancelada. Pincel livre ativo.');
       }
       mudarFormaNevoa(ev.target.value);
     });
@@ -7252,15 +7469,21 @@
       if (!isMaster() || fogPreview || fogRegionBusy || fogSaving || fogQueue.length) return;
       var name = $('#fog-region-name').value.trim();
       if (!name) { $('#fog-region-name').focus(); return; }
-      fogPrepareName = name;
+      fogReshape = null; fogPrepareName = name;
       mudarFormaNevoa(fogShape === 'brush' ? 'rect' : fogShape);
     });
-    $('#fog-region-cancel').addEventListener('click', function () { fogPrepareName = ''; cancelarRascunhoNevoa(); });
+    $('#fog-region-cancel').addEventListener('click', function () { cancelarPreparoNevoa(); cancelarRascunhoNevoa(); });
     $('#fog-region-list').addEventListener('click', function (ev) {
       var button = ev.target.closest('[data-region-action]'); if (!button) return;
       var id = button.dataset.regionId, action = button.dataset.regionAction;
       if (action === 'reveal' || action === 'hide') atuarRegiaoNevoa('toggle', { id: id, reveal: action === 'reveal' });
-      else if (action === 'rename') {
+      else if (action === 'reshape') {
+        if (!isMaster() || fogPreview || fogRegionBusy || fogSaving || fogQueue.length) return;
+        var area = (nevoaManual().regions || []).find(function (r) { return r.id === id; });
+        if (!area) return;
+        fogReshape = Object.assign({mode:modoRegiaoNevoa(id)}, area);
+        fogPrepareName = area.name; mudarFormaNevoa(area.kind);
+      } else if (action === 'rename') {
         var region = (nevoaManual().regions || []).find(function (r) { return r.id === id; });
         var name = region && prompt('Novo nome da região', region.name);
         if (name && name.trim() && name.trim() !== region.name) atuarRegiaoNevoa('rename', { id: id, name: name.trim() });
@@ -7269,7 +7492,11 @@
     wireNavButton($('#fog-finish'), concluirNevoa);
     wireNavButton($('#fog-preview'), function () {
       if (!isMaster()) return;
-      fogPreview = !fogPreview; fogDraft = null; fogPrepareName = ''; setFog(true);
+      fogPreview = !fogPreview; fogDraft = null; cancelarPreparoNevoa(); setFog(true);
+    });
+    on('fog-sight-viewer', 'change', function (ev) {
+      if (!isMaster() || !fogPreview) return;
+      sightPreviewOwner = ev.target.value || null; drawFog();
     });
     wireNavButton($('#fog-toggle'), function () {
       if (!isMaster() || fogPreview || fogSaving || fogQueue.length) return;

@@ -60,7 +60,7 @@ const DATA_FILE = arquivoDados(DATA_DIR);
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
 const VERSION = "1.0.0";
-const RELEASE = "v94";
+const RELEASE = "v96";
 const PRE_UPGRADE_DB = path.join(DATA_DIR,"frontiers-v2.pre-v88.json");
 let backupBeforeUpgrade = false;
 async function protectUpgrade(){
@@ -84,6 +84,8 @@ async function protectUpgrade(){
 const FORMAT = "frontiers-v2";
 
 const MAX_BODY = 16 * 1024 * 1024; // mapa/handout podem vir como dataURL
+const MAX_BACKUP = 72 * 1024 * 1024;
+let lendoBackupGrande = false;
 const MAX_CHAT = 1000;
 const MAX_ROLLS = 1000;
 const MAX_MEMBERS = 100;
@@ -166,6 +168,7 @@ function novaSala(name, pub) {
     curtain: false,
     curtainSinceRevision: null,
     map: null, // {image, grid:{size,offsetX,offsetY,visible}}
+    preparedScenes: [], sceneReturn: null, activePreparedSceneId: null, boardEpoch: null,
     tokens: [], // {id, layer:"publica"|"secreta", ownerId, x, y, ...}
     walls: [], // {x1,y1,x2,y2}
     doors: [], // {id,x,y,open}
@@ -1060,7 +1063,7 @@ const FOG_REGION_PREFIX = "fog-region-";
 const FOG_SCENE_COUNT = 100;
 const FOG_ARCHIVE_POINTS = 240000;
 const chaveNevoaCena = (value) => typeof value === "string" &&
-  /^(principal|map-[a-f0-9]{32}|reg-[a-zA-Z0-9_-]{8,80})$/.test(value) ? value : null;
+  /^(principal|map-[a-f0-9]{32}|reg-[a-zA-Z0-9_-]{8,80}|scene-[a-f0-9-]{36})$/.test(value) ? value : null;
 function chaveNevoaImagem(image) {
   return typeof image === "string" && image
     ? "map-" + crypto.createHash("sha256").update(image).digest("hex").slice(0, 32)
@@ -2039,13 +2042,18 @@ function removerVfxDoMapa(room) {
 // chat, sussurro, rolagem ou nota pessoal de diário.
 function exportarCampanha(room) {
   return {
-    format: "frontiers-campaign", version: 1, exportedAt: now(),
+    format: "frontiers-campaign", version: 2, exportedAt: now(),
     name: room.name,
     members: room.members.filter((m) => !m.kicked)
       .map((m) => ({ id: m.id, name: m.name, role: m.role })),
     map: clone(room.map ?? null), tokens: clone(room.tokens || []),
+    preparedScenes: clone(listaCenas(room)),
+    activePreparedSceneId: room.activePreparedSceneId ?? null,
+    sceneReturn: clone(room.sceneReturn ?? null),
+    trilha: trilhaPausadaDaCena(room),
     vfxPins: vfxPersistentesAtivos(room),
     walls: clone(room.walls || []), doors: clone(room.doors || []),
+    vision: typeof room.vision === "boolean" ? room.vision : null, visionShared: room.visionShared === true,
     handouts: clone(room.handouts || []), secrets: clone(normalizarSegredos(room.secrets)),
     sheets: clone(room.sheets || {}), weather: clone(room.weather ?? null),
     music: clone(room.music ?? null), ambience: clone(room.ambience ?? null),
@@ -2069,34 +2077,43 @@ function exportarCampanha(room) {
     equipment: clone(normalizarEquipamentos(room.equipment)),
   };
 }
-function importarCampanha(room, member, bruto) {
-  if (!isObj(bruto) || bruto.format !== "frontiers-campaign" || bruto.version !== 1)
-    throw bad("Arquivo de campanha inválido (esperado frontiers-campaign v1).");
-  let tamanho = 0;
-  try { tamanho = JSON.stringify(bruto).length; } catch { throw bad("Arquivo de campanha ilegível."); }
-  if (tamanho > 12 * 1024 * 1024) throw bad("Campanha grande demais (máx. ~12 MB).");
+function importarCampanha(destino, member, bruto) {
+  if (!isObj(bruto) || bruto.format !== "frontiers-campaign" || ![1, 2].includes(bruto.version))
+    throw bad("Use um backup do Frontiers no formato v1 ou v2.");
+  if (tamanhoCena(bruto) > MAX_BACKUP) throw bad("Campanha grande demais (máx. 72 MiB).");
+  impedirTrocaEmCombate(destino);
+  // Valida a cópia antes de substituir o tabuleiro. Não importa membros ou contas.
+  const room = { ...destino };
   // Remapeia pessoas exportadas p/ quem está nesta mesa (nome+papel).
   const mapaIds = new Map();
   for (const antigo of Array.isArray(bruto.members) ? bruto.members : []) {
     if (!isObj(antigo) || !str(antigo.id, 80)) continue;
-    const atual = room.members.find((m) => !m.kicked &&
-      semAcento(m.name) === semAcento(antigo.name || "") && m.role === antigo.role) ||
-      (antigo.role === "mestre" ? member : null);
+    const candidatos = room.members.filter((m) => !m.kicked && m.role === antigo.role &&
+      (m.id === antigo.id || semAcento(m.name) === semAcento(antigo.name || "")));
+    const atual = candidatos.find((m) => m.id === antigo.id) ||
+      (candidatos.length === 1 ? candidatos[0] : antigo.role === "mestre" ? member : null);
     if (atual) mapaIds.set(antigo.id, atual.id);
   }
   const dono = (id) => (id && mapaIds.get(id)) || null;
   const lista = (v, max) => (Array.isArray(v) ? v.slice(0, max) : []);
-  // Tokens: valida imagem/vida/luz/condições; dono desconhecido vira sem dono.
-  const tokens = [];
-  for (const t of lista(bruto.tokens, 500)) {
-    if (!isObj(t) || !str(t.id, 80)) continue;
-    const token = clone(t);
+  function tokensDeBackup(items, cena = false) {
+  // Nomes de donos ambíguos ou ausentes não ganham acesso por engano.
+  const tokens = [], usados = new Set();
+  for (const t of lista(items, cena ? 5000 : 500)) {
+    const id = isObj(t) && str(t.id, 80);
+    if (!id || usados.has(id)) {
+      if (cena) throw bad("Token inválido ou duplicado numa cena do backup.");
+      continue;
+    }
+    usados.add(id);
+    const token = { ...clone(t), id };
     token.layer = camadaDe(token);
     token.ownerId = dono(token.ownerId);
     if (token.sheetId) token.sheetId = dono(token.sheetId);
     token.conditions = normalizarCondicoes(token.conditions);
-    if (normalizarVida(token.hp) === undefined) token.hp = null;
+    token.hp = normalizarVida(token.hp) ?? null;
     token.light = normalizarLuz(token.light) ?? null;
+    if (!(typeof token.sightRangeM === "number" && token.sightRangeM >= 1.5 && token.sightRangeM <= 60)) delete token.sightRangeM;
     for (const campo of ["image", "img"]) {
       const v = token[campo];
       if (v != null && v !== "" && (typeof v !== "string" || v.length > 900000 ||
@@ -2104,6 +2121,57 @@ function importarCampanha(room, member, bruto) {
     }
     tokens.push(token);
   }
+  if (cena && tokens.length !== items.length) throw bad("Cena do backup tem tokens demais.");
+  return tokens;
+  }
+  function mapaDeBackup(v) {
+    if (v === null || v === undefined) return null;
+    if (!isObj(v)) throw bad("Mapa inválido no backup.");
+    const image = v.image ?? null;
+    if (image !== null && (typeof image !== "string" || image.length > 12 * 1024 * 1024 ||
+        !/^(data:image\/|https?:\/\/|\/)/.test(image))) throw bad("Imagem de mapa inválida no backup.");
+    const g = isObj(v.grid) ? v.grid : {};
+    return { image, ...(image === null && v.blank === true ? { blank: true } : {}),
+      grid: { size: num(g.size) ?? 50, offsetX: num(g.offsetX) ?? 0, offsetY: num(g.offsetY) ?? 0,
+        visible: g.visible !== false, metersPerCell: Math.max(.1, Math.min(100, num(g.metersPerCell) ?? 1.5)),
+        diagonal: g.diagonal === "one-cell" ? "one-cell" : "euclidean" } };
+  }
+  function tabuleiroDeBackup(v) {
+    if (!isObj(v) || ![v.tokens, v.walls, v.doors, v.areas, v.drawings, v.props].every(Array.isArray))
+      throw bad("Uma cena do backup está incompleta.");
+    if (tamanhoCena(v) > CENA_BYTES) throw bad("Uma cena do backup excede o limite de 18 MiB.");
+    const map = mapaDeBackup(v.map), tokens = tokensDeBackup(v.tokens, true);
+    return { map, tokens, walls: paredesDeBackup(v.walls), doors: portasDeBackup(v.doors),
+      fog: normalizarNevoa(v.fog), fogScene: chaveNevoaCena(v.fogScene) || chaveNevoaImagem(map?.image),
+      vision: typeof v.vision === "boolean" ? v.vision : null, visionShared: v.visionShared === true,
+      areas: areasDeBackup(v.areas), drawings: remapearDesenhos(v.drawings), props: remapearProps(v.props),
+      terrain: normalizarTerrain(v.terrain), weather: isObj(v.weather) ? clone(v.weather) : null,
+      vfxPins: normalizarVfxPins(v.vfxPins, tokens),
+      ...(isObj(v.trilha) ? { trilha: normalizarTrilha({ ...v.trilha, startedAt: null }) } : {}) };
+  }
+  function paredesDeBackup(v) {
+    return lista(v, 2000).filter((w) => isObj(w) &&
+      ["x1","y1","x2","y2"].every((k) => typeof w[k] === "number" && Number.isFinite(w[k])))
+      .map(({x1,y1,x2,y2}) => ({x1,y1,x2,y2}));
+  }
+  function portasDeBackup(v) {
+    return lista(v, 500).flatMap((d) => {
+      const id = isObj(d) && str(d.id, 80);
+      if (!id) return [];
+      const real = (x) => typeof x === "number" && Number.isFinite(x);
+      const {x1,y1,x2,y2,x,y} = d, open = d.open === true;
+      if ([x1,y1,x2,y2].every(real) && Math.hypot(x2-x1,y2-y1) >= 12)
+        return [{id,x1,y1,x2,y2,x:(x1+x2)/2,y:(y1+y2)/2,open}];
+      return [x,y].every(real) ? [{id,x,y,open}] : [];
+    });
+  }
+  const areasDeBackup = (v) => lista(v, 300).filter(isObj)
+    .map((a) => ({ ...clone(a), ownerId: dono(a.ownerId) || member.id }));
+  const remapearDesenhos = (v) => normalizarDesenhos(lista(v, 1000)
+    .map((d) => isObj(d) ? { ...d, ownerId: dono(d.ownerId) || member.id } : d));
+  const remapearProps = (v) => normalizarProps(lista(v, 500)
+    .map((d) => isObj(d) ? { ...d, ownerId: dono(d.ownerId) || member.id } : d));
+  const tokens = tokensDeBackup(bruto.tokens);
   const sheets = {};
   if (isObj(bruto.sheets)) for (const [antigoId, sheet] of Object.entries(bruto.sheets)) {
     const novoId = dono(antigoId);
@@ -2118,14 +2186,13 @@ function importarCampanha(room, member, bruto) {
     .filter((i) => isObj(i) && dono(i.ownerId))
     .map((i) => ({ ...clone(i), ownerId: dono(i.ownerId) }));
   room.name = str(bruto.name, 80) || room.name;
-  room.map = isObj(bruto.map) ? clone(bruto.map) : null;
-  if (room.map?.image && (typeof room.map.image !== "string" ||
-      room.map.image.length > 6000000 || !/^(data:image\/|https?:\/\/|\/)/.test(room.map.image)))
-    room.map.image = null;
+  room.map = mapaDeBackup(bruto.map);
   room.tokens = tokens;
   room.vfxPins = normalizarVfxPins(bruto.vfxPins, tokens);
-  room.walls = lista(bruto.walls, 1000).filter(isObj).map(clone);
-  room.doors = lista(bruto.doors, 500).filter(isObj).map(clone);
+  room.walls = paredesDeBackup(bruto.walls);
+  room.doors = portasDeBackup(bruto.doors);
+  room.vision = typeof bruto.vision === "boolean" ? bruto.vision : null;
+  room.visionShared = bruto.visionShared === true;
   room.handouts = handouts;
   room.secrets = normalizarSegredos(bruto.secrets);
   room.sheets = sheets;
@@ -2141,12 +2208,9 @@ function importarCampanha(room, member, bruto) {
   room.macros = normalizarMacros(comDono(bruto.macros, 300));
   room.macroUses = []; room.abilityUses = []; room.groupRoll = null;
   room.shop = normalizarLoja(bruto.shop);
-  room.areas = lista(bruto.areas, 300).filter(isObj)
-    .map((a) => ({ ...clone(a), ownerId: dono(a.ownerId) || member.id }));
-  room.drawings = normalizarDesenhos(lista(bruto.drawings, 1000)
-    .map((d) => isObj(d) ? { ...d, ownerId: dono(d.ownerId) || member.id } : d));
-  room.props = normalizarProps(lista(bruto.props, 500)
-    .map((pr) => isObj(pr) ? { ...pr, ownerId: dono(pr.ownerId) || member.id } : pr));
+  room.areas = areasDeBackup(bruto.areas);
+  room.drawings = remapearDesenhos(bruto.drawings);
+  room.props = remapearProps(bruto.props);
   room.plugins = { ...normalizarPlugins(bruto.plugins), export: true };
   room.bestiary = normalizarBestiario(bruto.bestiary);
   room.worldMap = normalizarMapaMundi(bruto.worldMap);
@@ -2170,9 +2234,36 @@ function importarCampanha(room, member, bruto) {
     // A rodada é retomada, mas não relançamos um relógio antigo do backup.
     call: null, timer: { on: false, seconds: intIn(ini.timer?.seconds ?? 60, 10, 600) ?? 60,
       endsAt: null, turnId: null } };
+  room.activePreparedSceneId = null;
+  room.sceneReturn = null;
+  if (bruto.version === 2) {
+    if (!Array.isArray(bruto.preparedScenes) || bruto.preparedScenes.length > MAX_CENAS_PRONTAS)
+      throw bad("Lista de cenas inválida no backup.");
+    const ids = new Set();
+    let bytes = 0;
+    room.preparedScenes = bruto.preparedScenes.map((scene) => {
+      const id = str(scene?.id, 36), name = str(scene?.name, 64);
+      if (!id || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id) || ids.has(id) || !name)
+        throw bad("Uma cena do backup está sem nome ou com identificador inválido.");
+      ids.add(id);
+      bytes += tamanhoCena(scene.board ?? null);
+      if (bytes > CENAS_BYTES) throw bad("A biblioteca de cenas excede 32 MiB.");
+      const savedAt = typeof scene.savedAt === "string" && Number.isFinite(Date.parse(scene.savedAt))
+        ? new Date(scene.savedAt).toISOString() : now();
+      return { id, name, savedAt, board: tabuleiroDeBackup(scene.board) };
+    });
+    room.activePreparedSceneId = ids.has(bruto.activePreparedSceneId) ? bruto.activePreparedSceneId : null;
+    if (bruto.sceneReturn != null) {
+      room.sceneReturn = { board: tabuleiroDeBackup(bruto.sceneReturn.board),
+        activeId: ids.has(bruto.sceneReturn.activeId) ? bruto.sceneReturn.activeId : null };
+    }
+    room.trilha = normalizarTrilha({ ...bruto.trilha, startedAt: null, seq: normalizarTrilha(destino.trilha).seq + 1 });
+  }
+  room.boardEpoch = uid();
   room.vfxPins = vfxPersistentesAtivos(room);
   for (const t of room.tokens) sincronizarVidaDoToken(room, t);
   registrarHistorico(room, "campanha", "📦 Campanha importada pelo mestre.");
+  Object.assign(destino, room);
 }
 
 /** Estado completo da sala, filtrado para esta pessoa. */
@@ -2215,6 +2306,10 @@ function sessaoPoderConfirmada(req, member) {
   if (!token) return false;
   const raw=crypto.createHash("sha256").update(token).digest();
   return [digest,...(member.profileOwnerId?member.powersSeatHashes||[]:[])].some(h=>typeof h==="string"&&/^[a-f0-9]{64}$/.test(h)&&crypto.timingSafeEqual(raw,Buffer.from(h,"hex")));
+}
+function exigirMestreBackup(req, member) {
+  if (!ehMestre(member) || !sessaoPoderConfirmada(req, member) || ["cross-site","same-site"].includes(req.headers["sec-fetch-site"]))
+    throw forbidden("Abra a mesa no navegador com a sessão original de mestre para usar o backup.");
 }
 function studioSessionHash(req) {
   const token=cookieValue(req,sessionCookieName);
@@ -2406,7 +2501,7 @@ function reconciliarPoderes(room, action) {
   const data = powersRooms.get(room);
   if (!data) return;
   const key = nevoaCenaAtiva(room);
-  const changed = key !== data.sceneKey || action === "campaign.import" || action === "scene.load" || action === "scene.restore";
+  const changed = key !== data.sceneKey || action === "campaign.import" || action === "scene.open" || action === "scene.return";
   const plugin = normalizarPlugins(room.plugins).vfx;
   if (changed || !plugin || action === "room.delete") {
     for (const rec of data.active.values()) stopPoder(room, data, rec, changed ? "scene" : "disabled");
@@ -2576,6 +2671,8 @@ function estadoPara(member, room, powersVerified = false) {
     code: room.code,
     name: room.name,
     revision: room.revision,
+    boardEpoch: room.boardEpoch ?? null,
+    ...(mestre ? { preparedScenes: listaCenasProntas(room) } : {}),
     curtain: room.curtain,
     public: room.public,
     description: room.description || "",
@@ -2587,6 +2684,7 @@ function estadoPara(member, room, powersVerified = false) {
     tokens: room.tokens.filter((t) => tokenVisivel(member, room, t)).map((t) => tokenPara(member, t)),
     walls: cortina ? [] : clone(room.walls),
     doors: cortina ? [] : clone(room.doors),
+    vision: typeof room.vision === "boolean" ? room.vision : null, visionShared: room.visionShared === true,
     handouts: room.handouts.filter((h) => handoutVisivel(member, room, h)).map(handoutPara),
     secrets: segredosPara(member, room),
     sheets: fichasPara(member, room.sheets),
@@ -2806,11 +2904,12 @@ function registrarRolagem(room, member, roll, textoChat) {
 // -------------------------------------------------------------------- ações
 
 const ACOES_MESTRE = new Set([
-  "map.set", "curtain", "walls.set", "handout.add", "handout.reveal", "vfx.pin.add", "vfx.pin.remove",
+  "scene.save", "scene.open", "scene.return", "scene.remove",
+  "map.set", "curtain", "walls.set", "vision.set", "handout.add", "handout.reveal", "vfx.pin.add", "vfx.pin.remove",
   "handout.remove", "secret.add", "secret.reveal", "secret.remove",
   "weather", "music", "ambience", "calendar", "journal.summary", "public", "kick",
   "initiative.next", "initiative.clear", "initiative.call", "initiative.rollNpcs", "initiative.timer",
-  "groupRoll.call", "groupRoll.rollNpcs", "groupRoll.close", "groupRoll.clear", "fog.set", "fog.paint", "fog.edit", "fog.undo", "fog.clear", "fog.region.add", "fog.region.toggle", "fog.region.remove", "fog.region.rename", "clock.add", "clock.set", "clock.remove",
+  "groupRoll.call", "groupRoll.rollNpcs", "groupRoll.close", "groupRoll.clear", "fog.set", "fog.paint", "fog.edit", "fog.undo", "fog.clear", "fog.region.add", "fog.region.toggle", "fog.region.remove", "fog.region.rename", "fog.region.reshape", "clock.add", "clock.set", "clock.remove",
   "macro.confirm", "macro.reject", "shop.add", "shop.remove", "plugin.set", "plugin.enableAll", "ability.confirm", "ability.reject", "ambush.reveal", "bestiary.add", "bestiary.remove", "bestiary.spawn", "worldmap.set", "worldmap.region.add", "worldmap.region.remove", "worldmap.region.open", "campaign.export", "campaign.import",
 ]);
 
@@ -2933,6 +3032,13 @@ function gravarVidaNaFicha(room, token) {
 // Guardada no token, então camada secreta/cortina já filtram tudo.
 const RAIOS_LUZ = [2, 4, 6]; // pequeno / médio / grande
 
+function validarAlcanceVisao(v) {
+  if (v === null) return null;
+  if (typeof v !== "number" || !Number.isFinite(v) || v < 1.5 || v > 60)
+    throw bad("O alcance de visão deve ter entre 1,5 e 60 m.");
+  return Math.round(v * 10) / 10;
+}
+
 function normalizarLuz(bruto) {
   if (bruto === null || bruto === undefined) return null;
   if (!isObj(bruto)) return undefined; // inválido (diferente de "sem luz")
@@ -3018,6 +3124,77 @@ function acaoTrilha(room, member, payload) {
   t.position = position; t.startedAt = playing ? agora : null; t.seq++;
   room.trilha = t;
   return { resposta: { trilha: trilhaPara(room) }, evento: "trilha", montar: () => ({ trilha: trilhaPara(room) }) };
+}
+
+// Cenas prontas são conteúdo privado da mesma mesa. Não carregam contas,
+// membros, fichas, histórico, trilha compartilhada nem estado da iniciativa.
+const MAX_CENAS_PRONTAS = 12;
+const CENA_BYTES = 18 * 1024 * 1024;
+const CENAS_BYTES = 32 * 1024 * 1024;
+const snapshotLista = (v) => clone(Array.isArray(v) ? v : []);
+const listaCenas = (room) => Array.isArray(room.preparedScenes) ? room.preparedScenes : [];
+function listaCenasProntas(room) {
+  return {
+    activeId: room.activePreparedSceneId || null,
+    canReturn: Boolean(room.sceneReturn?.board),
+    scenes: listaCenas(room).map(({ id, name, savedAt, board }) =>
+      ({ id, name, savedAt, tokens: board.tokens.length, hasMap: Boolean(board.map?.image), hasTrilha: Boolean(board.trilha) })),
+  };
+}
+function capturarMesa(room, salvarTrilha = false) {
+  return {
+    map: clone(room.map ?? null),
+    tokens: snapshotLista(room.tokens),
+    walls: snapshotLista(room.walls), doors: snapshotLista(room.doors),
+    vision: typeof room.vision === "boolean" ? room.vision : null, visionShared: room.visionShared === true,
+    props: normalizarProps(room.props), drawings: normalizarDesenhos(room.drawings),
+    areas: snapshotLista(room.areas), terrain: normalizarTerrain(room.terrain),
+    fog: normalizarNevoa(room.fog), fogScene: nevoaCenaAtiva(room),
+    // Timers de animação existentes continuam com o prazo original.
+    vfxPins: normalizarVfxPins(room.vfxPins, room.tokens),
+    weather: clone(room.weather ?? null),
+    ...(salvarTrilha ? { trilha: trilhaPausadaDaCena(room) } : {}),
+  };
+}
+function trilhaPausadaDaCena(room) {
+  const t = normalizarTrilha(room.trilha);
+  const pos = t.position + (t.startedAt ? Math.max(0, Date.now() - t.startedAt) / 1000 : 0);
+  return normalizarTrilha({ ...t, position: pos, startedAt: null });
+}
+const tamanhoCena = (s) => Buffer.byteLength(JSON.stringify(s), "utf8");
+function impedirTrocaEmCombate(room) {
+  const ini = room.initiative;
+  if (ini?.turnId || ini?.call || ini?.entries?.length ||
+      (room.groupRoll?.call && !room.groupRoll.call.closed) ||
+      (room.macroUses || []).some((u) => u.status === "pending") ||
+      (room.abilityUses || []).some((u) => u.status === "pending") ||
+      (Array.isArray(room.reactions) && room.reactions.some((u) => u.status === "pendente")))
+    throw new HttpError(409, "Finalize a iniciativa e resolva as ações pendentes antes de trocar de cena.", "cena_combate_ativo");
+}
+function abrirMesaPronta(room, alvo, idAtivo) {
+  impedirTrocaEmCombate(room);
+  const volta = capturarMesa(room, Boolean(alvo.trilha));
+  if (tamanhoCena(volta) > CENA_BYTES)
+    throw bad("Não dá para guardar uma cópia de retorno: a mesa atual é grande demais.");
+  const nova = clone(alvo);
+  const proximaChave = idAtivo ? "scene-" + idAtivo : nova.fogScene;
+  // Calcula o arquivo em cópia antes de cuidar do tabuleiro real.
+  const fogStage = { map: room.map, fog: room.fog, fogScene: room.fogScene, fogScenes: room.fogScenes };
+  if (proximaChave !== nevoaCenaAtiva(fogStage)) trocarNevoaCena(fogStage, proximaChave);
+  nova.fogScene = proximaChave;
+  nova.fogScenes = fogStage.fogScenes || {};
+  // PV de uma ficha viva prevalece sobre PV antigo capturado numa cena.
+  for (const token of nova.tokens) sincronizarVidaDoToken(room, token);
+  if (nova.trilha) nova.trilha = normalizarTrilha({ ...nova.trilha,
+    startedAt: null, seq: normalizarTrilha(room.trilha).seq + 1 });
+  const next = { board: volta, activeId: room.activePreparedSceneId ?? null };
+  Object.assign(room, nova, { sceneReturn: next, activePreparedSceneId: idAtivo, boardEpoch: uid() });
+}
+const ACAO_DE_TABULEIRO = /^(scene\.|token\.|map\.|fog\.|walls\.|door\.|drawing\.|draw\.|area\.|prop\.|terrain\.|vision(?:\.|$)|vfx\.pin\.|worldmap\.region\.open$|campaign\.import$|(?:ability|macro)\.(?:use|confirm)$|initiative\.(?:add|rollMine)$|powers\.play$)/;
+
+function validarEpocaDoTabuleiro(room, body) {
+  if ((body.boardEpoch ?? null) !== (room.boardEpoch ?? null))
+    throw new HttpError(409, "A cena mudou. Aguarde a mesa atualizar antes de editar.", "cena_atualizada");
 }
 
 function aplicarAcao(room, member, type, payload) {
@@ -3144,6 +3321,8 @@ function aplicarAcao(room, member, type, payload) {
           throw bad("Luz do token deve ser {on: true/false, radius: 1–12 casas}.");
         }
         token.light = normalizarLuz(token.light) ?? null;
+        if (!mestre) delete token.sightRangeM;
+        else if (token.sightRangeM !== undefined) token.sightRangeM = validarAlcanceVisao(token.sightRangeM);
         if (token.defense !== undefined || token.defesa !== undefined) {
           const defesa = intIn(token.defense ?? token.defesa, -99, 999);
           if (defesa === null) throw bad("Defesa do token deve ser um número.");
@@ -3232,6 +3411,10 @@ function aplicarAcao(room, member, type, payload) {
           : !!existente.npcPhraseVisible && !!fraseFinal;
       }
       delete campos.light; delete campos.luz; // luz só pela ação token.light
+      if (campos.sightRangeM !== undefined) {
+        if (!mestre) throw forbidden("Só o mestre altera o alcance de visão do token.");
+        campos.sightRangeM = validarAlcanceVisao(campos.sightRangeM);
+      }
       if (campos.heightM !== undefined) {
         const altura = Number(campos.heightM);
         if (!Number.isFinite(altura) || altura < 0 || altura > 30) {
@@ -3443,6 +3626,41 @@ function aplicarAcao(room, member, type, payload) {
       };
     }
 
+    case "scene.save":
+    case "scene.open":
+    case "scene.return":
+    case "scene.remove": {
+      const scenes = listaCenas(room);
+      if (type === "scene.save") {
+        const name = str(payload.name, 64);
+        if (!name) throw bad("Dê um nome para a cena.");
+        if (scenes.length >= MAX_CENAS_PRONTAS) throw bad("A mesa chegou ao limite de cenas prontas.");
+        const board = capturarMesa(room, payload.withMusic === true);
+        const bytes = tamanhoCena(board);
+        if (bytes > CENA_BYTES || scenes.reduce((n, scene) => n + tamanhoCena(scene.board), 0) + bytes > CENAS_BYTES)
+          throw bad("Essa biblioteca de cenas ficaria grande demais. Use mapas menores ou remova uma cena antiga.");
+        room.preparedScenes = [...scenes, { id: uid(), name, savedAt: now(), board }];
+      } else if (type === "scene.return") {
+        const last = room.sceneReturn;
+        if (!last?.board) throw notFound("Não há uma montagem anterior guardada.");
+        abrirMesaPronta(room, last.board, scenes.some((s) => s.id === last.activeId) ? last.activeId : null);
+      } else {
+        const scene = scenes.find((s) => s.id === payload.id);
+        if (!scene) throw notFound("Cena não encontrada.");
+        if (type === "scene.open") abrirMesaPronta(room, scene.board, scene.id);
+        else {
+          room.preparedScenes = scenes.filter((s) => s.id !== scene.id);
+          if (room.activePreparedSceneId === scene.id) room.activePreparedSceneId = null;
+        }
+      }
+      const moveu = type === "scene.open" || type === "scene.return";
+      return {
+        resposta: { preparedScenes: listaCenasProntas(room), boardEpoch: room.boardEpoch ?? null },
+        evento: "state",
+        montar: (m, client) => moveu || ehMestre(m) ? estadoPara(m, room, client?.powersVerified) : null,
+      };
+    }
+
     case "map.set": {
       const image = payload.image ?? null;
       if (image !== null) {
@@ -3498,6 +3716,19 @@ function aplicarAcao(room, member, type, payload) {
       };
     }
 
+    case "vision.set": {
+      const { on, shared } = payload;
+      if ((on !== undefined && typeof on !== "boolean") ||
+          (shared !== undefined && typeof shared !== "boolean") ||
+          (on === undefined && shared === undefined)) throw bad("Configuração de visão inválida.");
+      if (on !== undefined) room.vision = on;
+      if (shared !== undefined) room.visionShared = shared;
+      const settings = { vision: typeof room.vision === "boolean" ? room.vision : null,
+        visionShared: room.visionShared === true };
+      return { resposta: settings, evento: type,
+        montar: (m) => (cortinaPara(m) ? pingCortina() : settings) };
+    }
+
     case "walls.set": {
       const walls = payload.walls ?? [];
       const doors = payload.doors ?? room.doors;
@@ -3510,8 +3741,15 @@ function aplicarAcao(room, member, type, payload) {
       });
       const portas = doors.map((d) => {
         const id = str(d?.id, 80);
-        const x = num(d?.x), y = num(d?.y);
-        if (!id || x === null || y === null) throw bad("Porta inválida: precisa de id, x, y.");
+        if (!id) throw bad("Porta sem identificador.");
+        if ([d.x1, d.y1, d.x2, d.y2].some((v) => v !== undefined)) {
+          const [x1, y1, x2, y2] = [d.x1, d.y1, d.x2, d.y2].map((v) => typeof v === "number" ? num(v) : null);
+          if ([x1, y1, x2, y2].includes(null) || Math.hypot(x2 - x1, y2 - y1) < 12)
+            throw bad("Porta precisa de dois pontos válidos, separados por pelo menos 12 px.");
+          return { id, x1, y1, x2, y2, x: (x1 + x2) / 2, y: (y1 + y2) / 2, open: !!d.open };
+        }
+        const x = num(d.x), y = num(d.y);
+        if (x === null || y === null) throw bad("Porta inválida: precisa de dois pontos ou de um centro.");
         return { id, x, y, open: !!d.open };
       });
       room.walls = paredes;
@@ -4353,6 +4591,7 @@ function aplicarAcao(room, member, type, payload) {
     }
     case "fog.region.add":
     case "fog.region.rename":
+    case "fog.region.reshape":
     case "fog.region.toggle":
     case "fog.region.remove": {
       validarCenaNevoa(room, payload);
@@ -4381,6 +4620,19 @@ function aplicarAcao(room, member, type, payload) {
           const name = str(payload.name, 60);
           if (!name) throw bad("Dê um nome à região.");
           regions[index] = { ...region, name };
+        } else if (type === "fog.region.reshape") {
+          const mode = fog.on ? previous?.mode ?? null : null;
+          if (payload.baseMode !== mode || payload.baseKind !== region.kind ||
+              JSON.stringify(payload.basePoints) !== JSON.stringify(region.points)) {
+            throw new HttpError(409, "Essa região mudou. Feche e abra o ajuste novamente.", "fog_region_changed");
+          }
+          const next = normalizarRegiaoNevoa({ ...region, kind: payload.kind, points: payload.points });
+          if (!next) throw bad("Desenhe uma forma válida para a região.");
+          if (previous && ops.reduce((n, o) => n + (o.id === opId ? next.points.length : o.points.length), 0) > FOG_MAX_POINTS)
+            throw bad("A máscara excede o limite de pontos.");
+          regions[index] = next;
+          // Preserva a ordem dos recortes; uma pincelada posterior continua valendo.
+          if (previous) fog.ops = ops.map((o) => o.id === opId ? { ...o, kind: next.kind, points: next.points } : o);
         } else if (type === "fog.region.remove") {
           regions.splice(index, 1);
           if (previous) {
@@ -4406,6 +4658,9 @@ function aplicarAcao(room, member, type, payload) {
       fog.regions = regions;
       room.fog = fog;
       patch.regions = regions;
+      if (type === "fog.region.reshape")
+        return { resposta: {}, evento: "fog", montar: (m) => nevoaCenaAtiva(room) !== active ? null
+          : cortinaPara(m) ? pingCortina() : { fog: nevoaPara(m, room) } };
       return { resposta: {}, evento: "fog", montar: (m) => nevoaCenaAtiva(room) === active ? deltaNevoaRegiao(m, room, patch) : null };
     }
     case "fog.clear": { // só mestre
@@ -5043,13 +5298,8 @@ function aplicarAcao(room, member, type, payload) {
         ...(handouts ? { handouts: true } : {}) });
     }
 
-    case "campaign.export":
-    case "campaign.import": { // só mestre (ACOES_MESTRE), plugin
+    case "campaign.import": { // só mestre com sessão confirmada, plugin
       exigirPlugin(room, "export");
-      if (type === "campaign.export") {
-        return { resposta: { campaign: exportarCampanha(room) },
-          evento: "campaign", montar: () => null };
-      }
       importarCampanha(room, member, payload.campaign ?? payload);
       return { resposta: { imported: true, name: room.name },
         evento: "campaign",
@@ -5956,13 +6206,15 @@ const responderErro = (res, err) =>
     ...(err.code === "persist_failed" ? { retryable: true } : {}),
   });
 
-function lerCorpo(req) {
+function lerCorpo(req, limite = MAX_BODY) {
+  if (Number(req.headers["content-length"]) > limite)
+    return Promise.reject(new HttpError(413, "Pedido grande demais.", "grande_demais"));
   return new Promise((resolve, reject) => {
     const partes = [];
     let tamanho = 0;
     req.on("data", (chunk) => {
       tamanho += chunk.length;
-      if (tamanho > MAX_BODY) {
+      if (tamanho > limite) {
         reject(new HttpError(413, "Pedido grande demais.", "grande_demais"));
         req.destroy();
         return;
@@ -5979,6 +6231,7 @@ function lerCorpo(req) {
       }
     });
     req.on("error", reject);
+    req.on("aborted", () => reject(bad("Envio do arquivo foi interrompido.")));
   });
 }
 
@@ -6423,7 +6676,18 @@ async function rotaApi(req, res, url, partes) {
     }
 
     if (acao === "action" && req.method === "POST") {
-      const body = await lerCorpo(req);
+      let body, autorBackup = null;
+      if (url.searchParams.get("backup") === "1") {
+        autorBackup = membroOu403(room, str(req.headers["x-frontiers-member"], 80));
+        exigirMestreBackup(req, autorBackup);
+        exigirPlugin(room, "export");
+        if (lendoBackupGrande) throw new HttpError(429, "Já tem um backup sendo enviado. Tente novamente.", "backup_ocupado");
+        lendoBackupGrande = true;
+        try { body = await lerCorpo(req, MAX_BACKUP + 65536); }
+        finally { lendoBackupGrande = false; }
+        if (body.type !== "campaign.import" || body.memberId !== autorBackup.id) throw bad("Envio reservado à importação.");
+      } else body = await lerCorpo(req);
+
       const member = membroOu403(room, body.memberId || body.member);
       const type = str(body.type, 40);
       if (!type) throw bad("Ação sem type.");
@@ -6431,6 +6695,16 @@ async function rotaApi(req, res, url, partes) {
       const clientId = typeof body.clientId === "string" && body.clientId
         ? body.clientId.slice(0, 120) : null;
 
+      if (type === "campaign.export" || type === "campaign.import") {
+        exigirMestreBackup(req, member);
+        exigirPlugin(room, "export");
+        if (type === "campaign.export") {
+          const campaign = exportarCampanha(room);
+          if (tamanhoCena(campaign) > MAX_BACKUP) throw bad("O backup passa de 72 MiB. Use imagens ou áudios menores.");
+          // Só leitura: nunca copie o arquivo inteiro no histórico/idempotência.
+          return responderJson(res, 200, { ok: true, campaign });
+        }
+      }
       if (type==="profile.link") {
         if(req.headers["sec-fetch-site"]==="cross-site"||!sessaoPoderConfirmada(req,member))throw forbidden("Abra a mesa com sua sessão original para vincular.");
         const owner=contaOu401(req);
@@ -6485,6 +6759,7 @@ async function rotaApi(req, res, url, partes) {
       if (type === "powers.play" || type === "powers.stop") {
         if (!sessaoPoderConfirmada(req, member))
           throw new HttpError(403, "Esta sessão não está verificada para compartilhar poderes. Você pode usar a prévia local ou entrar novamente com seu navegador.", "poderes_sessao_ausente");
+        if (type === "powers.play") validarEpocaDoTabuleiro(room, body);
         const result = acaoPoder(room, member, type, payload);
         return responderJson(res, 200, { ok: true, type, ...result });
       }
@@ -6535,6 +6810,10 @@ async function rotaApi(req, res, url, partes) {
         throw forbidden("Só o mestre faz isso nesta mesa.");
       }
 
+      const tabuleiroAntes = room.boardEpoch ?? null;
+      const acaoDeTabuleiro = ACAO_DE_TABULEIRO.test(type);
+      if (acaoDeTabuleiro) validarEpocaDoTabuleiro(room, body);
+
       // Snapshot only the visibility of previous anchors; don't notify players
       // about removal of private or hidden markers.
       const vinculadosAntes = (room.vfxPins || []).filter((p) => p.lifetime).map((p) => ({
@@ -6578,7 +6857,8 @@ async function rotaApi(req, res, url, partes) {
       }
       dirty = true;
       await garantirPersistido(); // confirma só depois de salvar
-      broadcast(room, resultado.evento, resultado.montar);
+      if (!acaoDeTabuleiro || (room.boardEpoch ?? null) === tabuleiroAntes || (resultado.evento === "state" || resultado.evento === "campaign"))
+        broadcast(room, resultado.evento, resultado.montar);
       if (expiraram.length && resultado.evento !== "vfx.pins")
         broadcast(room, "vfx.pins", (m) => ehMestre(m) || (!room.curtain && expiraram.some((p) => p.publico))
           ? { vfxPins: vfxPinsPara(m, room) } : null);
