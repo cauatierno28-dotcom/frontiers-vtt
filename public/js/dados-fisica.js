@@ -45,7 +45,7 @@ function symmetry(sides, from, to){
 }
 function plane(world,x,y,z,ax,ay,angle,mat){
  var b=new C.Body({mass:0,material:mat});b.addShape(new C.Plane());b.position.set(x,y,z);
- b.quaternion.setFromAxisAngle(new C.Vec3(ax,ay,0),angle);world.addBody(b);
+ b.quaternion.setFromAxisAngle(new C.Vec3(ax,ay,0),angle);b.feltro=angle===0;world.addBody(b);
 }
 function top(geo,m){
  var sense=geo.sides===4?-1:1;
@@ -136,7 +136,10 @@ function simularLancamento(id,corpos,gesto){
      var velocidade=Math.abs(ev.contact.getImpactVelocityAlongNormal());
      if(!Number.isFinite(velocidade) || velocidade<.52)return;
      var energia=Math.min(1, Math.sqrt(f0.massa)*velocidade*.13), anterior=contatos[contatos.length-1];
-     var item={ms:(frameAtual+1)*DT*1000,energia:energia,material:material};
+     var ct=ev.contact, off=ct.bi===b?ct.ri:ct.rj;
+     var ponto={x:limite(b.position.x+off.x,0,W)/W,y:1-limite(b.position.y+off.y,0,H)/H};
+     var item={ms:(frameAtual+1)*DT*1000,energia:energia,material:material,
+       tipo:ev.body.feltro?'feltro':ev.body.mass===0?'borda':'dado',x:ponto.x,y:ponto.y};
      if(anterior && item.ms-anterior.ms<46){
        if(item.energia>anterior.energia)contatos[contatos.length-1]=item;
      }else contatos.push(item);
@@ -153,7 +156,7 @@ function simularLancamento(id,corpos,gesto){
        (it.body.velocity.norm2()<.012 && it.body.angularVelocity.norm2()<.021);
    });
    quiet=stable?quiet+1:0;
-   if((step>=120 && quiet>=17)||step===MAX_FRAMES){ frames=step; break; }
+   if((step>=72 && quiet>=17)||step===MAX_FRAMES){ frames=step; break; }
    frameAtual=step;world.step(DT);
  }
  var apoiados=0, alinhamento=0;
@@ -222,9 +225,9 @@ function workerLaunch(id,corpos,lance){
  if(corpos.length<5||(corpos.length>8&&corpos.length<=18)||!global.Worker)return create(id,corpos,lance);
  if(corpos.length>LIMIT)return null;
  var worker;
- try{worker=new Worker('/js/dados-fisica-worker.js?v=3');}
+ try{worker=new Worker('/js/dados-fisica-worker.js?v=4');}
  catch(_){return create(id,corpos,lance);}
- var real=null, failed=false, start=null, ready=false, forced=false;
+ var real=null, failed=false, start=null, ready=false, forced=false, eventos=null;
  var ttl=setTimeout(function(){ if(!ready) fail(); },12000);
  function dispose(){clearTimeout(ttl);if(worker){worker.terminate();worker=null;}}
  function fail(){dispose();failed=true;ready=true;}
@@ -249,16 +252,16 @@ function workerLaunch(id,corpos,lance){
    }
    if(!ready){cs.forEach(function(c){c.x=-1000;c.y=-1000;c.fase='voando';});return true;}
    if(!Number.isFinite(ms))return real(real.duracao,cs,w,h);
-   if(start===null)start=ms;
+   if(start===null){
+     start=ms;
+     eventos=real.contatos.map(function(c){return Object.assign({},c,{ms:start+c.ms});});
+   }
    return real(ms-start,cs,w,h);
  }
  Object.defineProperties(projected,{
    duracao:{get:function(){return real&&start!==null?start+real.duracao:Infinity;}},
-   contatos:{get:function(){
-     return real&&start!==null?real.contatos.map(function(c){
-       return {ms:start+c.ms,energia:c.energia,material:c.material};
-     }):[];
-   }}
+   pendente:{get:function(){return !ready&&!forced;}},
+   contatos:{get:function(){return eventos||[];}}
  });
  return projected;
 }

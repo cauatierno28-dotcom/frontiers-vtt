@@ -34,7 +34,7 @@ for(const count of [20,30]){
   for(const d of dice) assert.ok(Array.isArray(d.fisicaMatriz));
 }
 assert.equal(P.create('over-limit',Array.from({length:65},()=>({sides:6,valor:6}))),null);
-assert.equal(ta.duracao,tb.duracao); assert(ta.duracao>=1000 && ta.duracao<=P.maxDuration);
+assert.equal(ta.duracao,tb.duracao); assert(ta.duracao>=600 && ta.duracao<=P.maxDuration);
 console.log(n+' settled dice checked; deterministic across viewports; hidden labels remain masked');
 
 // Orthographic pose must match geometry/track; no offset lift or final snap.
@@ -90,3 +90,10 @@ assert.ok(projectedDie[0].x>size.x&&projectedDie[0].x<size.x+size.w);
 const upper=G.geometria(20).faces.reduce((a,b)=>G.aplicarMatriz(projectedDie[0].fisicaMatriz,b.normal)[2]>G.aplicarMatriz(projectedDie[0].fisicaMatriz,a.normal)[2]?b:a);
 assert.equal(upper.valor,14);
 console.log('PASS gesto controla a origem, direção e força, sem alterar a face oficial');
+assert.ok(throwPlan.contatos.some(c=>c.tipo==='feltro'&&c.energia>.20),'o impacto forte do feltro é registrado');
+for(const c of throwPlan.contatos){
+ assert.ok(c.x>=0&&c.x<=1&&c.y>=0&&c.y<=1);
+ assert.ok(['feltro','borda','dado'].includes(c.tipo));
+ assert.ok(c.ms>0&&c.ms<=thrown.duracao);
+}
+console.log('PASS contato localizado e categorizado, sem efeito no sorteio');

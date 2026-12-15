@@ -597,10 +597,11 @@
     ultimoContato=t;
     var perfil={ madeira:[145,.065], resina:[235,.05], vidro:[670,.095], pedra:[113,.061],
       ferro:[361,.105], cobre:[478,.082] }[info.material] || [226,.058];
-    var f=perfil[0]*(.88+Math.min(1,info.energia)*.29);
+    var contatoFeltro=info.tipo==='feltro', contatoBorda=info.tipo==='borda';
+    var f=perfil[0]*(.88+Math.min(1,info.energia)*.29)*(contatoFeltro?.77:contatoBorda?1.06:1.17);
     try {
       var osc=ctxAudio.createOscillator(), vol=ctxAudio.createGain(), filtro=ctxAudio.createBiquadFilter();
-      filtro.type='lowpass'; filtro.frequency.value=perfil[0]*4.1;
+      filtro.type='lowpass'; filtro.frequency.value=perfil[0]*(contatoFeltro?2.7:4.7);
       osc.type=(info.material==='vidro'||info.material==='cobre')?'triangle':'sine';
       osc.frequency.setValueAtTime(f,t);osc.frequency.exponentialRampToValueAtTime(f*.43,t+perfil[1]);
       vol.gain.setValueAtTime(.001,t);
@@ -1671,9 +1672,26 @@
     });g.closePath();g.fillStyle='rgba(0,0,0,'+(.51-.19*h)+')';g.fill();
   }
 
+  function sinalDoFeltro(g,voo,agora,area){
+    if(!voo||movimentoReduzido())return;
+    var eventos=voo.projetar.contatos||[], t=(agora-voo.inicio)*voo.velocidade, max=3;
+    for(var i=Math.min(eventos.length,voo.contato.indice)-1;i>=0&&max;i--){
+      var e=eventos[i],idade=t-e.ms;
+      if(idade>140)break;
+      if(idade<0||e.tipo!=='feltro'||e.energia<.20)continue;
+      var k=idade/140,x=area.x+e.x*area.w,y=area.y+e.y*area.h;
+      if(!Number.isFinite(x+y))continue;
+      var raio=(.025+.037*k)*area.h*(.7+e.energia*.32);
+      var sombra=g.createRadialGradient(x,y,0,x,y,raio);
+      sombra.addColorStop(0,'rgba(232,204,255,'+(.15*e.energia*(1-k)*(1-k))+')');
+      sombra.addColorStop(1,'rgba(232,204,255,0)');
+      g.fillStyle=sombra;g.fillRect(x-raio,y-raio,raio*2,raio*2);max--;
+    }
+  }
   function desenhar(agora) {
     if (!ctx || !largura) return;
-    var mostrandoPrevia = estado.corpos.length > 0 && estado.corpos.every(function (d) { return d.previa; });
+    var corpos=voo&&voo.projetar.pendente&&voo.espera.length?voo.espera:estado.corpos;
+    var mostrandoPrevia = !estado.rolando && corpos.length > 0 && corpos.every(function (d) { return d.previa; });
     if (els.previa.hidden === mostrandoPrevia) els.previa.hidden = !mostrandoPrevia;
     ctx.clearRect(0, 0, largura, altura);
     var area=areaDados(largura,altura), ax=area.x,ay=area.y,aw=area.w,ah=area.h;
@@ -1684,19 +1702,20 @@
     ctx.fillStyle='#1a1420';ctx.fillRect(ax-3,ay-3,aw+6,ah+6);
     ctx.fillStyle=feltro;ctx.fillRect(ax,ay,aw,ah);
     ctx.strokeStyle='#725c74';ctx.lineWidth=1;ctx.strokeRect(ax+.5,ay+.5,aw-1,ah-1);
+    sinalDoFeltro(ctx,voo,agora,area);
     /* Sombra de contato fica junto da silhueta no pouso. */
-    estado.corpos.forEach(function(c){sombraNoFeltro(ctx,c,estado.corpos.length);});
+    corpos.forEach(function(c){sombraNoFeltro(ctx,c,corpos.length);});
     var tempo = voo && !movimentoReduzido() ? Math.min(duracaoLancamento(voo.projetar), agora - voo.inicio) / 1000 : 0;
-    if (materiais) materiais.aura(ctx, estado.corpos, tempo);
+    if (materiais) materiais.aura(ctx, corpos, tempo);
     var usouGl = false;
     if (global.FrontiersDados3D && els.canvasGl) {
       try {
-        usouGl = FrontiersDados3D.render(els.canvasGl, estado.corpos, largura, altura, skinPorId, tempo);
+        usouGl = FrontiersDados3D.render(els.canvasGl, corpos, largura, altura, skinPorId, tempo);
       } catch (e) { usouGl = false; }
     }
     if (els.canvasGl) els.canvasGl.style.display = usouGl ? '' : 'none';
-    if (!usouGl) estado.corpos.forEach(function (c) { desenharCorpo(c, agora); });
-    desenharParesPercentuais(ctx,estado.corpos,largura,altura);
+    if (!usouGl) corpos.forEach(function (c) { desenharCorpo(c, agora); });
+    desenharParesPercentuais(ctx,corpos,largura,altura);
 
   }
 
@@ -1810,10 +1829,11 @@
     return ritmoDados === 'resultado' || !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   }
   function arremessar(corpos, id, lance) {
+    var espera=estado.corpos.filter(function(c){return c.previa&&!c.amostra;});
     estado.corpos = corpos;
     pouso = lancamento(String(id), corpos.length, corpos, lance);
     var animar = estado.aberto && !movimentoReduzido() && corpos.length <= 64;
-    voo = animar ? { inicio: performance.now(), projetar: pouso, contato:{indice:0}, velocidade: tempoDados(1) } : null;
+    voo = animar ? { inicio: performance.now(), projetar: pouso, contato:{indice:0}, velocidade: tempoDados(1), espera:espera } : null;
     pouso(animar ? 0 : duracaoLancamento(pouso), corpos, largura, altura);
     desenhar(performance.now());
     if (animar) iniciarLaco();

@@ -27,7 +27,22 @@ if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(base))throw new Error('Use apenas uma sal
   await g.setViewportSize({width:1280,height:720});
   for(const n of [4,6,8,10,12,20,100])await g.locator('.dados-dado-btn[data-sides="'+n+'"]').click();
   const initial=await g.evaluate(()=>App.state()?.rolls?.length||0);
-  await g.evaluate(()=>{window.rafMajor=[];window.qaPhysics=[];
+  await g.evaluate(()=>{window.rafMajor=[];window.qaPhysics=[];window.qaPreparacao=[];
+    const RealWorker=window.Worker, render=FrontiersDados3D.render;
+    window.Worker=function(url,opts){
+      const w=new RealWorker(url,opts);
+      if(!String(url).includes('dados-fisica-worker'))return w;
+      return {
+        postMessage(...args){w.postMessage(...args);},terminate(){w.terminate();},
+        set onerror(handler){w.onerror=handler;},
+        set onmessage(handler){w.onmessage=e=>setTimeout(()=>handler(e),260);}
+      };
+    };
+    FrontiersDados3D.render=function(canvas,cs,...args){
+      if(canvas.closest('.dados-feltro')&&qaPhysics.some(x=>x.p.pendente))
+        qaPreparacao.push(cs.map(c=>[c.previa,c.x]));
+      return render.call(this,canvas,cs,...args);
+    };
     if(window.FrontiersDadosFisica){const engine=FrontiersDadosFisica, orig=engine.launch;
       engine.launch=function(...args){const p=orig.apply(this,args);if(p)qaPhysics.push({p,count:args[1].length});return p;};}
 let start=performance.now(),prev=start;
@@ -41,8 +56,24 @@ let start=performance.now(),prev=start;
   await g.waitForTimeout(2450);
   if(process.env.BANDEJA_FISICA==='1'){
     const conv=await g.evaluate(()=>qaPhysics.map(({p,count})=>({ms:p.duracao,contacts:p.contatos.length,count})));
-    assert.ok(conv.some(x=>x.count===8&&x.ms>=1000&&x.ms<=10000&&x.contacts>0), JSON.stringify(conv));
+    assert.ok(conv.some(x=>x.count===8&&x.ms>=600&&x.ms<=10000&&x.contacts>0), JSON.stringify(conv));
     console.log('PASS motor convexo usado no navegador:',JSON.stringify(conv));
+    const held=await g.evaluate(()=>qaPreparacao);
+    assert.ok(held.some(frame=>frame.length===8&&frame.every(([preview,x])=>preview&&x>0)),
+      'a seleção sem resultado continua visível enquanto o worker prepara o lançamento');
+    console.log('PASS a seleção continua visível no feltro antes de a simulação ficar pronta');
+  }
+  if(!process.env.DISABLE_WEBGL){
+    const gpu=await g.evaluate(()=>{
+      const canvas=document.createElement('canvas'),gl=canvas.getContext('webgl');
+      let calls=0;const draw=gl.drawArrays.bind(gl);
+      gl.drawArrays=(...args)=>{calls++;draw(...args);};
+      const dice=[{sides:20,valor:17,x:130,y:90,r:32},{sides:6,valor:6,x:59,y:50,r:25}];
+      const ok=FrontiersDados3D.render(canvas,dice,260,180,()=>({id:'qa',base:'#8844b2',luz:'#aa66ff',sombra:'#443366',numero:'#ffffff'}),0);
+      return {calls,ok,glError:gl.getError()};
+    });
+    assert.ok(gpu.ok);assert.equal(gpu.glError,0);assert.ok(gpu.calls>0&&gpu.calls<17,JSON.stringify(gpu));
+    console.log('PASS draw calls na vista superior:',gpu.calls,'em vez de 26, mesmo D20+D6');
   }
   const glShown=await g.locator('.dados-canvas-gl').isVisible();
   assert.equal(glShown,!process.env.DISABLE_WEBGL,'uso real de WebGL ou fallback ortográfico, sem esconder falha');

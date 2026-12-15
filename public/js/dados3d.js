@@ -498,12 +498,17 @@
       -1, 1, 0, 1
     ]);
     gl.uniformMatrix4fv(estado.loc.proj, false, proj);
-    var ordenados = corpos.slice().sort(function (a, b) { return a.y - b.y; });
+    // Skip off-canvas meshes and faces looking away from the overhead camera.
+    // Fewer texture changes also keeps the first bounce visible on phones.
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(estado.loc.textura,0);
+    gl.uniform1f(estado.loc.fase,Number.isFinite(segundos)?segundos*4.4:0);
+    var ordenados = corpos.filter(function(c){return c.r>0&&c.x+c.r>0&&c.y+c.r>0&&c.x-c.r<W&&c.y-c.r<H;})
+      .sort(function (a, b) { return a.y - b.y; });
     ordenados.forEach(function (corpo) {
       var skin = skinsPorId(corpo.skinId);
       var material = materiais ? materiais.tipo(skin) : (skin.cristal ? 1 : 0);
       gl.uniform1f(estado.loc.cristal, corpo.coberto ? 0 : material);
-      gl.uniform1f(estado.loc.fase, Number.isFinite(segundos) ? segundos * 4.4 : 0);
       if (material && !corpo.coberto) {
         gl.uniform3fv(estado.loc.casco, hex(skin.sombra, [.08,.06,.19]));
         gl.uniform3fv(estado.loc.energia, hex(skin.energia, [.42,.92,.88]));
@@ -523,15 +528,15 @@
       gl.uniform1f(estado.loc.alfa, corpo.dropped ? 0.38 : 1);
       var geo = geometria(corpo.sides);
       geo.faces.forEach(function (face) {
+        var n=face.normal, z=rot[2];
+        if(z[0]*n[0]+z[1]*n[1]+z[2]*n[2]<=.0001)return;
         var rotulo = textoFace(corpo, face);
-        gl.activeTexture(gl.TEXTURE0);
         // O dado cego continua com o material antigo e todas as faces '?';
         // não mostra nenhuma pista visual ligada ao núcleo ou ao resultado.
         var pele = corpo.coberto && material ? skinsPorId('frontiers') : skin;
         var tetra=real&&corpo.sides===4;
         gl.bindTexture(gl.TEXTURE_2D,texturaGL(estado,pele,tetra?'apex-'+face.valor+(corpo.coberto?'?':''):rotulo,
           corpo.sides,tetra?marcas4(face,corpo.coberto):null));
-        gl.uniform1i(estado.loc.textura, 0);
         var dados = bufferFace(estado, corpo.sides, face);
         gl.bindBuffer(gl.ARRAY_BUFFER, dados.buf);
         gl.enableVertexAttribArray(estado.loc.pos);
