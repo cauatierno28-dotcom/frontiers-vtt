@@ -52,13 +52,25 @@ function top(geo,m){
  return geo.faces.reduce(function(a,b){return sense*dotZ(m,b.normal)>sense*dotZ(m,a.normal)?b:a;});
 }
 function dotZ(m,v){return m[2][0]*v[0]+m[2][1]*v[1]+m[2][2]*v[2];}
-function simularLancamento(id,corpos){
+function limite(v,a,b){return Math.max(a,Math.min(b,v));}
+function moldura(w,h){
+ var pad=Math.min(16,Math.max(7,Math.min(w,h)*.045));
+ var scale=Math.max(.001,Math.min(Math.max(1,w-2*pad)/W,Math.max(1,h-2*pad)/H));
+ return {x:(w-W*scale)/2,y:(h-H*scale)/2,w:W*scale,h:H*scale,scale:scale};
+}
+function gestoSeguro(g){
+ if(!g||![g.x,g.y,g.vx,g.vy,g.impulso].every(Number.isFinite))return null;
+ var len=Math.hypot(g.vx,g.vy);
+ if(len<.001)return null;
+ return {x:limite(g.x,0,1),y:limite(g.y,0,1),vx:g.vx/len,vy:g.vy/len,impulso:limite(g.impulso,.1,1)};
+}
+function simularLancamento(id,corpos,gesto){
  var n=corpos.length;
  if(!n||n>LIMIT||!corpos.every(function(c){return c&&c.sides;}))return null;
  var seed=2166136261;
  for(var si=0;si<id.length;si++)seed=Math.imul(seed^id.charCodeAt(si),16777619);
  function rnd(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;}
- var r=Math.min(n===1?.96:.72,1.90/Math.sqrt(n));
+ var r=Math.min(n===1?.60:.53,1.56/Math.sqrt(n));
  var world=new C.World();world.gravity.set(0,0,-17.8);world.allowSleep=true;
  world.broadphase=new C.SAPBroadphase(world); world.broadphase.useBoundingBoxes=true;
  world.solver.iterations=n>40?6:n>18?8:11;world.solver.tolerance=n>18?.0012:.0007;
@@ -84,6 +96,15 @@ function simularLancamento(id,corpos){
  var rows=Math.ceil(Math.sqrt(n)), contatos=[], frameAtual=0;
  var direction=rnd()<.5?1:-1, bias=(rnd()-.5)*1.35;
  var margin=r+.075, columns=Math.ceil(n/rows);
+ var spots=null;
+ if(gesto){
+   var cols=Math.min(n,Math.ceil(Math.sqrt(n*W/H))), nr=Math.ceil(n/cols), gap=r*2.10;
+   var sx=(cols-1)*gap/2, sy=(nr-1)*gap/2;
+   var ox=limite(gesto.x*W,margin+sx,W-margin-sx), oy=limite((1-gesto.y)*H,margin+sy,H-margin-sy);
+   spots=Array.from({length:n},function(_,i){return [(i%cols-(cols-1)/2)*gap,(Math.floor(i/cols)-(nr-1)/2)*gap];});
+   spots.sort(function(a,b){return Math.hypot(a[0],a[1])-Math.hypot(b[0],b[1]);});
+   spots=spots.map(function(a){return [ox+a[0],oy+a[1]];});
+ }
  var items=corpos.map(function(c,i){
    var geo=G.geometria(c.sides);
    var v=geo.vertices.map(function(p){return new C.Vec3(p[0]*r,p[1]*r,p[2]*r);});
@@ -103,6 +124,13 @@ function simularLancamento(id,corpos){
    b.velocity.set(direction*(4.05+energy*2.65),(rnd()-.5)*4.3+bias+(H/2-lane)*.31,.24+rnd()*1.32);
    b.quaternion.setFromEuler(rnd()*6.2,rnd()*6.2,rnd()*6.2);
    b.angularVelocity.set((rnd()-.5)*22,direction*(5.0+rnd()*13.5),(rnd()-.5)*17);
+   if(gesto){
+     var sp=spots[i], speed=(3.1+gesto.impulso*6.5)*(.92+rnd()*.15), lateral=(rnd()-.5)*1.20;
+     var ux=gesto.vx, uy=-gesto.vy;
+     b.position.set(sp[0],sp[1],r+.17+gesto.impulso*.26+rnd()*.20);
+     b.velocity.set(ux*speed-uy*lateral,uy*speed+ux*lateral,.20+gesto.impulso*.95);
+     b.angularVelocity.set(-uy*(7+speed),ux*(7+speed),(rnd()-.5)*12);
+   }
    b.addEventListener('collide',function(ev){
      if(contatos.length>=42 || (ev.body.mass>0 && b.id>ev.body.id))return;
      var velocidade=Math.abs(ev.contact.getImpactVelocityAlongNormal());
@@ -146,11 +174,11 @@ function simularLancamento(id,corpos){
 // Prefer an actual naturally settled pose instead of modifying the last
 // frames. Only small rolls explore extra trajectories; the server result,
 // labels, privacy and animation of the selected throw are all unchanged.
-function simulate(id,corpos){
- var best=simularLancamento(id,corpos);
+function simulate(id,corpos,lance){
+ var gesto=gestoSeguro(lance), best=simularLancamento(id,corpos,gesto);
  if(!best||best.apoiados===corpos.length||corpos.length>8)return best;
  for(var i=1;i<=4;i++){
-   var p=simularLancamento(id+'-feltro-'+i,corpos);
+   var p=simularLancamento(id+'-feltro-'+i,corpos,gesto);
    if(!p)continue;
    if(p.apoiados>best.apoiados || (p.apoiados===best.apoiados&&p.alinhamento>best.alinhamento))best=p;
    if(best.apoiados===corpos.length)break;
@@ -161,7 +189,7 @@ function replay(plan){
  var frames=plan.frames,r=plan.radius,contatos=plan.contatos,items=plan.tracks;
  function projetar(ms,cs,width,height){
    var t=ms>=projetar.duracao ? frames : Math.max(0,Math.min(frames,ms/1000/DT)), at=Math.floor(t), mix=t-at;
-   var scale=Math.min(width/W,height/H);
+   var area=moldura(width,height),scale=area.scale;
    items.forEach(function(it,i){
      var c=cs[i],track=it.frames,p=track.subarray(at*7,at*7+7),nx=Math.min(frames,at+1)*7,q=track.subarray(nx,nx+7);
      var sign=p[3]*q[3]+p[4]*q[4]+p[5]*q[5]+p[6]*q[6]<0?-1:1, f=q.map(function(x,j){
@@ -186,16 +214,16 @@ function replay(plan){
  }
  projetar.duracao=frames*DT*1000;projetar.contatos=contatos;return projetar;
 }
-function create(id,corpos){var p=simulate(id,corpos);return p&&replay(p);}
+function create(id,corpos,lance){var p=simulate(id,corpos,lance);return p&&replay(p);}
 // Batches 5–8 may compare settle patterns; large ones can be costly alone.
 // Use a self-hosted worker for those so Cannon never monopolizes dragging,
 // map/initiative rendering or scrolling in the middle of a session.
-function workerLaunch(id,corpos){
- if(corpos.length<5||(corpos.length>8&&corpos.length<=18)||!global.Worker)return create(id,corpos);
+function workerLaunch(id,corpos,lance){
+ if(corpos.length<5||(corpos.length>8&&corpos.length<=18)||!global.Worker)return create(id,corpos,lance);
  if(corpos.length>LIMIT)return null;
  var worker;
- try{worker=new Worker('/js/dados-fisica-worker.js?v=2');}
- catch(_){return create(id,corpos);}
+ try{worker=new Worker('/js/dados-fisica-worker.js?v=3');}
+ catch(_){return create(id,corpos,lance);}
  var real=null, failed=false, start=null, ready=false, forced=false;
  var ttl=setTimeout(function(){ if(!ready) fail(); },12000);
  function dispose(){clearTimeout(ttl);if(worker){worker.terminate();worker=null;}}
@@ -205,7 +233,7 @@ function workerLaunch(id,corpos){
    var plan=ev.data&&ev.data.plan;dispose();
    if(plan){real=replay(plan);ready=true;}else fail();
  };
- worker.postMessage({id:id,corpos:corpos.map(function(c){
+ worker.postMessage({id:id,lance:gestoSeguro(lance),corpos:corpos.map(function(c){
    return {sides:c.sides,valor:c.valor,parte:c.parte,skinId:c.skinId,coberto:c.coberto};
  })});
  function projected(ms,cs,w,h){
@@ -235,7 +263,7 @@ function workerLaunch(id,corpos){
  return projected;
 }
 global.FrontiersDadosFisica={create:create,launch:workerLaunch,simulate:simulate,replay:replay,
- symmetry:symmetry,limit:LIMIT,maxDuration:MAX_FRAMES*DT*1000};
+ moldura:moldura,symmetry:symmetry,limit:LIMIT,maxDuration:MAX_FRAMES*DT*1000};
 })(typeof window!=='undefined'?window:globalThis);
 
 

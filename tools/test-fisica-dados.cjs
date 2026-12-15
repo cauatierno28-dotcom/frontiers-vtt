@@ -20,7 +20,7 @@ for(const d of [4,6,8,10,12,20]){const faces=G.geometria(d).faces;
 for(let v=1;v<=100;v++)run([{sides:10,parte:'dezenas',valor:v},{sides:10,parte:'unidades',valor:v}],'d100-'+v);
 const a=[{sides:20,valor:19},{sides:12,coberto:true}];const b=JSON.parse(JSON.stringify(a)),ta=run(a,'same'),tb=run(b,'same');
 for(const t of [0,4,140,239,552,644,1900,2000]){ta(t,a,760,500);tb(t,b,380,250);
- for(let j=0;j<a.length;j++){assert.equal(a[j].x,2*b[j].x);assert.equal(a[j].y,2*b[j].y);assert.deepEqual(a[j].fisicaMatriz,b[j].fisicaMatriz);}
+ for(let j=0;j<a.length;j++){const A=P.moldura(760,500),B=P.moldura(380,250);assert.ok(Math.abs((a[j].x-A.x)/A.w-(b[j].x-B.x)/B.w)<1e-10);assert.ok(Math.abs((a[j].y-A.y)/A.h-(b[j].y-B.y)/B.h)<1e-10);assert.deepEqual(a[j].fisicaMatriz,b[j].fisicaMatriz);}
 }
 for(const count of [20,30]){
   const sides=[4,6,8,10,12,20];
@@ -49,7 +49,7 @@ for(let i=0;i<50;i++){
    const f=plan.tracks[j].frames;
    assert.ok(f[0]>plan.radius&&f[0]<7.6-plan.radius);
    assert.ok(f[1]>plan.radius&&f[1]<5-plan.radius);
-   assert.ok(Math.abs(a[j].y-(5-f[1])*100)<1e-9);
+   assert.ok(Math.abs(a[j].y-(P.moldura(760,500).y+(5-f[1])*P.moldura(760,500).scale))<1e-9);
    assert.ok(a[j].alturaVisual>0);
  }
  view(view.duracao,a,760,500);
@@ -76,3 +76,17 @@ for(let i=0;i<50;i++){
 }
 assert.ok(flatter/measured > .90 && near/measured > .97,'pousos apoiados: '+flatter+'/'+measured+' (mín. '+lowest.toFixed(3)+')');
 console.log(`PASS projeção, base do D4, lançamento e pouso sem correção; ${flatter}/${measured} abaixo de 8,1°, ${near}/${measured} abaixo de 18,2°.`);
+const size=P.moldura(760,500);
+const aim={x:.24,y:.69,vx:2,vy:-1,impulso:.95};
+const projectedDie=[{sides:20,valor:14}], throwPlan=P.simulate('flick-QA',projectedDie,aim), thrown=P.replay(throwPlan);
+thrown(0,projectedDie,760,500);
+assert.ok(Math.abs((projectedDie[0].x-size.x)/size.w-aim.x)<.001);
+assert.ok(Math.abs((projectedDie[0].y-size.y)/size.h-aim.y)<.001);
+assert.ok(projectedDie[0].r<=size.scale*.60);
+const ox=projectedDie[0].x,oy=projectedDie[0].y;
+thrown(80,projectedDie,760,500);assert.ok(projectedDie[0].x>ox&&projectedDie[0].y<oy);
+thrown(thrown.duracao,projectedDie,760,500);
+assert.ok(projectedDie[0].x>size.x&&projectedDie[0].x<size.x+size.w);
+const upper=G.geometria(20).faces.reduce((a,b)=>G.aplicarMatriz(projectedDie[0].fisicaMatriz,b.normal)[2]>G.aplicarMatriz(projectedDie[0].fisicaMatriz,a.normal)[2]?b:a);
+assert.equal(upper.valor,14);
+console.log('PASS gesto controla a origem, direção e força, sem alterar a face oficial');

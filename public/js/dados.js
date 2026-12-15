@@ -343,14 +343,14 @@
   // Espaço normalizado. Apenas o ID oficial alimenta o movimento, nunca o resultado.
   // Todos usam os mesmos passos de 1/90 s, inclusive na prévia e com FPS diferentes.
   function duracaoLancamento(projetar) { return projetar.duracao || 1900; }
-  function lancamento(id, quantidade, corposFisicos) {
+  function lancamento(id, quantidade, corposFisicos, lance) {
     if (corposFisicos && movimentoReduzido()) return function (_, cs, w, h) {
       distribuir(cs, w, h);
       cs.forEach(function (c) { c.fase = 'pousado'; });
       return false;
     };
     if (corposFisicos && global.FrontiersDadosFisica) {
-      try { var real = global.FrontiersDadosFisica.launch(id, corposFisicos); if (real) return real; } catch (_) {}
+      try { var real = global.FrontiersDadosFisica.launch(id, corposFisicos, lance); if (real) return real; } catch (_) {}
     }
     var seed = 2166136261;
     for (var i = 0; i < id.length; i++) seed = Math.imul(seed ^ id.charCodeAt(i), 16777619);
@@ -363,7 +363,7 @@
       return false;
     };
     var n = quantidade, w = 760, h = 500;
-    var r = Math.min(n === 1 ? 96 : 76, 198 / Math.sqrt(n));
+    var r = Math.min(n === 1 ? 60 : 53, 156 / Math.sqrt(n));
     var passo = 0, dt = 1/90, fim = 171;
     var lista = Array.from({ length:n }, function (_, index) {
       return { x:r + random()*120, y:r + (h-2*r)*((index+.5)/n),
@@ -684,17 +684,19 @@
 
     var feltro = el('div', 'dados-feltro');
     els.canvas = el('canvas', 'dados-canvas');
-    els.canvas.setAttribute('aria-hidden', 'true');
+    els.canvas.setAttribute('aria-label', 'Bandeja de dados: arraste um dado e solte para arremessar');
     els.canvasGl = el('canvas', 'dados-canvas dados-canvas-gl');
     els.canvasGl.setAttribute('aria-hidden', 'true');
     els.canvasGl.style.pointerEvents = 'none';
     els.aviso = el('div', 'dados-aviso');
     els.aviso.hidden = true;
-    els.previa = el('div', 'dados-aviso-previa', 'Prévia · escolha seus dados e toque em Rolar');
+    els.previa = el('div', 'dados-aviso-previa', 'Puxe e solte para lançar · ou use Rolar');
     els.previa.hidden = true;
     els.toast = el('div', 'dados-toast');
     els.toast.setAttribute('role', 'status');
-    feltro.append(els.canvas, els.canvasGl, els.previa, els.aviso, els.toast);
+    var nomeFeltro=el('span','dados-feltro-legenda','ÁREA DE ARREMESSO');
+    nomeFeltro.setAttribute('aria-hidden','true');
+    feltro.append(els.canvas, els.canvasGl, nomeFeltro, els.previa, els.aviso, els.toast);
     corpo.append(coluna, feltro);
     els.feltro = feltro;
 
@@ -969,70 +971,76 @@
       .then(function () { toast('🎨 Skin ' + skinPorId(estado.skin).nome + ' pros teus dados!'); })
       .catch(function () { toast('Skin guardada neste aparelho; sincroniza quando conectar.'); });
   }
-  /* Arrastar um dado e soltar com força relança (rolagem oficial nova).
-   * Soltar devagar só arremessa o corpo visual, valor travado. */
+  /* A mão segura um dado; um gesto rápido lança a seleção oficial.
+   * Arrastar devagar só reposiciona. O impulso nunca é enviado ao servidor. */
   var arrasto = null;
+  function areaDados(w,h){
+    return global.FrontiersDadosFisica ? FrontiersDadosFisica.moldura(w,h) :
+      {x:8,y:8,w:Math.max(1,w-16),h:Math.max(1,h-16)};
+  }
+  function dentro(v,a,b){return Math.max(a,Math.min(b,v));}
   function ligarArrastoCanvas() {
-    els.canvas.style.touchAction = 'none';
-    els.canvas.addEventListener('pointerdown', function (e) {
-      if (estado.rolando || arrasto || e.button !== 0 || !e.isPrimary) return;
-      var r = els.canvas.getBoundingClientRect();
-      var x = e.clientX - r.left, y = e.clientY - r.top;
-      var corpo = null;
-      for (var i = estado.corpos.length - 1; i >= 0; i--) {
-        var c = estado.corpos[i];
-        if (Math.hypot(c.x - x, c.y - y) <= c.r * 1.15) { corpo = c; break; }
-      }
-      if (!corpo || corpo.amostra) return;
-      pouso = null;
-      corpo.fisicaMatriz = null; corpo.fisicaAltura = null;
-      arrasto = { corpo: corpo, pointer: e.pointerId, dx: corpo.x - x, dy: corpo.y - y,
-        ultimoX: x, ultimoY: y, ultimoT: performance.now(), vx: 0, vy: 0 };
-      corpo.fase = 'arrastando';
-      els.canvas.setPointerCapture(e.pointerId);
-      desenhar(performance.now());
-    });
-    els.canvas.addEventListener('pointermove', function (e) {
-      if (!arrasto || arrasto.pointer !== e.pointerId) return;
-      var r = els.canvas.getBoundingClientRect();
-      var x = e.clientX - r.left, y = e.clientY - r.top, agora = performance.now();
-      var dt = Math.max(1, agora - arrasto.ultimoT) / 1000;
-      arrasto.vx = (x - arrasto.ultimoX) / dt;
-      arrasto.vy = (y - arrasto.ultimoY) / dt;
-      arrasto.ultimoX = x; arrasto.ultimoY = y; arrasto.ultimoT = agora;
-      arrasto.corpo.x = Math.max(arrasto.corpo.r, Math.min(largura - arrasto.corpo.r, x + arrasto.dx));
-      arrasto.corpo.y = Math.max(arrasto.corpo.r, Math.min(altura - arrasto.corpo.r, y + arrasto.dy));
-      arrasto.corpo.alturaVisual = 0.7;
-      arrasto.corpo.rotX = (arrasto.corpo.rotX || 0) + arrasto.vy * dt * 0.01;
-      arrasto.corpo.rotY = (arrasto.corpo.rotY || 0) + arrasto.vx * dt * 0.01;
-      desenhar(agora);
-    });
-    function soltar(e) {
-      if (!arrasto || arrasto.pointer !== e.pointerId) return;
-      var velocidade = Math.hypot(arrasto.vx, arrasto.vy);
-      var corpo = arrasto.corpo, vxSolto = arrasto.vx, vySolto = arrasto.vy;
-      arrasto = null;
-      if (velocidade > 520 && !estado.rolando &&
-          (selecaoAtual().length || estado.ultimaRolagem)) {
-        if (selecaoAtual().length) executarRolagem();
-        else repetirUltimaRolagem();
-        return;
-      }
-      corpo.fase = 'voando';
-      corpo.nasceu = performance.now();
-      corpo.vx = Math.max(-900, Math.min(900, vxSolto));
-      corpo.vy = Math.max(-900, Math.min(900, vySolto));
-      corpo.vrx = vySolto * 0.012; corpo.vry = vxSolto * 0.012;
-      iniciarLaco();
+    var canvas=els.canvas, pintura=0;
+    function quadroPegada(){
+      if(pintura)return;
+      pintura=requestAnimationFrame(function(t){pintura=0;if(arrasto)desenhar(t);});
     }
-    els.canvas.addEventListener('pointerup', soltar);
-    els.canvas.addEventListener('pointercancel', function (e) {
-      if (!arrasto || arrasto.pointer !== e.pointerId) return;
-      arrasto.corpo.fase = 'pousado';
-      arrasto.corpo.rotX = arrasto.corpo.rotY = arrasto.corpo.angulo = 0;
-      arrasto = null;
+    canvas.style.touchAction='none';
+    function pos(e){
+      var r=canvas.getBoundingClientRect();
+      return {x:e.clientX-r.left,y:e.clientY-r.top,t:Number.isFinite(e.timeStamp)?e.timeStamp:performance.now()};
+    }
+    function amostra(p){
+      var d=arrasto,a=areaDados(largura,altura),c=d.corpo;
+      var margem=Math.min(c.r+2,a.w/2,a.h/2);
+      c.x=dentro(p.x+d.dx,a.x+margem,a.x+a.w-margem);
+      c.y=dentro(p.y+d.dy,a.y+margem,a.y+a.h-margem);
+      d.dist=Math.max(d.dist,Math.hypot(p.x-d.inicio.x,p.y-d.inicio.y));
+      d.historico.push(p);
+      d.historico=d.historico.filter(function(q){return p.t-q.t<=120;}).slice(-10);
+      c.alturaVisual=movimentoReduzido()?0:.18;
+    }
+    function impulso(p){
+      var h=arrasto.historico,q=h[0]||p,dt=Math.max(.020,(p.t-q.t)/1000);
+      return {x:(p.x-q.x)/dt,y:(p.y-q.y)/dt};
+    }
+    function soltar(e,cancelou) {
+      if(!arrasto||arrasto.pointer!==e.pointerId)return;
+      var p=pos(e), d=arrasto,c=d.corpo,v=impulso(p);
+      if(!cancelou)amostra(p);
+      var speed=Math.hypot(v.x,v.y), a=areaDados(largura,altura);
+      arrasto=null;canvas.dataset.segurando='0';
+      c.fase='pousado';c.alturaVisual=0;
+      if(cancelou){c.x=d.original.x;c.y=d.original.y;}
       desenhar(performance.now());
+      if(cancelou||d.dist<12||speed<Math.max(120,Math.min(a.w,a.h)*.52)||estado.rolando)return;
+      var lance={x:(c.x-a.x)/a.w,y:(c.y-a.y)/a.h,vx:v.x,vy:v.y,
+        impulso:dentro(speed/Math.max(390,Math.min(a.w,a.h)*2.05),.18,1)};
+      if(selecaoAtual().length)executarRolagem(lance);
+      else if(estado.ultimaRolagem)repetirUltimaRolagem(lance);
+    }
+    canvas.addEventListener('pointerdown', function(e){
+      if(estado.rolando||arrasto||e.button!==0||!e.isPrimary)return;
+      var p=pos(e), corpo=null, hit=Infinity;
+      estado.corpos.forEach(function(c){
+        if(c.amostra)return;
+        var d=Math.hypot(c.x-p.x,c.y-p.y);
+        if(d<=Math.max(c.r*1.18,15)&&d<hit){hit=d;corpo=c;}
+      });
+      if(!corpo)return;
+      e.preventDefault();pouso=null;
+      arrasto={corpo:corpo,pointer:e.pointerId,dx:corpo.x-p.x,dy:corpo.y-p.y,
+        original:{x:corpo.x,y:corpo.y},inicio:p,historico:[p],dist:0};
+      corpo.fase='arrastando';corpo.alturaVisual=movimentoReduzido()?0:.18;
+      canvas.dataset.segurando='1';canvas.setPointerCapture(e.pointerId);quadroPegada();
     });
+    canvas.addEventListener('pointermove',function(e){
+      if(!arrasto||arrasto.pointer!==e.pointerId)return;
+      var p=pos(e);amostra(p);quadroPegada();
+    });
+    canvas.addEventListener('pointerup',function(e){soltar(e,false);});
+    canvas.addEventListener('pointercancel',function(e){soltar(e,true);});
+    canvas.addEventListener('lostpointercapture',function(e){soltar(e,true);});
   }
 
   function ligarBotaoDado(botao, sides) {
@@ -1293,12 +1301,12 @@
 
   function raioPara(quantidadeCorpos) {
     var base = Math.min(largura, altura);
-    var r = base * 0.16;                       // dado grande
-    if (quantidadeCorpos > 4) r = base * 0.13;
-    if (quantidadeCorpos > 8) r = base * 0.105;
-    if (quantidadeCorpos > 14) r = base * 0.085;
-    if (quantidadeCorpos > 22) r = base * 0.07;
-    return Math.max(24, Math.min(58, r));
+    var r = base * 0.104;                       // dado grande
+    if (quantidadeCorpos > 4) r = base * 0.093;
+    if (quantidadeCorpos > 8) r = base * 0.077;
+    if (quantidadeCorpos > 14) r = base * 0.066;
+    if (quantidadeCorpos > 22) r = base * 0.056;
+    return Math.max(12, Math.min(38, r));
   }
 
   function novoCorpo(sides, rotulo, opcoes) {
@@ -1326,18 +1334,18 @@
     };
   }
 
-  function distribuir(corpos, w, h) {
-    var n = corpos.length, cols = 1, cell = 0;
-    for (var k = 1; k <= n; k++) {
-      var size = Math.min(w / k, h / Math.ceil(n / k));
-      if (size > cell) { cell = size; cols = k; }
+  function distribuir(corpos,w,h){
+    var a=areaDados(w,h),n=corpos.length,cols=1,cell=0;
+    for(var k=1;k<=n;k++){
+      var size=Math.min(a.w/k,a.h/Math.ceil(n/k));
+      if(size>cell){cell=size;cols=k;}
     }
-    cell = Math.min(170, cell);
-    corpos.forEach(function (c, i) {
-      var linha = Math.floor(i / cols), qtd = Math.min(cols, n - linha * cols);
-      c.x = w / 2 + (i % cols + .5 - qtd / 2) * cell;
-      c.y = h / 2 + (linha + .5 - Math.ceil(n / cols) / 2) * cell;
-      c.r = cell * .43;
+    cell=Math.min(a.h*.43,112,cell);
+    corpos.forEach(function(c,i){
+      var linha=Math.floor(i/cols),qtd=Math.min(cols,n-linha*cols);
+      c.x=w/2+(i%cols+.5-qtd/2)*cell;
+      c.y=h/2+(linha+.5-Math.ceil(n/cols)/2)*cell;
+      c.r=Math.min(a.h*.116,34,cell*.375);
     });
   }
   function mostrarPrevia(exemplo) {
@@ -1668,12 +1676,14 @@
     var mostrandoPrevia = estado.corpos.length > 0 && estado.corpos.every(function (d) { return d.previa; });
     if (els.previa.hidden === mostrandoPrevia) els.previa.hidden = !mostrandoPrevia;
     ctx.clearRect(0, 0, largura, altura);
-    /* Feltro quase preto com vinheta roxa bem discreta. */
-    var fundo = ctx.createRadialGradient(largura / 2, altura * 0.42, 40, largura / 2, altura / 2, Math.max(largura, altura) * 0.75);
-    fundo.addColorStop(0, '#17131f');
-    fundo.addColorStop(1, '#0a0810');
-    ctx.fillStyle = fundo;
-    ctx.fillRect(0, 0, largura, altura);
+    var area=areaDados(largura,altura), ax=area.x,ay=area.y,aw=area.w,ah=area.h;
+    ctx.fillStyle='#101017';ctx.fillRect(0,0,largura,altura);
+    var feltro=ctx.createRadialGradient(largura/2,altura*.45,10,largura/2,altura*.55,Math.max(aw,ah)*.69);
+    feltro.addColorStop(0,'#2b2137');feltro.addColorStop(1,'#181321');
+    ctx.fillStyle='#46364b';ctx.fillRect(ax-5,ay-5,aw+10,ah+10);
+    ctx.fillStyle='#1a1420';ctx.fillRect(ax-3,ay-3,aw+6,ah+6);
+    ctx.fillStyle=feltro;ctx.fillRect(ax,ay,aw,ah);
+    ctx.strokeStyle='#725c74';ctx.lineWidth=1;ctx.strokeRect(ax+.5,ay+.5,aw-1,ah-1);
     /* Sombra de contato fica junto da silhueta no pouso. */
     estado.corpos.forEach(function(c){sombraNoFeltro(ctx,c,estado.corpos.length);});
     var tempo = voo && !movimentoReduzido() ? Math.min(duracaoLancamento(voo.projetar), agora - voo.inicio) / 1000 : 0;
@@ -1799,9 +1809,9 @@
   function movimentoReduzido() {
     return ritmoDados === 'resultado' || !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   }
-  function arremessar(corpos, id) {
+  function arremessar(corpos, id, lance) {
     estado.corpos = corpos;
-    pouso = lancamento(String(id), corpos.length, corpos);
+    pouso = lancamento(String(id), corpos.length, corpos, lance);
     var animar = estado.aberto && !movimentoReduzido() && corpos.length <= 64;
     voo = animar ? { inicio: performance.now(), projetar: pouso, contato:{indice:0}, velocidade: tempoDados(1) } : null;
     pouso(animar ? 0 : duracaoLancamento(pouso), corpos, largura, altura);
@@ -1842,29 +1852,30 @@
   }
 
   /* ============================ ROLAGEM OFICIAL ============================ */
-  function executarRolagem() {
+  function executarRolagem(lance) {
     var selecao = selecaoAtual();
     if (!selecao.length) { toast('Toque num dado para adicionar.'); return Promise.resolve(null); }
     return rolarInterno(selecao, {
       modifier: estado.modifier, mode: estado.mode,
-      label: estado.label, advantage: estado.advantage
+      label: estado.label, advantage: estado.advantage,
+      lance:lance&&Number.isFinite(lance.impulso)?lance:null
     }).catch(function () { /* toast já mostrado; clique não rejeita */ });
   }
 
-  function repetirUltimaRolagem() {
+  function repetirUltimaRolagem(lance) {
     if (estado.rolando || !estado.ultimaRolagem) return;
     var anterior = estado.ultimaRolagem;
     aplicarSelecao(anterior);
     /* Nunca elevar a visibilidade de uma repetição por troca do botão de modo. */
     estado.mode = anterior.mode;
-    executarRolagem();
+    executarRolagem(lance);
   }
 
   function rolarInterno(selecao, opts) {
     prepararSomDados();
     construir();
     minhaSkin();
-    var noMapa = estado.modo === 'mapa';
+    var noMapa = estado.modo === 'mapa' && !opts.lance;
     if (noMapa) { if (estado.aberto) fechar(); }
     else abrir();
     if (estado.rolando) return Promise.reject(new Error('já há uma rolagem em andamento'));
@@ -1956,7 +1967,7 @@
             revelar(roll);
             resolve(concluir());
           };
-          arremessar(corposDoRegistro(registroVisivel, selecao), roll.id);
+          arremessar(corposDoRegistro(registroVisivel, selecao), roll.id, opts.lance);
           /* Reduced-motion / sem movimento: pousa na hora. */
           if (!estado.corpos.some(function (c) { return c.fase !== 'pousado'; })) {
             var cb = aoPousarTudo; aoPousarTudo = null; if (cb) cb();
@@ -1999,6 +2010,7 @@
     if (estado.raf) { cancelAnimationFrame(estado.raf); estado.raf = 0; }
     if (voo) voo.projetar(duracaoLancamento(voo.projetar), estado.corpos, largura, altura);
     voo = arrasto = null;
+    if(els.canvas)els.canvas.dataset.segurando='0';
     /* Fechar no meio do voo não cancela a rolagem oficial já pedida:
      * ao reabrir, os dados aparecem pousados no valor do servidor. */
     estado.corpos.forEach(function (c) {

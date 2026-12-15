@@ -530,3 +530,14 @@ body.dados-aberto { overflow: hidden; }
 }
 .dados-volume{min-height:40px;display:grid;grid-template-columns:auto minmax(55px,1fr);align-items:center;gap:10px;color:#d8c8f5;font-size:.86rem}
 .dados-volume input{width:100%;accent-color:#ae87ee}
+
+
+/* Caixa de lançamento: pega o dado sem confundir com rolagem da página. */
+.dados-feltro-legenda {
+  position:absolute;right:7px;top:5px;z-index:2;pointer-events:none;
+  font-size:8px;line-height:1.3;letter-spacing:.13em;font-weight:700;color:#d6c4df;
+  padding:2px 4px;background:rgba(20,15,26,.74);border-radius:3px;
+}
+.dados-canvas:not(.dados-canvas-gl) {cursor:grab}
+.dados-canvas[data-segurando="1"] {cursor:grabbing}
+.dados-aviso-previa {pointer-events:none}
