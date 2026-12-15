@@ -6,13 +6,13 @@ const clamp=(v,l,h)=>Math.min(h,Math.max(l,v)), now=()=>Date.now();
 const norm=M.normalize, stateLabels={mine:'Meus poderes',all:'Todos',favorites:'Favoritos',recent:'Recentes',crew:'Da mesa'};
 const scenes=new Map(), seen=new Map(), scheduled=new Set(), timers=new Map();
 let studioModule;
-const getStudio=()=>studioModule||(studioModule=import('/js/estudio-vtt.mjs?v=89').catch(e=>{studioModule=null;throw e;}));
+const getStudio=()=>studioModule||(studioModule=import('/js/estudio-vtt.mjs?v=90').catch(e=>{studioModule=null;throw e;}));
 let bridge, data, index, loading, scope='local', activeTab='studio', family='', power='', variant='', query='', page=0, preview=null, aim=null, raf=0, room='', member='', scene='', prevMap='', pending=0;
 let lastServerTime=0;
 let preferences={}, prefKey='', temporaryStyle=null, queue=[], activeDetails=false, presetLabel='', clockSkew=0;
 const cheap=w.matchMedia('(pointer: coarse) or (max-width: 700px)');
 const reduce=w.matchMedia('(prefers-reduced-motion: reduce)');
-const tips={EU:'Use no seu personagem.',FOCO:'Toque no destino.',TOQUE:'Indique a direção do contato; o gesto é curto.',TIRO:'Toque no ponto de chegada.',ELO:'Toque na segunda âncora.',PULSO:'Toque no centro ou arraste para ajustar o raio.',ZONA:'Toque no centro ou arraste para ajustar o raio.',TRILHA:'Desenhe ou toque nos pontos. Depois, conclua.',CONE:'Arraste na direção e solte para lançar.',MURO:'Arraste do início ao fim ou marque dois pontos.',PASSO:'Toque na chegada. O token não vai sair do lugar.',CHUVA:'Toque no centro ou arraste para abrir a área.',SER:'Toque no ponto da invocação.'};
+const tips={EU:'Use no seu personagem.',FOCO:'Toque no destino.',TOQUE:'Indique a direção do contato; o gesto é curto.',TIRO:'Clique no token inimigo ou no ponto de chegada. A distância é automática.',ELO:'Toque na segunda âncora.',PULSO:'Toque no centro ou arraste para ajustar o raio.',ZONA:'Toque no centro ou arraste para ajustar o raio.',TRILHA:'Desenhe ou toque nos pontos. Depois, conclua.',CONE:'Arraste na direção e solte para lançar.',MURO:'Arraste do início ao fim ou marque dois pontos.',PASSO:'Toque na chegada. O token não vai sair do lugar.',CHUVA:'Toque no centro ou arraste para abrir a área.',SER:'Toque no ponto da invocação.'};
 const selectors={local:'Só eu',gm:'Eu e o mestre',selected:'Participantes selecionados',table:'Mesa'};
 const isLink=f=>['TIRO','TOQUE','ELO','PASSO','CONE','TRILHA','MURO'].includes(f);
 const isArea=f=>['PULSO','ZONA','CHUVA'].includes(f);
@@ -308,7 +308,7 @@ function framePoints(e,r){
  // Não renderizar ancoragem privada à frente da máscara nem adivinhar alvos.
  if(restricted&&target&&!visible(bridge.position(target)))return null;
  if(origin&&(['EU','ELO'].includes(r.form)||r.id==='P001.03')&&pts.length)pts=[bridge.position(origin),...pts.slice(1)];
- if(target&&r.form==='ELO'&&pts.length>1)pts=[...pts.slice(0,-1),bridge.position(target)];
+ if(target&&(r.form==='ELO'||r.studio&&r.form==='TIRO')&&pts.length>1)pts=[...pts.slice(0,-1),bridge.position(target)];
  return pts;
 }
 function drawAim(c,live){
@@ -455,6 +455,10 @@ async function fire({cmd,r,style},gen){
    if(gen!==pending)return;
  }
  if(cmd.scope==='local'){
+   if(r.studio&&r.form==='TIRO'){
+     const fitted=w.FrontiersVfxStudio.fitCastToBoard(r.studio,origin?bridge.position(origin):cmd.points[0],cmd.points.at(-1),bridge.grid(),bridge.state().map?.grid?.diagonal);
+     r=w.FrontiersVfxStudio.compile(fitted);cmd.studio=fitted;cmd.duration=fitted.durationMs;
+   }
    const e={...cmd,local:true,room,scene,actorId:member,startedAt:now(),seed:w.crypto.getRandomValues(new Uint32Array(1))[0],quality:style.quality,reduced:style.reduced,...(r.studio?{studioRecipe:r}:{})};
    if(scenes.size>=42){announce('Encerre um efeito antes de adicionar outro.');return;}
    scenes.set(cmd.id,e);w.FrontiersPoderesSom?.play(r);refreshActive();kick();

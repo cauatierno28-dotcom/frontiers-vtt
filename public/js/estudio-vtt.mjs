@@ -1,5 +1,5 @@
-import {doubleWhip,StudioId,Forms,readScene} from './estudio-cena.mjs';
-import {drawStudio} from './estudio-render.mjs';
+import {doubleWhip,StudioId,Forms,readScene,fitCastToBoard} from './estudio-cena.mjs?v=90';
+import {drawStudio} from './estudio-render.mjs?v=90';
 import './estudio-punho.js';
 const d=document;
 const h=(tag,cls,txt)=>{const e=d.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e;};
@@ -153,7 +153,7 @@ function mount(root,bridge){
   const animate=at=>{
    if(!section.isConnected||section.closest('[hidden]')||mounted?.section!==section)return;
    const t=at-start;
-   fixture(canvas,state.recipe,t<state.recipe.durationMs?t:state.recipe.durationMs*.53);
+   fixture(canvas,state.recipe,t<state.recipe.durationMs?t:state.recipe.tracks.find(x=>x.kind==='conjure')?460:state.recipe.durationMs*.53);
    if(t<state.recipe.durationMs)mounted.raf=requestAnimationFrame(animate);
   };
   mounted.raf=requestAnimationFrame(animate);
@@ -190,4 +190,4 @@ function mount(root,bridge){
  availability();refresh();fetchLibrary();fixture(canvas,state.recipe,state.recipe?state.recipe.durationMs*.51:0);
  App.api('studio.availability',{}).then(a=>{state.availability=a;availability();}).catch(()=>{state.availability={available:false,verified:true};availability();});
 }
-window.FrontiersVfxStudio={mount,compile:compileStudio,draw:drawStudio,refresh(){mounted?.refreshLibrary?.();}};
+window.FrontiersVfxStudio={mount,compile:compileStudio,fitCastToBoard,draw:drawStudio,refresh(){mounted?.refreshLibrary?.();}};

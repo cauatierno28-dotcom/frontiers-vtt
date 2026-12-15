@@ -3,3 +3,4 @@
 .pw-studio-setup{padding:.85rem;border:1px solid #a485d267;border-radius:12px;background:#261b37}.pw-studio-setup .btn{justify-self:start}.pw-studio-setup h3{margin:.05rem 0}.pw-studio-form .pw-primary{font-weight:700}
 
 #zoom-box #powers-open{width:58px;height:54px;grid-template-rows:22px 12px;align-content:center;gap:2px;background:#2b1b48;border-color:#aa89e280}#zoom-box #powers-open svg{width:20px;height:20px}#zoom-box #powers-open .vfx-open-label{font-size:.56rem;white-space:nowrap;line-height:1;color:#f7ebff;font-weight:750}
+.pw-studio .pw-studio-plate canvas{height:clamp(135px,23vh,208px)}.pw-studio .pw-studio-plate{background:radial-gradient(ellipse at center,#261e3f,#0c0a14 76%)}

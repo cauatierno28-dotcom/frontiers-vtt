@@ -1,6 +1,6 @@
 /* Formato visual, versionado e compartilhado entre servidor e navegador. Não contém código executável vindo do modelo. */
 export const StudioId='ESTUDIO.01';
-const layers=['strike','lash','projectile','ring','aura','barrier','shower','impact','smoke'];
+const layers=['conjure','strike','lash','projectile','ring','aura','barrier','shower','impact','smoke'];
 const motions=['snap','sweep','orbit','gather','drift'];
 export const Forms={EU:'Aura pessoal',FOCO:'Ponto do mapa',TOQUE:'Contato curto',TIRO:'Origem e alvo',CONE:'Setor do mapa',MURO:'Linha de barreira',ELO:'Ligação entre pontos'};
 const style=['electric','fire','ice','shadow','water','spirit','light','arcane','stone','nature'];
@@ -30,12 +30,30 @@ export function readScene(o){
  if(new TextEncoder().encode(JSON.stringify(share)).byteLength>2300)throw Error('Receita acima do tamanho permitido.');
  return share;
 }
+// The recipe stays reusable. Only the flight is fitted to actual map coordinates.
+export function fitCastToBoard(recipe,origin,target,grid,diagonal){
+ if(recipe.form!=="TIRO" || !origin || !target || ![origin.x,origin.y,target.x,target.y,grid].every(Number.isFinite)||grid<=0)return recipe;
+ const shots=recipe.tracks.filter(x=>x.kind==="projectile");
+ if(!shots.length)return recipe;
+ const lo=Math.min(...shots.map(x=>x.startMs)),hi=Math.max(...shots.map(x=>x.endMs));
+ const dx=target.x-origin.x,dy=target.y-origin.y;
+ const distance=(diagonal==="one-cell"?Math.max(Math.abs(dx),Math.abs(dy)):Math.hypot(dx,dy))/grid;
+ const keep=recipe.durationMs-(hi-lo);
+ const desired=Math.min(2900-keep,Math.max(245,Math.min(1490,Math.round(110+77*distance))));
+ const span=Math.max(120,desired),durationMs=keep+span;
+ const warp=t=>t<=lo?t:t>=hi?t+span-(hi-lo):Math.round(lo+(t-lo)*span/(hi-lo));
+ const tracks=recipe.tracks.map(t=>{
+  const startMs=Math.min(warp(t.startMs),durationMs-120);
+  return {...t,startMs,endMs:Math.min(durationMs,Math.max(startMs+120,warp(t.endMs)))};
+ });
+ return {...recipe,durationMs,tracks};
+}
 export const StudioDirection=[
  'Você é diretor de efeitos cinematográficos para um RPG de mesa em visão ortográfica de cima. O jogador digita um pedido simples. Complete por conta própria preparação, ação, impacto e dissipação. Devolva somente a receita estruturada.',
  'Encenação cosmética e original. Nunca criar código, logotipos, referências a armas reais, ferimentos explícitos ou regras de jogo. Não mover peças nem revelar alvos. Evitar tela cheia, clarões, zoom ou trepidação obrigatória. A silhueta deve ler bem em tamanho de token.',
- 'Nunca substituir um gesto concreto por um efeito genérico se houver a ferramenta certa. Chicote é lash, curva que fica presa à mão, estala na ponta e volta. Não é projétil. Se o pedido disser dois chicotes, use lash count=2, ou dois lash count=1. Use form ELO para chicotes. Cada chicote ocupa seu próprio arco, espelhado/desfasado no motor.',
+ 'Nunca substituir um gesto concreto por um efeito genérico se houver a ferramenta certa. Chicote é lash, curva que fica presa à mão, estala na ponta e volta. Não é projétil. Se o pedido disser dois chicotes, use lash count=2, ou dois lash count=1. Use form ELO para chicotes. Cada chicote ocupa seu próprio arco, espelhado/desfasado no motor. Um foco ou arma invocada que dispara exige conjure na origem, projectile em form TIRO e impact começando quando o projectile terminar, para acertar o alvo.',
  'Para soco de fogo, use form TOQUE e trilha strike, um gesto curto com rastro e leque de brasas no contato, nunca esfera viajando longas distâncias. Projeto mantém ritmo cinematográfico e contraste entre núcleo quente/claro um material base e borda escura. Pele e fichas permanecem visíveis.',
- 'Trilhas disponíveis: strike (contato curto encenado), lash (chicote), projectile (viaja de origem ao alvo), ring (frente radial), aura (perímetro), barrier (placas em linha), shower (quedas locais), impact (faíscas/destino), smoke (resíduo). Cada trilha fica no próprio intervalo. Só inclua trilhas que sirvam ao gesto. Máximo 7 trilhas, count inteiro 1–5, total de count até 26 contando lash em dobro. Chicotes somam até 5. motion snap estala, sweep varre, orbit gira, gather converge, drift acalma.',
+ 'Trilhas disponíveis: conjure (materializa um foco/arma mágica antes do disparo), strike (contato curto encenado), lash (chicote), projectile (viaja de origem ao alvo), ring (frente radial), aura (perímetro), barrier (placas em linha), shower (quedas locais), impact (faíscas/destino), smoke (resíduo). Cada trilha fica no próprio intervalo. Só inclua trilhas que sirvam ao gesto. Máximo 7 trilhas, count inteiro 1–5, total de count até 26 contando lash em dobro. Chicotes somam até 5. motion snap estala, sweep varre, orbit gira, gather converge, drift acalma.',
  'durationMs inteiro 600–2900; startMs e endMs inteiros, com pelo menos 120 ms entre si, 0 <= startMs < endMs <= durationMs. width .25–1.65; spread .12–1.55; glow .10–1.00. Paleta de exatamente três cores #RRGGBB: luz principal, sombra e brilho claro. Name até 70 caracteres; description em PT-BR até 260, descrevendo as fases visualmente. Nada de Markdown.'
 ].join('\n');
 export const doubleWhip=readScene({

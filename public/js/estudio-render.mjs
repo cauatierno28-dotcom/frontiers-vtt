@@ -161,6 +161,82 @@ function lashes(c,f,t,r,a,b,ms,colors){
    if(!f.reduced&&u>=hit&&u<hit+residue+.21)contact(c,b,r*(heavy?.72:.44),colors,U((u-hit)/(residue+.21)),angle+side*.39,q,style,heavy);
  }
 }
+function focusMuzzle(a,b,r){
+ const angle=Math.atan2(b.y-a.y,b.x-a.x),d=Math.min(r*.62,Math.hypot(b.x-a.x,b.y-a.y)*.26);
+ return p(a.x+Math.cos(angle)*d,a.y+Math.sin(angle)*d);
+}
+function sigil(c,x,y,r,colors,opacity,time){
+ if(r<2||opacity<.004)return;
+ stroke(c,c=>c.arc(x,y,r,time,time+T),colors[0],.75,opacity*.62);
+ for(let i=0;i<4;i++){
+  const a=time+i*P*.5,dx=Math.cos(a),dy=Math.sin(a);
+  stroke(c,c=>{c.moveTo(x+dx*r*.8,y+dy*r*.8);c.lineTo(x+dx*r*1.21,y+dy*r*1.21);},colors[2],.85,opacity*.78);
+ }
+}
+function conjuredFocus(c,origin,end,R,colors,t,elapsed,chargeAt,shotAt,q,reduced){
+ const start=focusMuzzle(origin,end,R),angle=Math.atan2(end.y-origin.y,end.x-origin.x),live=U((elapsed-t.startMs)/Math.max(1,chargeAt-t.startMs)),
+ flash=U(1-Math.abs(elapsed-shotAt)/100),tail=1-S(U((elapsed-shotAt+12)/Math.max(70,t.endMs-shotAt))),
+ alpha=(reduced?.82:(.09+.91*S(live))*tail),r=Math.min(R*.66,52);
+ if(alpha<.005)return;
+ const retreat=flash*r*.12;
+ c.save();c.translate(origin.x-Math.cos(angle)*retreat,origin.y-Math.sin(angle)*retreat);c.rotate(angle);
+ const shell=c.createLinearGradient(-r*.53,r*.45,r*.96,-r*.19);
+ shell.addColorStop(0,rgba(colors[1],.93));shell.addColorStop(.48,rgba(colors[0],.66));shell.addColorStop(1,rgba(colors[2],.82));
+ const outline=c=>{
+  c.moveTo(-r*.82,-r*.11);c.lineTo(-r*.59,-r*.27);c.lineTo(-r*.18,-r*.31);
+  c.lineTo(r*.1,-r*.19);c.lineTo(r*.73,-r*.17);c.lineTo(r*.9,-r*.1);c.lineTo(r*.9,r*.10);
+  c.lineTo(r*.53,r*.16);c.lineTo(r*.06,r*.15);c.lineTo(-r*.06,r*.23);c.lineTo(-r*.28,r*.24);
+  c.lineTo(-r*.42,r*.47);c.lineTo(-r*.71,r*.42);c.lineTo(-r*.55,r*.14);c.lineTo(-r*.8,r*.1);c.closePath();
+ };
+ if(q!=='low')stroke(c,outline,colors[0],r*.12,alpha*.24);
+ fill(c,outline,shell,alpha*.72);stroke(c,outline,colors[2],Math.max(.9,r*.025),alpha*.92);
+ stroke(c,c=>{c.moveTo(-r*.62,-r*.12);c.quadraticCurveTo(-r*.32,-r*.25,r*.05,-r*.1);c.lineTo(r*.76,-r*.09);},colors[0],r*.044,alpha);
+ stroke(c,c=>{c.moveTo(-r*.34,r*.14);c.lineTo(-r*.11,r*.045);c.lineTo(r*.62,r*.045);},colors[2],r*.026,alpha*.76);
+ sigil(c,-r*.28,-r*.038,r*.139,colors,alpha,reduced?0:elapsed*.004);
+ if(q!=='low'&&!reduced){
+  lens(c,p(.54*r,0),r*.72,colors,alpha*(.22+.66*live),q);
+  for(let j=0;j<9;j++){
+   const theta=elapsed*.006+j*T/9,rad=r*(.12+.64*(1-live))* (.65+rand(j+360)*.52);
+   const x=r*.61+Math.cos(theta)*rad,y=Math.sin(theta)*rad*.55;
+   faceted(c,p(x,y),r*(.022+rand(j+301)*.025),theta,colors[0],colors[2],alpha*.62);
+  }
+ }
+ c.restore();
+ if(flash>.02&&!reduced){
+  lens(c,start,r*(.5+flash*.52),colors,flash*.92,q);
+  sigil(c,start.x,start.y,r*(.1+.34*(1-flash)),colors,flash*.72,angle);
+ }
+}
+function projectileTrail(c,a,b,R,t,ms,colors,f,restruck){
+ const q=f.quality,low=q==='low',angle=Math.atan2(b.y-a.y,b.x-a.x),dx=Math.cos(angle),dy=Math.sin(angle);
+ const length=Math.max(1,Math.hypot(b.x-a.x,b.y-a.y));
+ const span=t.endMs-t.startMs, gap=t.count>1?Math.min(48,span*.27/(t.count-1)):0;
+ const base=span-gap*(t.count-1);
+ for(let j=0;j<t.count;j++){
+  const age=ms-t.startMs-j*gap;if(age<0||age>base)continue;
+  const u=f.reduced?.92:U(age/base),offset=(j-(t.count-1)/2)*R*.26*t.spread;
+  const tail=Math.min(.64,Math.max(.08,(R*(restruck?2.01:1.52))/length)),begin=Math.max(0,u-tail);
+  const path=v=>{
+   const w=Math.sin(P*v),d=offset*w+Math.sin(v*T*2.8+ms*.014+j)*R*(restruck?.038:.054)*w;
+   return p(mix(a.x,b.x,v)-dy*d,mix(a.y,b.y,v)+dx*d);
+  };
+  const head=path(u),back=path(begin),gradient=c.createLinearGradient(back.x,back.y,head.x+dx*.01,head.y+dy*.01);
+  gradient.addColorStop(0,rgba(colors[1],0));gradient.addColorStop(.38,rgba(colors[0],.31));
+  gradient.addColorStop(.76,rgba(colors[0],.94));gradient.addColorStop(1,rgba(colors[2],1));
+  if(!low)stroke(c,c=>trace(c,path,13,begin,u),gradient,R*.18*t.width,.39);
+  stroke(c,c=>trace(c,path,low?6:14,begin,u),gradient,R*.083*t.width,.91);
+  stroke(c,c=>trace(c,path,low?4:10,mix(begin,u,.38),u),colors[2],R*.022*t.width,.86);
+  lens(c,head,R*(restruck?.31:.23)*t.width,colors,.89,q);
+  faceted(c,head,R*.107*t.width,angle,colors[0],colors[2],.95);
+  if(!low&&!f.reduced&&u>.03){
+   for(let i=0;i<(q==='high'?7:4);i++){
+    const v=mix(begin,u,(i+.5)/(q==='high'?7:4)),o=path(v);
+    const side=i%2?-1:1,d=R*(.018+rand(i+807)*.18)*side*Math.sin(ms*.014+i*.91);
+    stroke(c,c=>line(c,p(o.x-dy*d-dx*R*.075,o.y+dx*d-dy*R*.075),p(o.x-dy*d,o.y+dx*d)),colors[i%3?0:2],.65,.26+rand(i+746)*.46);
+   }
+  }
+ }
+}
 function tracks(c,recipe,f){
  const ms=f.elapsed, pts=f.points||[];
  if(!pts.length||ms<0||ms>=recipe.durationMs)return false;
@@ -168,11 +244,14 @@ function tracks(c,recipe,f){
  const [snap,residue,reach,style]=surfaces[recipe.material]||surfaces.arcane;
  const frame={...f,material:recipe.material};
  const a=pts[0],b=pts.at(-1),R=U(f.radius||65,12,175),angle=Math.atan2(b.y-a.y,b.x-a.x),colors=recipe.palette,q=f.quality||'normal';
+ const firstShot=recipe.tracks.find(x=>x.kind==='projectile');
+ const summoned=recipe.tracks.some(x=>x.kind==='conjure');
  c.save();c.globalAlpha*=U(f.alpha??1);c.lineCap='round';c.lineJoin='round';
  for(const t of recipe.tracks){
    if(ms<t.startMs||ms>=t.endMs)continue;
    const u=f.reduced?.58:U((ms-t.startMs)/(t.endMs-t.startMs)), opacity=Math.min(1,u*7+.12)*(1-S((u-.71)/.29));
    const main=R*t.width;
+   if(t.kind==='conjure'){const shotAt=firstShot?.startMs??(t.startMs+(t.endMs-t.startMs)*.64);conjuredFocus(c,a,b,R,colors,t,ms,shotAt,shotAt,q,f.reduced);continue;}
    if(t.kind==='lash'){lashes(c,frame,t,main,a,b,ms,colors);continue;}
    if(t.kind==='strike'){
      const punch=globalThis.FrontiersSocoTeste;
@@ -192,18 +271,8 @@ function tracks(c,recipe,f){
    if(t.kind==='impact'){contact(c,b,main*.88*reach,colors,u,angle,q,style,t.count>1);continue;}
    if(t.kind==='ring'){radial(c,t.kind==='ring'&&recipe.form==='EU'?a:b,main,colors,u,angle,t.kind==='ring'?T:1.94*t.spread,t.glow,q,Math.min(3,t.count));continue;}
    if(t.kind==='projectile'){
-     for(let i=0;i<t.count;i++){
-       const v=U((u-i*Math.min(.06,.18/Math.max(t.count,1)))*1.03),side=t.count===1?0:(i/(t.count-1)-.5)*2;
-       const amp=main*t.spread*side*.55;
-       const at=k=>p(mix(a.x,b.x,k)-Math.sin(angle)*amp*Math.sin(P*k),mix(a.y,b.y,k)+Math.cos(angle)*amp*Math.sin(P*k));
-       const arrive=U(.77+snap*.17,.8,.9),v2=curveOf(t.motion,U(v/arrive));
-       const end=at(v2);
-       stroke(c,c=>trace(c,at,q==='low'?5:17,Math.max(0,v2-.27),v2),colors[0],main*.04,opacity*.89);
-       const tail=1-S(U((v-arrive)/(1-arrive)));
-       lens(c,end,main*.43*reach,colors,opacity*tail,q);faceted(c,end,main*.14*reach,angle+v2*.29,colors[0],colors[2],opacity*tail);
-       if(v>=arrive&&!f.reduced)contact(c,b,main*(.42+residue*.65),colors,U((v-arrive)/(1-arrive)),angle,q,style,false);
-     }
-     continue;
+      projectileTrail(c,summoned?focusMuzzle(a,b,R):a,b,R,t,ms,colors,frame,summoned);
+      continue;
    }
    if(t.kind==='aura'){
     const center=recipe.form==='FOCO'?b:a;

@@ -3,7 +3,7 @@ import {normalizeCriticals,criticalFaces} from './lib/criticos.mjs';
 import {loadSocial,useSocial} from './lib/social.mjs';
 import {TABLE_KINDS,kindOf,normalizeProfile,profileName,normalizeSessionHistory} from './lib/perfil.mjs';
 import {ROOM_VFX_MAX,PERSONAL_VFX_MAX,PROFILES_MAX,digest,guestProfile,ensureStudioGuest,appendCookie,sessionCookieName,cookieValue,normalizeVfxEntries,loadStudioProfiles} from './lib/vfx-biblioteca.mjs';
-import {readScene,StudioId} from './public/js/estudio-cena.mjs';
+import {readScene,StudioId,fitCastToBoard} from './public/js/estudio-cena.mjs';
 import {generateStudio,studioAvailability} from './lib/vfx-ia.mjs';
 // Frontiers VTT — servidor (recomeço do zero, 13/12/2026)
 // Node >= 18, ZERO dependências. HTTP + SSE, persistência em arquivo JSON.
@@ -60,7 +60,7 @@ const DATA_FILE = arquivoDados(DATA_DIR);
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
 const VERSION = "1.0.0";
-const RELEASE = "v89";
+const RELEASE = "v90";
 const PRE_UPGRADE_DB = path.join(DATA_DIR,"frontiers-v2.pre-v88.json");
 let backupBeforeUpgrade = false;
 async function protectUpgrade(){
@@ -2527,6 +2527,9 @@ function acaoPoder(room, member, type, payload) {
   if (!originToken && !points.length) throw bad("Escolha a origem do poder.");
   const origin = originToken ? pontoPoder(originToken) : points[0];
   const target = targetToken ? pontoPoder(targetToken) : null;
+  const castTarget=target||(points.length>1?points.at(-1):null);
+  if(studio&&studio.form==="TIRO"&&studio.tracks.some(t=>t.kind==="projectile")&&!castTarget)throw bad("Indique o alvo do disparo.");
+  if(studio)studio=fitCastToBoard(studio,origin,castTarget,Number(room.map?.grid?.size)||64,room.map?.grid?.diagonal);
   const speed = parametroPoder(payload.speed, 1, .2, 4);
   const persistent = payload.persistent === true;
   if (payload.persistent !== undefined && typeof payload.persistent !== "boolean")
@@ -2534,7 +2537,7 @@ function acaoPoder(room, member, type, payload) {
   if (persistent && !(variant.authored ? variant.canHold : POWERS_STABLE_FORMS.has(variant.form)))
     throw bad("Essa forma é momentânea e não pode ficar ativa.");
   const baseDuration = Math.max(100, Math.round(variant.times.reduce((a, b) => a + b, 0) / speed));
-  const duration = Math.round(parametroPoder(payload.duration,
+  const duration = studio ? studio.durationMs : Math.round(parametroPoder(payload.duration,
     persistent ? Math.max(300000, baseDuration) : Math.min(120000, baseDuration), persistent ? 1000 : 100, persistent ? 900000 : 120000));
   const colors = payload.colors;
   if (colors !== undefined && (!Array.isArray(colors) || colors.length !== 3 ||
