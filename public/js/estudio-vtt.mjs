@@ -1,4 +1,4 @@
-import {doubleWhip,StudioId,Forms,readScene,fitCastToBoard} from './estudio-cena.mjs?v=91';
+import {doubleWhip,StudioId,Forms,readScene,fitCastToBoard} from './estudio-cena.mjs?v=92';
 import {drawStudio} from './estudio-render.mjs?v=90';
 import './estudio-punho.js';
 const d=document;

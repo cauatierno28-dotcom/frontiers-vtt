@@ -13,7 +13,7 @@ function exact(o,keys){return record(o)&&Object.keys(o).length===keys.length&&ke
 function between(n,l,h){return Number.isFinite(n)&&n>=l&&n<=h;}
 function label(v,max){return typeof v==='string'&&v.trim()&&v.length<=max&&!/[<>\u0000-\u001f]/.test(v);}
 const MAX_RECIPE_MS=2900,MAX_PLAYBACK_MS=15000;
-const MIN_FLIGHT_MS=1000,OLD_FLIGHT_THREE_CELLS=341;
+const MIN_FLIGHT_MS=245,MAX_FLIGHT_MS=1490;
 export function readScene(o,{playback=false}={}){
  if(!exact(o,StudioSchema.required)||o.version!==1||!label(o.name,70)||!label(o.description,260)||!Object.hasOwn(Forms,o.form)||!style.includes(o.material))throw Error('Receita de VFX inválida.');
  if(!Array.isArray(o.palette)||o.palette.length!==3||o.palette.some(c=>typeof c!=='string'||!/^#[a-f\d]{6}$/i.test(c)))throw Error('Paleta inválida.');
@@ -41,9 +41,9 @@ export function fitCastToBoard(recipe,origin,target,grid,diagonal){
  const dx=target.x-origin.x,dy=target.y-origin.y;
  const distance=(diagonal==="one-cell"?Math.max(Math.abs(dx),Math.abs(dy)):Math.hypot(dx,dy))/grid;
  const keep=recipe.durationMs-(hi-lo);
- const proportional=Math.round((110+77*distance)*MIN_FLIGHT_MS/OLD_FLIGHT_THREE_CELLS);
- // Use the old slope times a single slowdown factor. Only exceptional map spans hit the safety limit.
- const desired=Math.min(MAX_PLAYBACK_MS-keep,12000,Math.max(MIN_FLIGHT_MS,proportional));
+ const proportional=Math.round(110+77*distance);
+ // Change only travel speed. Preparation and the duration of the impact are independent.
+ const desired=Math.min(MAX_PLAYBACK_MS-keep,MAX_FLIGHT_MS,Math.max(MIN_FLIGHT_MS,proportional));
  const span=Math.max(120,desired),durationMs=keep+span;
  const warp=t=>t<=lo?t:t>=hi?t+span-(hi-lo):Math.round(lo+(t-lo)*span/(hi-lo));
  const tracks=recipe.tracks.map(t=>{
