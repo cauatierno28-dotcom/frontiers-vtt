@@ -62,7 +62,9 @@ function gestoSeguro(g){
  if(!g||![g.x,g.y,g.vx,g.vy,g.impulso].every(Number.isFinite))return null;
  var len=Math.hypot(g.vx,g.vy);
  if(len<.001)return null;
- return {x:limite(g.x,0,1),y:limite(g.y,0,1),vx:g.vx/len,vy:g.vy/len,impulso:limite(g.impulso,.1,1)};
+ var q=Array.isArray(g.q)&&g.q.length===4&&g.q.every(Number.isFinite)?g.q:null;
+ var qn=q?Math.hypot.apply(null,q):0;
+ return {x:limite(g.x,0,1),y:limite(g.y,0,1),vx:g.vx/len,vy:g.vy/len,impulso:limite(g.impulso,.1,1),q:qn>.1?q.map(function(v){return v/qn;}):null};
 }
 function raioFisico(n){return Math.min(n===1?.60:.53,1.56/Math.sqrt(Math.max(1,n)));}
 function simularLancamento(id,corpos,gesto){
@@ -128,6 +130,7 @@ function simularLancamento(id,corpos,gesto){
    if(gesto){
      var sp=spots[i], speed=(3.28+gesto.impulso*8.36)*(.92+rnd()*.15), lateral=(rnd()-.5)*1.20;
      var ux=gesto.vx, uy=-gesto.vy;
+     if(n===1&&gesto.q)b.quaternion.set(gesto.q[0],gesto.q[1],gesto.q[2],gesto.q[3]);
      b.position.set(sp[0],sp[1],r+.14+gesto.impulso*.28+rnd()*.18);
      b.velocity.set(ux*speed-uy*lateral,uy*speed+ux*lateral,.22+gesto.impulso*1.55);
      b.angularVelocity.set(-uy*(7+speed),ux*(7+speed),(rnd()-.5)*12);
@@ -163,7 +166,7 @@ function simularLancamento(id,corpos,gesto){
  var apoiados=0, alinhamento=0;
  for(var i=0;i<n;i++){
    var it=items[i], target=G.faceAlvo(corpos[i]), m=mat(it.body.quaternion), f=top(it.geo,m);
-   it.mapping=symmetry(corpos[i].sides,f.valor,target);
+   it.crua=f.valor;it.mapping=symmetry(corpos[i].sides,f.valor,target);
    var nivel=Math.abs(dotZ(m,f.normal));
    if(nivel>.99)apoiados++;
    alinhamento+=nivel;
@@ -172,7 +175,7 @@ function simularLancamento(id,corpos,gesto){
    if(!it.mapping||!it.frames.every(Number.isFinite))return null;
  }
  return {frames:frames, radius:r, contatos:contatos, apoiados:apoiados, alinhamento:alinhamento, tracks:items.map(function(it){
-   return {frames:it.frames,mapping:it.mapping};
+   return {frames:it.frames,mapping:it.mapping,crua:it.crua};
  })};
 }
 // Prefer an actual naturally settled pose instead of modifying the last
@@ -188,6 +191,19 @@ function simulate(id,corpos,lance){
    if(best.apoiados===corpos.length)break;
  }
  return best;
+}
+// Predict geometry only. The eventual server result relabels the same solid.
+function antecipar(id,corpos,lance){
+ if(corpos.length!==1)return null;
+ var g=gestoSeguro(lance),p=g&&simularLancamento(id,corpos,g);
+ if(!p)return null;
+ var t=p.tracks[0];
+ return {semValor:replay(Object.assign({},p,{tracks:[Object.assign({},t,{mapping:[[1,0,0],[0,1,0],[0,0,1]]})]})),
+    oficial:function(cs){
+      if(cs.length!==1||cs[0].sides!==corpos[0].sides)return null;
+      var q=symmetry(cs[0].sides,t.crua,G.faceAlvo(cs[0]));
+      return q?replay(Object.assign({},p,{tracks:[Object.assign({},t,{mapping:q})]})):null;
+    }};
 }
 function replay(plan){
  var frames=plan.frames,r=plan.radius,contatos=plan.contatos,items=plan.tracks;
@@ -226,7 +242,7 @@ function workerLaunch(id,corpos,lance){
  if((!lance&&(corpos.length<5||(corpos.length>8&&corpos.length<=18)))||(lance&&corpos.length<2)||!global.Worker)return create(id,corpos,lance);
  if(corpos.length>LIMIT)return null;
  var worker;
- try{worker=new Worker('/js/dados-fisica-worker.js?v=6');}
+ try{worker=new Worker('/js/dados-fisica-worker.js?v=7');}
  catch(_){return create(id,corpos,lance);}
  var real=null, failed=false, start=null, ready=false, forced=false, eventos=null;
  var ttl=setTimeout(function(){ if(!ready) fail(); },12000);
@@ -267,7 +283,7 @@ function workerLaunch(id,corpos,lance){
  return projected;
 }
 global.FrontiersDadosFisica={create:create,launch:workerLaunch,simulate:simulate,replay:replay,
- moldura:moldura,raioFisico:raioFisico,symmetry:symmetry,limit:LIMIT,maxDuration:MAX_FRAMES*DT*1000};
+ antecipar:antecipar,moldura:moldura,raioFisico:raioFisico,symmetry:symmetry,limit:LIMIT,maxDuration:MAX_FRAMES*DT*1000};
 })(typeof window!=='undefined'?window:globalThis);
 
 

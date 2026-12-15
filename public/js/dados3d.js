@@ -474,12 +474,12 @@
     var tilt = corpo.previa ? .23 : 0;
     return multiplicarMatriz(matrizEuler(tilt, -tilt * .72, 0), multiplicarMatriz(giro, alvo));
   }
-  function render(canvas, corpos, W, H, skinsPorId, segundos) {
+  function render(canvas, corpos, W, H, skinsPorId, segundos, emMovimento) {
     var estado = contextoGL(canvas);
     if (!estado) return false;
     var gl = estado.gl;
     if (gl.isContextLost() || !W || !H) return false;
-    var dpr = Math.min(global.devicePixelRatio || 1, 2);
+    var dpr = Math.min(global.devicePixelRatio || 1, emMovimento ? 1 : 2);
     if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
       canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
     }

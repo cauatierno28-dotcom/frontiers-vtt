@@ -974,7 +974,7 @@
   }
   /* A mão segura um dado; um gesto rápido lança a seleção oficial.
    * Arrastar devagar só reposiciona. O impulso nunca é enviado ao servidor. */
-  var arrasto = null;
+  var arrasto = null, recapturado=false, gestoNaFila=null;
   function areaDados(w,h){
     return global.FrontiersDadosFisica ? FrontiersDadosFisica.moldura(w,h) :
       {x:8,y:8,w:Math.max(1,w-16),h:Math.max(1,h-16)};
@@ -994,6 +994,15 @@
     function amostra(p){
       var d=arrasto,a=areaDados(largura,altura),c=d.corpo;
       var margem=Math.min(c.r+2,a.w/2,a.h/2);
+      var moveX=p.x-d.ultimo.x,moveY=p.y-d.ultimo.y;
+      var dt=Math.max(.018,(p.t-d.ultimo.t)/1000);
+      if(Math.hypot(moveX,moveY)>2)d.ultimoImpulso={x:moveX/dt,y:moveY/dt,t:p.t};
+      d.ultimo=p;
+      if(global.FrontiersDados3D&&(moveX||moveY)){
+        var G=FrontiersDados3D, m=c.fisicaMatriz||G.rotacao(c);
+        var giro=G.matrizEuler(dentro(moveY*.022,-.55,.55),dentro(moveX*.022,-.55,.55),0);
+        c.fisicaMatriz=G.multiplicarMatriz(giro,m);c.fisicaAltura=c.r*.86;
+      }
       c.x=dentro(p.x+d.dx,a.x+margem,a.x+a.w-margem);
       c.y=dentro(p.y+d.dy,a.y+margem,a.y+a.h-margem);
       d.dist=Math.max(d.dist,Math.hypot(p.x-d.inicio.x,p.y-d.inicio.y));
@@ -1008,30 +1017,43 @@
     function soltar(e,cancelou) {
       if(!arrasto||arrasto.pointer!==e.pointerId)return;
       var p=pos(e), d=arrasto,c=d.corpo,v=impulso(p);
+      var ultimo=d.ultimoImpulso;
+      if(ultimo&&p.t-ultimo.t<=154&&Math.hypot(ultimo.x,ultimo.y)>Math.hypot(v.x,v.y))v=ultimo;
       if(!cancelou)amostra(p);
       var speed=Math.hypot(v.x,v.y), a=areaDados(largura,altura);
       arrasto=null;canvas.dataset.segurando='0';
       c.fase='pousado';c.alturaVisual=0;
-      if(cancelou){c.x=d.original.x;c.y=d.original.y;}
-      desenhar(performance.now());
-      if(cancelou||d.dist<12||speed<Math.max(120,Math.min(a.w,a.h)*.52)||estado.rolando)return;
+      if(cancelou){c.x=d.original.x;c.y=d.original.y;c.fisicaMatriz=d.original.m;c.fisicaAltura=d.original.z;}
+      if(cancelou||d.dist<12||speed<Math.max(120,Math.min(a.w,a.h)*.52)){desenhar(performance.now());return;}
       var lance={x:(c.x-a.x)/a.w,y:(c.y-a.y)/a.h,vx:v.x,vy:v.y,indice:estado.corpos.indexOf(c),
-        impulso:dentro(speed/Math.max(390,Math.min(a.w,a.h)*2.05),.18,1)};
+        impulso:dentro(speed/Math.max(390,Math.min(a.w,a.h)*2.05),.18,1),q:quaternionDaMesa(c.fisicaMatriz)};
+      if(estado.rolando){gestoNaFila=lance;desenhar(performance.now());return;}
       if(selecaoAtual().length)executarRolagem(lance);
       else if(estado.ultimaRolagem)repetirUltimaRolagem(lance);
     }
     canvas.addEventListener('pointerdown', function(e){
-      if(estado.rolando||arrasto||e.button!==0||!e.isPrimary)return;
+      if(arrasto||e.button!==0||!e.isPrimary||estado.rolando&&!arranque&&!voo&&!recapturado)return;
       var p=pos(e), corpo=null, hit=Infinity;
-      estado.corpos.forEach(function(c){
+      var candidatos=arranque?arranque.lista:voo&&voo.projetar.pendente&&voo.espera.length?voo.espera:estado.corpos;
+      candidatos.forEach(function(c){
         if(c.amostra)return;
         var d=Math.hypot(c.x-p.x,c.y-p.y);
         if(d<=Math.max(c.r*1.18,15)&&d<hit){hit=d;corpo=c;}
       });
       if(!corpo)return;
       e.preventDefault();pouso=null;
+      if(arranque){
+        cancelAnimationFrame(arranque.raf);arranque=null;
+        estado.corpos=candidatos;recapturado=true;gestoNaFila=null;
+      }
+      if(voo){
+        if(voo.projetar.pendente)voo.projetar(Infinity,[],largura,altura);
+        voo=null;estado.corpos=candidatos;
+        if(estado.raf){cancelAnimationFrame(estado.raf);estado.raf=0;}
+        var pronto=aoPousarTudo;aoPousarTudo=null;if(pronto)pronto();
+      }
       arrasto={corpo:corpo,pointer:e.pointerId,dx:corpo.x-p.x,dy:corpo.y-p.y,
-        original:{x:corpo.x,y:corpo.y},inicio:p,historico:[p],dist:0};
+        original:{x:corpo.x,y:corpo.y,m:corpo.fisicaMatriz,z:corpo.fisicaAltura},inicio:p,ultimo:p,historico:[p],dist:0};
       corpo.fase='arrastando';corpo.alturaVisual=movimentoReduzido()?0:.18;
       canvas.dataset.segurando='1';canvas.setPointerCapture(e.pointerId);quadroPegada();
     });
@@ -1281,18 +1303,18 @@
   }
 
   /* ============================ CANVAS / FÍSICA ============================ */
-  var ctx = null, largura = 0, altura = 0, dpr = 1;
+  var ctx = null, largura = 0, altura = 0, dpr = 1, fundoFeltro=null;
 
   function dimensionarCanvas(preservarPoses) {
     if (!els.canvas || !els.feltro) return;
     var r = els.feltro.getBoundingClientRect();
     if (r.width < 10 || r.height < 10) return;
-    dpr = Math.min(window.devicePixelRatio || 1, 2); // teto p/ fluidez
-    largura = r.width; altura = r.height;
-    els.canvas.width = Math.round(largura * dpr);
-    els.canvas.height = Math.round(altura * dpr);
-    ctx = els.canvas.getContext('2d');
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    var escala=Math.min(window.devicePixelRatio||1,1.4);
+    if(!ctx||largura!==r.width||altura!==r.height||dpr!==escala){
+      dpr=escala;largura=r.width;altura=r.height;fundoFeltro=null;
+      els.canvas.width=Math.round(largura*dpr);els.canvas.height=Math.round(altura*dpr);
+      ctx=els.canvas.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);
+    }
     if (!voo && !arrasto && preservarPoses!==true && !estado.rolando) {
       if (pouso) pouso(duracaoLancamento(pouso), estado.corpos, largura, altura);
       else distribuir(estado.corpos, largura, altura);
@@ -1696,11 +1718,13 @@
     ctx.clearRect(0, 0, largura, altura);
     var area=areaDados(largura,altura), ax=area.x,ay=area.y,aw=area.w,ah=area.h;
     ctx.fillStyle='#101017';ctx.fillRect(0,0,largura,altura);
-    var feltro=ctx.createRadialGradient(largura/2,altura*.45,10,largura/2,altura*.55,Math.max(aw,ah)*.69);
-    feltro.addColorStop(0,'#2b2137');feltro.addColorStop(1,'#181321');
+    if(!fundoFeltro){
+      fundoFeltro=ctx.createRadialGradient(largura/2,altura*.45,10,largura/2,altura*.55,Math.max(aw,ah)*.69);
+      fundoFeltro.addColorStop(0,'#2b2137');fundoFeltro.addColorStop(1,'#181321');
+    }
     ctx.fillStyle='#46364b';ctx.fillRect(ax-5,ay-5,aw+10,ah+10);
     ctx.fillStyle='#1a1420';ctx.fillRect(ax-3,ay-3,aw+6,ah+6);
-    ctx.fillStyle=feltro;ctx.fillRect(ax,ay,aw,ah);
+    ctx.fillStyle=fundoFeltro;ctx.fillRect(ax,ay,aw,ah);
     ctx.strokeStyle='#725c74';ctx.lineWidth=1;ctx.strokeRect(ax+.5,ay+.5,aw-1,ah-1);
     sinalDoFeltro(ctx,voo,agora,area);
     /* Sombra de contato fica junto da silhueta no pouso. */
@@ -1710,7 +1734,7 @@
     var usouGl = false;
     if (global.FrontiersDados3D && els.canvasGl) {
       try {
-        usouGl = FrontiersDados3D.render(els.canvasGl, corpos, largura, altura, skinPorId, tempo);
+        usouGl = FrontiersDados3D.render(els.canvasGl, corpos, largura, altura, skinPorId, tempo, !!(arrasto||arranque||voo));
       } catch (e) { usouGl = false; }
     }
     if (els.canvasGl) els.canvasGl.style.display = usouGl ? '' : 'none';
@@ -1828,10 +1852,19 @@
   function movimentoReduzido() {
     return ritmoDados === 'resultado' || !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   }
+  function quaternionDaMesa(m){
+    if(!m)return null;
+    var x,y,z,w,t=m[0][0]+m[1][1]+m[2][2],s;
+    if(t>0){s=2*Math.sqrt(t+1);w=s/4;x=(m[2][1]-m[1][2])/s;y=(m[0][2]-m[2][0])/s;z=(m[1][0]-m[0][1])/s;}
+    else if(m[0][0]>m[1][1]&&m[0][0]>m[2][2]){s=2*Math.sqrt(1+m[0][0]-m[1][1]-m[2][2]);x=s/4;y=(m[0][1]+m[1][0])/s;z=(m[0][2]+m[2][0])/s;w=(m[2][1]-m[1][2])/s;}
+    else if(m[1][1]>m[2][2]){s=2*Math.sqrt(1+m[1][1]-m[0][0]-m[2][2]);y=s/4;x=(m[0][1]+m[1][0])/s;z=(m[1][2]+m[2][1])/s;w=(m[0][2]-m[2][0])/s;}
+    else{s=2*Math.sqrt(1+m[2][2]-m[0][0]-m[1][1]);z=s/4;x=(m[0][2]+m[2][0])/s;y=(m[1][2]+m[2][1])/s;w=(m[1][0]-m[0][1])/s;}
+    return [x,y,z,w];
+  }
   // A resposta da mão é visual e local. Nenhuma face ou valor oficial
   // aparece antes da resposta da mesa. A simulação parte da posição alcançada.
   var arranque=null;
-  function mostrarArranque(lance,modo){
+  function mostrarArranque(lance,modo,pedido){
     if(!lance||movimentoReduzido()||!estado.aberto||!estado.corpos.length)return;
     var n=Math.min(estado.corpos.length-1,Math.max(0,Number(lance.indice)||0));
     var v=Math.hypot(lance.vx,lance.vy);
@@ -1841,16 +1874,23 @@
     });
     var d=lista[n],az=areaDados(largura,altura),span=Math.min(az.w,az.h)*(.045+lance.impulso*.09);
     var a=arranque={lista:lista,corpo:d,lance:lance,sx:d.x,sy:d.y,dx:lance.vx/v*span,
-      dy:lance.vy/v*span,inicio:performance.now(),raf:0};
+      dy:lance.vy/v*span,inicio:performance.now(),raf:0,contato:{indice:0}};
     function quadro(now){
       if(arranque!==a||!estado.aberto)return;
       var t=avancarArranque(a,now);
       desenhar(now);
       if(t<1)a.raf=requestAnimationFrame(quadro);
     }
+    if(pedido&&lista.length===1&&!pedido.advantage&&!pedido.exploding&&global.FrontiersDadosFisica){
+      try{a.real=FrontiersDadosFisica.antecipar(pedido.clientId,lista,lance);}catch(_){}
+    }
     a.raf=requestAnimationFrame(quadro);
   }
   function avancarArranque(a,agora){
+    if(a.real){var ms=(agora-a.inicio)*tempoDados(1);
+      var segue=a.real.semValor(ms,a.lista,largura,altura);
+      contatosDoQuadro(a.real.semValor,a.contato,ms);
+      return segue?0:1;}
     var t=dentro((agora-a.inicio)/138,0,1), s=1-Math.pow(1-t,2);
     var area=areaDados(largura,altura),m=Math.min(a.corpo.r+(area.scale||0)*.078,area.w/2,area.h/2);
     a.corpo.x=dentro(a.sx+a.dx*s,area.x+m,area.x+area.w-m);
@@ -1865,18 +1905,19 @@
     if(!continuar||!estado.aberto)return null;
     var area=areaDados(largura,altura),d=a.corpo;
     // Continue from the last pose that was actually shown.
-    return {espera:a.lista,lance:Object.assign({},a.lance,{x:(d.x-area.x)/area.w,y:(d.y-area.y)/area.h})};
+    return {real:a.real,inicio:a.inicio,contato:a.contato,espera:a.lista,lance:Object.assign({},a.lance,{x:(d.x-area.x)/area.w,y:(d.y-area.y)/area.h})};
   }
-  function arremessar(corpos, id, lance, preparados) {
+  function arremessar(corpos, id, lance, preparados, preRoll) {
     var cego=corpos.some(function(c){return c.coberto;});
     var espera=preparados||estado.corpos.filter(function(c){return (c.previa||lance)&&!c.amostra;}).map(function(c){
       return cego?Object.assign({},c,{coberto:true}):c;
     });
     estado.corpos = corpos;
-    pouso = lancamento(String(id), corpos.length, corpos, lance);
+    var jaRodando=preRoll&&preRoll.real&&preRoll.real.oficial(corpos);
+    pouso = jaRodando||lancamento(String(id), corpos.length, corpos, lance);
     var animar = estado.aberto && !movimentoReduzido() && corpos.length <= 64;
-    voo = animar ? { inicio: performance.now(), projetar: pouso, contato:{indice:0}, velocidade: tempoDados(1), espera:espera } : null;
-    pouso(animar ? 0 : duracaoLancamento(pouso), corpos, largura, altura);
+    voo = animar ? { inicio: jaRodando?preRoll.inicio:performance.now(), projetar: pouso, contato:jaRodando?preRoll.contato:{indice:0}, velocidade: tempoDados(1), espera:espera } : null;
+    pouso(animar ? (jaRodando?(performance.now()-preRoll.inicio)*tempoDados(1):0) : duracaoLancamento(pouso), corpos, largura, altura);
     desenhar(performance.now());
     if (animar) iniciarLaco();
   }
@@ -1946,7 +1987,7 @@
       toast('Sem conexão com a mesa — nada foi rolado.');
       return Promise.reject(new Error('App.api indisponível'));
     }
-    if (!noMapa) dimensionarCanvas(!!opts.lance); // o gesto não volta ao centro enquanto espera
+    if (!noMapa&&(!opts.lance||!ctx||!largura)) dimensionarCanvas(!!opts.lance); // o gesto não volta ao centro enquanto espera
     estado.rolando = true;
     els.skins.hidden = true;
     arrasto = null;
@@ -1971,7 +2012,8 @@
       clientId: gerarClientId()
     };
 
-    mostrarArranque(opts.lance,pedido.mode);
+    recapturado=false;gestoNaFila=null;
+    mostrarArranque(opts.lance,pedido.mode,pedido);
     return Promise.resolve()
       .then(function () { return a.api('roll', pedido); })
       .then(function (resposta) {
@@ -2012,6 +2054,8 @@
           }
           atualizarBarra();
           renderHistorico();
+          var fila=gestoNaFila;gestoNaFila=null;
+          if(fila&&!arrasto&&estado.aberto)Promise.resolve().then(function(){if(!estado.rolando)executarRolagem(fila);});
           return resposta;
         }
         if (noMapa) {
@@ -2025,6 +2069,10 @@
             return concluir();
           });
         }
+        if(recapturado){
+          recapturado=false;revelar(roll);
+          return concluir();
+        }
         return new Promise(function (resolve) {
           aoPousarTudo = function () {
             revelar(roll);
@@ -2032,7 +2080,7 @@
           };
           var arranqueFeito=encerrarArranque(true);
           arremessar(corposDoRegistro(registroVisivel, selecao),roll.id,
-            arranqueFeito?arranqueFeito.lance:opts.lance,arranqueFeito?arranqueFeito.espera:null);
+            arranqueFeito?arranqueFeito.lance:opts.lance,arranqueFeito?arranqueFeito.espera:null,arranqueFeito);
           /* Reduced-motion / sem movimento: pousa na hora. */
           if (!estado.corpos.some(function (c) { return c.fase !== 'pousado'; })) {
             var cb = aoPousarTudo; aoPousarTudo = null; if (cb) cb();
@@ -2043,7 +2091,7 @@
         encerrarArranque(false);
         estado.rolando = false;
         els.total.textContent = '—';
-        if (estado.aberto) mostrarPrevia();
+        if (estado.aberto&&!arrasto) mostrarPrevia();
         atualizarBarra();
         toast('Não rolou: ' + (erro && erro.message ? erro.message : 'erro de conexão') + '. Tente de novo.');
         throw erro;
@@ -2069,6 +2117,7 @@
   }
 
   function fechar() {
+    gestoNaFila=null;
     encerrarArranque(false);
     estado.aberto = false;
     els.fundo.hidden = true;
@@ -2202,7 +2251,7 @@
       if (materiais) materiais.aura(local, corpos, tempo);
       var glOk = false;
       try {
-        glOk = global.FrontiersDados3D && global.FrontiersDados3D.render(ov.gl, corpos, W, H, skinPorId, tempo);
+        glOk = global.FrontiersDados3D && global.FrontiersDados3D.render(ov.gl, corpos, W, H, skinPorId, tempo, movendo);
       }
       catch (e) { glOk = false; }
       ov.gl.style.display = glOk ? '' : 'none';

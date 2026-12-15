@@ -1,5 +1,5 @@
 /* Dedicated same-origin worker. Only already-authorized dice metadata enters. */
-importScripts('/vendor/cannon.js?v=0.6.2','/js/dados3d.js?v=6','/js/dados-fisica.js?v=7');
+importScripts('/vendor/cannon.js?v=0.6.2','/js/dados3d.js?v=7','/js/dados-fisica.js?v=8');
 self.onmessage=function(ev){
  try{
    var data=ev.data||{}, plan=self.FrontiersDadosFisica.simulate(data.id,data.corpos,data.lance);

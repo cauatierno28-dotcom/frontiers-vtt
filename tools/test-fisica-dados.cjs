@@ -97,3 +97,16 @@ for(const c of throwPlan.contatos){
  assert.ok(c.ms>0&&c.ms<=thrown.duracao);
 }
 console.log('PASS contato localizado e categorizado, sem efeito no sorteio');
+const ante=P.antecipar('gesto-fisica-sem-rede', [{sides:20,previa:true}], {x:.36,y:.53,vx:2,vy:-1,impulso:.84,q:[0,0,0,1]});
+assert.ok(ante);
+const live=[{sides:20,previa:true,rotulo:'·'}], resultado=[{sides:20,valor:17}];
+const confirmada=ante.oficial(resultado);
+for(const ms of [0,16,84,138,300,600,1000,1800,confirmada.duracao]){
+  ante.semValor(ms,live,760,500);confirmada(ms,resultado,760,500);
+  for(const k of ['x','y','r','fisicaAltura','alturaVisual'])assert.ok(Math.abs(live[0][k]-resultado[0][k])<1e-8);
+  assert.equal(G.textoFace(live[0],{valor:17}),'·');
+}
+confirmada(confirmada.duracao,resultado,760,500);
+const final=G.geometria(20).faces.reduce((a,b)=>G.aplicarMatriz(resultado[0].fisicaMatriz,b.normal)[2]>G.aplicarMatriz(resultado[0].fisicaMatriz,a.normal)[2]?b:a);
+assert.equal(final.valor,17);
+console.log('PASS trajetória do mesmo corpo antes e depois da resposta sem revelar a face antecipadamente');
