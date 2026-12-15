@@ -6,7 +6,7 @@ const clamp=(v,l,h)=>Math.min(h,Math.max(l,v)), now=()=>Date.now();
 const norm=M.normalize, stateLabels={mine:'Meus poderes',all:'Todos',favorites:'Favoritos',recent:'Recentes',crew:'Da mesa'};
 const scenes=new Map(), seen=new Map(), scheduled=new Set(), timers=new Map();
 let studioModule;
-const getStudio=()=>studioModule||(studioModule=import('/js/estudio-vtt.mjs?v=92').catch(e=>{studioModule=null;throw e;}));
+const getStudio=()=>studioModule||(studioModule=import('/js/estudio-vtt.mjs?v=93').catch(e=>{studioModule=null;throw e;}));
 let bridge, data, index, loading, scope='local', activeTab='studio', family='', power='', variant='', query='', page=0, preview=null, aim=null, raf=0, room='', member='', scene='', prevMap='', pending=0;
 let lastServerTime=0;
 let preferences={}, prefKey='', temporaryStyle=null, queue=[], activeDetails=false, presetLabel='', clockSkew=0;

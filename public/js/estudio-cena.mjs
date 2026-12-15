@@ -1,6 +1,6 @@
 /* Formato visual, versionado e compartilhado entre servidor e navegador. Não contém código executável vindo do modelo. */
 export const StudioId='ESTUDIO.01';
-const layers=['conjure','strike','lash','projectile','ring','aura','barrier','shower','impact','smoke'];
+const layers=['conjure','strike','slash','lash','projectile','ring','aura','barrier','shower','impact','smoke'];
 const motions=['snap','sweep','orbit','gather','drift'];
 export const Forms={EU:'Aura pessoal',FOCO:'Ponto do mapa',TOQUE:'Contato curto',TIRO:'Origem e alvo',CONE:'Setor do mapa',MURO:'Linha de barreira',ELO:'Ligação entre pontos'};
 const style=['electric','fire','ice','shadow','water','spirit','light','arcane','stone','nature'];

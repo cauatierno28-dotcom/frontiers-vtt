@@ -60,7 +60,7 @@ const DATA_FILE = arquivoDados(DATA_DIR);
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
 const VERSION = "1.0.0";
-const RELEASE = "v92";
+const RELEASE = "v93";
 const PRE_UPGRADE_DB = path.join(DATA_DIR,"frontiers-v2.pre-v88.json");
 let backupBeforeUpgrade = false;
 async function protectUpgrade(){
@@ -6479,7 +6479,7 @@ async function rotaApi(req, res, url, partes) {
           const entry = await studioSerial(()=>studioSaveRoom(room,recipe));
           return responderJson(res, 200, {ok:true,type,recipe,entry,local});
         } catch (e) {
-          throw new HttpError(e.status || 502, e.message || "A IA não respondeu.", "studio_ia");
+          throw new HttpError(e.status || 502, e.message || "Não consegui criar o efeito.", e.code==="studio_needs_details"?"studio_needs_details":local?"studio_local":"studio_ia");
         }
       }
       if (type === "powers.play" || type === "powers.stop") {

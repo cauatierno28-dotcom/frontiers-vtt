@@ -1,5 +1,5 @@
-import {doubleWhip,StudioId,Forms,readScene,fitCastToBoard} from './estudio-cena.mjs?v=92';
-import {drawStudio} from './estudio-render.mjs?v=90';
+import {doubleWhip,StudioId,Forms,readScene,fitCastToBoard} from './estudio-cena.mjs?v=93';
+import {drawStudio} from './estudio-render.mjs?v=93';
 import './estudio-punho.js';
 const d=document;
 const h=(tag,cls,txt)=>{const e=d.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e;};
@@ -13,7 +13,7 @@ function profile(){
  if(history.has(id))return history.get(id);
  let saved=[];
  try{const value=JSON.parse(localStorage.getItem('fvtt:vfx-studio:'+id)||'[]');saved=value.map(r=>{try{return readScene(r);}catch{return null;}}).filter(Boolean).slice(0,16);}catch{}
- const p={id,saved,idea:'',recipe:null,source:'',availability:null,busy:false};
+ const p={id,saved,idea:'',recipe:null,source:'',availability:null,busy:false,pendingIdea:false};
  history.set(id,p);
  if(history.size>12)history.delete(history.keys().next().value);
  return p;
@@ -46,11 +46,26 @@ function mount(root,bridge){
  const header=h('header','pw-studio-head');
  header.append(h('span','pw-studio-kicker','FRONTIERS • ESTÚDIO VFX'),h('h3','', 'Descreva a magia. Veja no mapa.'),h('p','pw-muted','A direção cinematográfica já está no Estúdio. Você só precisa dizer o que acontece.'));
  const form=h('form','pw-studio-form');
- const input=h('textarea');input.rows=3;input.maxLength=900;input.placeholder='Quero uma magia em que dois chicotes elétricos acertam um inimigo.';input.value=state.idea;input.setAttribute('aria-label','Descreva seu VFX');
+ const input=h('textarea');input.rows=3;input.maxLength=900;input.placeholder='Ex.: Minha arma espectral dispara três projéteis azuis no inimigo e solta faíscas no impacto.';input.value=state.idea;input.setAttribute('aria-label','Descreva seu VFX');
  const actions=h('div','pw-row');
  const gen=h('button','btn pw-primary','Criar efeito');gen.type='submit';gen.disabled=true;
  const example=button('Testar dois chicotes',()=>setRecipe(doubleWhip,'Exemplo pronto · não usa IA',true));
- actions.append(gen,example);form.append(input,actions);
+ const promptGuide=h('details','pw-prompt-guide');
+ promptGuide.append(h('summary','','Como descrever o efeito'));
+ promptGuide.append(h('p','pw-muted','1. Diga a ação: dispara, soca, corta, cria um escudo ou faz cair uma chuva.'));
+ promptGuide.append(h('p','pw-muted','2. Diga o elemento, a quantidade e, se quiser, a cor. Ex.: três projéteis elétricos azuis.'));
+ promptGuide.append(h('p','pw-muted','3. Diga onde termina e com qual detalhe: acerta um alvo, explode num ponto ou forma uma aura. Ex.: estilhaços no impacto, sem fumaça.'));
+ promptGuide.append(h('p','pw-muted','Origem e alvo você marca em Mirar no mapa. Não precisa informar quantas casas: o Estúdio calcula o percurso.'));
+ const presets=h('div','pw-row pw-prompt-examples');presets.setAttribute('aria-label','Exemplos de pedidos');
+ for(const [label,text] of [
+   ['Arma espectral','Minha arma espectral aparece e dispara dois projéteis azuis no inimigo, com faíscas no impacto.'],
+   ['Dois chicotes','Dois chicotes elétricos roxos acertam o inimigo, sem fumaça.'],
+   ['Corte de fogo','Uma espada dá um corte de fogo vermelho no inimigo, com brasas no impacto.'],
+   ['Escudo de gelo','Um escudo de gelo azul envolve meu token.'],
+   ['Chuva de pedra','Uma chuva de pedras cai no ponto marcado, com estilhaços.']
+ ])presets.append(button(label,()=>{input.value=text;input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();},'btn'));
+ promptGuide.append(presets);
+ actions.append(gen,example);form.append(input,actions,promptGuide);
  const cap=h('p','pw-muted','Verificando a sessão…');
  const plate=h('div','pw-plate pw-studio-plate'),canvas=h('canvas');canvas.setAttribute('aria-label','Prévia privada da magia');
  const replay=button('▶ Repetir',()=>play());replay.disabled=!state.recipe;
@@ -161,22 +176,28 @@ function mount(root,bridge){
   mounted.raf=requestAnimationFrame(animate);
  }
  function refresh(){
-   use.disabled=save.disabled=replay.disabled=!state.recipe;
+   use.disabled=!state.recipe||state.busy||state.pendingIdea;
+   save.disabled=replay.disabled=!state.recipe;
    if(state.recipe){title.textContent=state.recipe.name;info.textContent=state.source+' · '+Forms[state.recipe.form]+' · '+state.recipe.description;}
    savedList();libButtons();
  }
  function setRecipe(r,label,animate){
-   try{state.recipe=readScene(r);state.source=label;refresh();
+   try{state.recipe=readScene(r);state.source=label;state.pendingIdea=false;refresh();
     if(animate)play();else {const shown=previewScene(state.recipe);fixture(canvas,shown,shown.durationMs*.51);}
    }catch(e){notice(e.message);}
  }
  function availability(){
   const a=state.availability;
   gen.disabled=(!a?.available&&!a?.localAvailable)||state.busy;
+  use.disabled=!state.recipe||state.busy||state.pendingIdea;
   gen.textContent=a?.available?'Criar com IA':'Criar efeito';
   if(a)cap.textContent=a.available?'A IA recebe só a descrição. A animação fica na prévia até você enviar.':!a.verified?'Entre novamente na mesa para confirmar sua sessão. Você ainda pode ver a prévia do exemplo.':'Modo rápido: cria com os modelos do Estúdio, sem IA e sem chave. Descreva o gesto e o elemento.';
  }
- input.addEventListener('input',()=>{state.idea=input.value;});
+ input.addEventListener('input',()=>{
+   state.idea=input.value;
+   if(state.recipe){state.pendingIdea=true;use.disabled=true;notice('A prévia abaixo é do efeito anterior. Crie de novo antes de mirar.');}
+   else notice('');
+ });
  form.addEventListener('submit',async e=>{
    e.preventDefault();if(state.busy||!state.availability?.available&&!state.availability?.localAvailable)return;
    const idea=input.value.trim();if(idea.length<5){notice('Escreva o que a magia faz.');input.focus();return;}
@@ -184,9 +205,13 @@ function mount(root,bridge){
    try{
      const result=await App.api(state.availability.available?'studio.generate':'studio.create',{idea});
      if(key()!==state.id)return;
+     if(input.value.trim()!==idea){
+       notice('A receita anterior foi guardada, mas o texto mudou. Crie de novo para atualizar a prévia.');
+       return;
+     }
      setRecipe(result.recipe,result.local?'Criado no modo rápido':'Gerado pela IA',true);notice('Receita guardada na mesa. A animação só vai ao mapa quando você decidir.');
      if(result.entry){libraryScope.value='table';await fetchLibrary(result.entry.id);}
-   }catch(err){notice(err.message||'Não consegui gerar agora.');}
+   }catch(err){notice(err.message||'Não consegui gerar agora.');if(err.data?.code==='studio_needs_details'||err.status===422)promptGuide.open=true;}
    finally{state.busy=false;availability();}
  });
  availability();refresh();fetchLibrary();const initial=previewScene(state.recipe);fixture(canvas,initial,initial?initial.durationMs*.51:0);

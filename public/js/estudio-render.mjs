@@ -237,6 +237,30 @@ function projectileTrail(c,a,b,R,t,ms,colors,f,restruck){
   }
  }
 }
+function sweepSlash(c,a,b,r,colors,u,q,material,reduced){
+ const angle=Math.atan2(b.y-a.y,b.x-a.x);
+ const reach=Math.min(Math.hypot(b.x-a.x,b.y-a.y),r*1.27);
+ const center=p(a.x+Math.cos(angle)*reach*.38,a.y+Math.sin(angle)*reach*.38);
+ const s=u<.55?S(u/.55):1,fade=(1-S(U((u-.48)/.52)))*Math.min(1,u*8+.16);
+ const radius=Math.max(6,reach*.55+r*.39);
+ const start=angle-1.54,end=start+Math.max(.06,3.08*s);
+ const a0=Math.max(start,end-1.82);
+ const head=p(center.x+Math.cos(end)*radius,center.y+Math.sin(end)*radius);
+ const back=p(center.x+Math.cos(a0)*radius,center.y+Math.sin(a0)*radius);
+ const gradient=c.createLinearGradient(back.x,back.y,head.x,head.y);
+ gradient.addColorStop(0,rgba(colors[1],0));gradient.addColorStop(.42,rgba(colors[0],.70));gradient.addColorStop(1,rgba(colors[2],.97));
+ if(q!=='low'){
+  stroke(c,c=>c.arc(center.x,center.y,radius,a0,end),colors[1],r*.21,fade*.45);
+  stroke(c,c=>c.arc(center.x,center.y,radius*.91,a0,end),gradient,r*.1,fade*.66);
+  lens(c,head,r*.32,colors,fade*.72,q);
+ }
+ stroke(c,c=>c.arc(center.x,center.y,radius,a0,end),gradient,r*.098,fade*.95);
+ stroke(c,c=>c.arc(center.x,center.y,radius*1.015,a0+(end-a0)*.44,end),colors[2],r*.023,fade*.89);
+ if(!reduced&&u>.42&&u<.86){
+  const hit=p(a.x+Math.cos(angle)*reach,a.y+Math.sin(angle)*reach);
+  contact(c,hit,r*.69,colors,U((u-.42)/.44),angle,q,material,true);
+ }
+}
 function tracks(c,recipe,f){
  const ms=f.elapsed, pts=f.points||[];
  if(!pts.length||ms<0||ms>=recipe.durationMs)return false;
@@ -253,6 +277,7 @@ function tracks(c,recipe,f){
    const main=R*t.width;
    if(t.kind==='conjure'){const shotAt=firstShot?.startMs??(t.startMs+(t.endMs-t.startMs)*.64);conjuredFocus(c,a,b,R,colors,t,ms,shotAt,shotAt,q,f.reduced);continue;}
    if(t.kind==='lash'){lashes(c,frame,t,main,a,b,ms,colors);continue;}
+   if(t.kind==='slash'){sweepSlash(c,a,b,main,colors,u,q,style,f.reduced);continue;}
    if(t.kind==='strike'){
      const punch=globalThis.FrontiersSocoTeste;
      const max=main*1.93,distance=Math.max(1,Math.hypot(b.x-a.x,b.y-a.y));
