@@ -491,7 +491,7 @@
   var audioZap=null, zapsTocados=new Set();
   function prepararZap(roll){
     if(!zapCritico(roll)||!volumeImpacto||typeof global.Audio!=='function')return;
-    if(!audioZap){audioZap=new global.Audio('/audio/zap-critico.mp3');audioZap.preload='auto';}
+    try { if(!audioZap){audioZap=new global.Audio('/audio/zap-critico.mp3?v=2');audioZap.preload='auto';} } catch (_) { audioZap=null; }
   }
   function tocarZap(roll){
     if(!zapCritico(roll)||!roll.id||zapsTocados.has(roll.id))return;

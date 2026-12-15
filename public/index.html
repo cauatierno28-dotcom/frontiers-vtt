@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="/css/vfx-moldes.css?v=3">
 <link rel="stylesheet" href="/css/ficha.css?v=2">
 <link rel="stylesheet" href="/css/dados.css?v=7">
+<link rel="stylesheet" href="/css/trilha.css?v=1">
 </head>
 <body>
 
@@ -375,6 +376,33 @@
     </button>
   </nav>
 
+  <button type="button" id="trilha-toggle" aria-controls="trilha-panel" aria-expanded="false" aria-label="Abrir player de música" title="Trilha sonora">
+    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13M9 8l12-2"/><ellipse cx="6" cy="18.5" rx="3" ry="2.5"/><ellipse cx="18" cy="16.5" rx="3" ry="2.5"/></svg>
+  </button>
+  <section id="trilha-panel" aria-labelledby="trilha-title" hidden>
+    <header class="trilha-cabecalho">
+      <div><span class="trilha-rotulo">FRONTIERS · YOUTUBE</span><h2 id="trilha-title">Trilha sonora</h2></div>
+      <button type="button" id="trilha-close" aria-label="Fechar player" title="Fechar e pausar">×</button>
+    </header>
+    <form id="trilha-form">
+      <label for="trilha-url">Link da música no YouTube</label>
+      <div><input id="trilha-url" inputmode="url" type="text" maxlength="500" autocomplete="off" spellcheck="false" placeholder="https://youtu.be/…" required><button type="submit">Adicionar</button></div>
+    </form>
+    <button type="button" id="trilha-listen" aria-pressed="false">Ouvir trilha da mesa</button>
+    <div id="trilha-player" hidden></div>
+    <p id="trilha-status" role="status" aria-live="polite"></p>
+    <a id="trilha-youtube" target="_blank" rel="noopener" hidden>Abrir esta faixa no YouTube ↗</a>
+    <div class="trilha-linha" role="group" aria-label="Controles de reprodução">
+      <button type="button" id="trilha-prev" aria-label="Faixa anterior" title="Faixa anterior">⏮︎</button>
+      <button type="button" id="trilha-back" aria-label="Voltar 10 segundos">−10 s</button>
+      <button type="button" id="trilha-play" aria-label="Tocar">▶︎</button>
+      <button type="button" id="trilha-forward" aria-label="Avançar 10 segundos">+10 s</button>
+      <button type="button" id="trilha-next" aria-label="Próxima faixa" title="Próxima faixa">⏭︎</button>
+      <button type="button" id="trilha-loop" aria-pressed="false" aria-label="Loop da faixa" title="Repetir a faixa atual">↻</button>
+    </div>
+    <div class="trilha-indicadores"><span id="trilha-tempo" aria-label="Tempo da faixa">0:00 / 0:00</span><span id="trilha-count">Fila · 0</span></div>
+    <ol id="trilha-fila" aria-label="Fila de músicas"></ol>
+  </section>
   <div id="nav-tip" hidden aria-hidden="true"></div>
   <audio id="music-audio" loop preload="none"></audio>
   <audio id="ambience-audio" loop preload="none"></audio>
@@ -383,7 +411,7 @@
 <div id="table-loading" hidden><div class="loading-card"><span role="status">Carregando mesa…</span><button type="button" class="btn" id="retry-room">Tentar novamente</button></div></div>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="/js/app.js?v=68" defer></script>
+<script src="/js/app.js?v=69" defer></script>
 <script src="/js/assets.js?v=3" defer></script>
 <script src="/js/qr.js?v=1" defer></script>
 <script src="/js/efeitos-visuais.js?v=3" defer></script>
@@ -396,6 +424,7 @@
 <script src="/vendor/cannon.js?v=0.6.2" defer></script>
 <script src="/js/dados3d.js?v=8" defer></script>
 <script src="/js/dados-fisica.js?v=11" defer></script>
-<script src="/js/dados.js?v=16" defer></script>
+<script src="/js/dados.js?v=17" defer></script>
+<script src="/js/trilha.js?v=1" defer></script>
 </body>
 </html>

@@ -139,6 +139,7 @@ function novaSala(name, pub) {
     sheets: {}, // ownerId -> ficha (do personagem, não da cena)
     weather: null, // {kind}
     music: null, // {url,playing,loop,startedAt}
+    trilha: null, // fila do YouTube por sala; separada de MP3 e ambiente
     ambience: null, // som de ambiente do mestre {url,name,playing,loop,startedAt}
     calendar: null, // calendário da campanha {day, minutes} — lua deriva do dia (ciclo de 28)
     journal: { summary: null, entries: [] }, // diário: resumo do mestre p/ mesa + notas pessoais privadas
@@ -2041,6 +2042,7 @@ function estadoPara(member, room) {
     sheets: fichasPara(member, room.sheets),
     weather: clone(room.weather),
     music: clone(room.music),
+    trilha: trilhaPara(room),
     ambience: clone(room.ambience ?? null),
     calendar: clone(normalizarCalendario(room.calendar)),
     journal: diarioPara(member, room),
@@ -2385,6 +2387,68 @@ function normalizarLuz(bruto) {
   if (!kind) return undefined;
   return { on: bruto.on !== false && bruto.ligada !== false, radius,
     rangeM, angle, direction, edge, kind };
+}
+
+
+const VIDEO_YT = /^[a-zA-Z0-9_-]{11}$/;
+const TRILHA_MAX = 24 * 3600;
+function normalizarTrilha(bruta) {
+  const t = isObj(bruta) ? bruta : {};
+  const queue = Array.isArray(t.queue) ? t.queue.filter(id => typeof id === "string" && VIDEO_YT.test(id)).slice(0,40) : [];
+  const index = queue.length ? Math.max(0, Math.min(queue.length - 1, Number.isInteger(t.index) ? t.index : 0)) : -1;
+  return { queue, index, loop: t.loop === true,
+    position: Math.max(0, Math.min(TRILHA_MAX, Number(t.position) || 0)),
+    startedAt: index >= 0 && Number.isFinite(t.startedAt) && t.startedAt > 0 ? t.startedAt : null,
+    seq: Number.isSafeInteger(t.seq) && t.seq >= 0 ? t.seq : 0 };
+}
+function trilhaPara(room) {
+  return { ...normalizarTrilha(room.trilha), serverNow: Date.now() };
+}
+function acaoTrilha(room, member, payload) {
+  if (!ehMestre(member)) throw forbidden("Só o mestre controla a trilha da mesa.");
+  const t = normalizarTrilha(room.trilha);
+  if (payload.seq !== t.seq) throw new HttpError(409, "A fila mudou. Tente novamente.", "trilha_atualizada");
+  const agora = Date.now(), cmd = payload.cmd;
+  let position = Math.max(0, Math.min(TRILHA_MAX, t.position + (t.startedAt ? (agora - t.startedAt) / 1000 : 0)));
+  const posReal = typeof payload.position === "number" && Number.isFinite(payload.position)
+    ? Math.max(0, Math.min(TRILHA_MAX, payload.position)) : null;
+  let playing = t.startedAt !== null;
+  function temFaixa(){ if (t.index < 0) throw bad("Adicione uma faixa primeiro."); }
+  function selecionar(i) {
+    if (!Number.isInteger(i) || i < 0 || i >= t.queue.length) throw bad("Faixa inválida.");
+    t.index = i; position = 0; playing = true;
+  }
+  if (cmd === "add") {
+    if (typeof payload.id !== "string" || !VIDEO_YT.test(payload.id)) throw bad("Vídeo do YouTube inválido.");
+    if (t.queue.length >= 40) throw bad("A fila já tem 40 faixas.");
+    t.queue.push(payload.id);
+    if (t.index < 0) selecionar(0);
+  } else if (cmd === "remove") {
+    const i = payload.index;
+    if (!Number.isInteger(i) || i < 0 || i >= t.queue.length) throw bad("Faixa inválida.");
+    t.queue.splice(i, 1);
+    if (i < t.index) t.index--;
+    else if (i === t.index) { t.index = Math.min(t.index, t.queue.length - 1); position = 0; playing = false; }
+  } else if (cmd === "select") selecionar(payload.index);
+  else if (cmd === "loop") { temFaixa(); t.loop = !t.loop; }
+  else if (cmd === "pause") { temFaixa(); position = posReal ?? position; playing = false; }
+  else if (cmd === "play") { temFaixa(); if (!playing) position = posReal ?? position; playing = true; }
+  else if (cmd === "seek") {
+    temFaixa();
+    if (![10,-10].includes(payload.delta)) throw bad("Use um salto de 10 segundos.");
+    const dur = typeof payload.duration === "number" && Number.isFinite(payload.duration) && payload.duration > 0
+      ? Math.min(TRILHA_MAX, payload.duration) : TRILHA_MAX;
+    position = Math.max(0, Math.min(dur, (posReal ?? position) + payload.delta));
+  } else if (cmd === "ended") {
+    temFaixa();
+    if (!playing) throw bad("A trilha está pausada.");
+    if (t.loop) selecionar(t.index);
+    else if (t.index + 1 < t.queue.length) selecionar(t.index + 1);
+    else { position = 0; playing = false; }
+  } else throw bad("Comando de trilha inválido.");
+  t.position = position; t.startedAt = playing ? agora : null; t.seq++;
+  room.trilha = t;
+  return { resposta: { trilha: trilhaPara(room) }, evento: "trilha", montar: () => ({ trilha: trilhaPara(room) }) };
 }
 
 function aplicarAcao(room, member, type, payload) {
@@ -3246,6 +3310,7 @@ function aplicarAcao(room, member, type, payload) {
       };
     }
 
+    case "trilha.control": return acaoTrilha(room, member, payload);
     case "music":
     case "ambience": { // só mestre; ambiente toca em loop junto da música
       const bruto = isObj(payload[type]) ? payload[type] : payload;
@@ -5616,7 +5681,7 @@ async function rotaApi(req, res, url, partes) {
       const registro = { revision: room.revision, type, ...resultado.resposta };
       if (chave) {
         // Guarda só o resumo (ids/revisão), sem conteúdo que possa vazar depois.
-        const { message, messages, roll, token, sheet, handout, secret, secrets, map, walls, doors, initiative, groupRoll, fog, clocks, clock, macros, macro, macroUses, macroUse, entry, areas, area, drawings, drawing, props, prop, ...resumo } = registro;
+        const { message, messages, roll, trilha, token, sheet, handout, secret, secrets, map, walls, doors, initiative, groupRoll, fog, clocks, clock, macros, macro, macroUses, macroUse, entry, areas, area, drawings, drawing, props, prop, ...resumo } = registro;
         room.processed[chave] = resumo;
         const chaves = Object.keys(room.processed);
         if (chaves.length > MAX_PROCESSED) {

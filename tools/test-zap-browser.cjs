@@ -22,7 +22,7 @@ const path=require('node:path');
     window.zapPlays=[];window.zapTocou=0;
     const play=HTMLMediaElement.prototype.play;
     HTMLMediaElement.prototype.play=function(...args){
-      if(this.src.endsWith('/audio/zap-critico.mp3')){zapPlays.push({v:this.volume,src:this.src});this.addEventListener('playing',()=>zapTocou++,{once:true});}
+      if(this.src.endsWith('/audio/zap-critico.mp3?v=2')){zapPlays.push({v:this.volume,src:this.src});this.addEventListener('playing',()=>zapTocou++,{once:true});}
       return play.apply(this,args);
     };
   });
@@ -54,7 +54,7 @@ const path=require('node:path');
   });
   assert.ok(preview.ok&&preview.verde>1200&&preview.claro>70&&preview.error===0,JSON.stringify({...preview,data:undefined}));
   if(process.env.ZAP_SCREEN)require('fs').writeFileSync(process.env.ZAP_SCREEN,Buffer.from(preview.data.split(',')[1],'base64'));
-  const wav=await page.request.get(origin+'/audio/zap-critico.mp3');
+  const wav=await page.request.get(origin+'/audio/zap-critico.mp3?v=2');
   assert.equal(wav.status(),200);assert.match(wav.headers()['content-type'],/audio\/mpeg/);
   const orig=require('fs').readFileSync(path.join(__dirname,'../public/audio/zap-critico.mp3'));
   assert.deepEqual(await wav.body(),orig);
@@ -85,7 +85,7 @@ const path=require('node:path');
   await page.waitForFunction(()=>zapTocou===1);
   await page.evaluate(r=>Dados.receber(r),record);
   assert.equal(await page.evaluate(()=>zapPlays.length),1,'repetir o evento não toca de novo');
-  assert.ok(await page.evaluate(()=>zapPlays[0].v>0&&zapPlays[0].src.endsWith('/audio/zap-critico.mp3')));
+  assert.ok(await page.evaluate(()=>zapPlays[0].v>0&&zapPlays[0].src.endsWith('/audio/zap-critico.mp3?v=2')));
   await page.locator('.dados-skin-btn').click();
   await page.locator('.dados-volume-controle').fill('0');
   await page.locator('[data-skin="zap"]').click();

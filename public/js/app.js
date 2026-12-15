@@ -649,7 +649,7 @@
         listeners.slice().forEach(function (fn) { try { fn(state, 'shop'); } catch (e) {} });
       } catch (e) {}
     });
-    ['music', 'ambience', 'weather'].forEach(function (nome) {
+    ['music', 'ambience', 'weather', 'trilha'].forEach(function (nome) {
       es.addEventListener(nome, function (ev) {
         try {
           var d = JSON.parse(ev.data);
