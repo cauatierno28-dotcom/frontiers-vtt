@@ -9,6 +9,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M32 6c10 12 20 20 20 32a20 20 0 1 1-40 0C12 26 22 18 32 6z' fill='%231a1030' stroke='%237b5cff' stroke-width='3'/%3E%3Ccircle cx='25' cy='38' r='3.4' fill='%23fff'/%3E%3Ccircle cx='39' cy='38' r='3.4' fill='%23fff'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/css/app.css?v=80">
+<link rel="stylesheet" href="/css/atalhos.css?v=1">
 <link rel="stylesheet" href="/css/fog-tools.css?v=3">
 <link rel="stylesheet" href="/css/vfx-moldes.css?v=3">
 <link rel="stylesheet" href="/css/ficha.css?v=2">
@@ -354,6 +355,14 @@
   </div>
 
   <!-- navegação: só símbolos -->
+  <section id="ability-hotbar" aria-label="Atalhos de habilidades" hidden>
+    <div id="ability-hotbar-slots" role="group" aria-label="Espaços de habilidades"></div>
+    <button id="ability-hotbar-config" type="button" aria-label="Configurar atalhos" aria-controls="ability-hotbar-editor" aria-expanded="false" title="Configurar atalhos">⚙</button>
+    <div id="ability-hotbar-editor" role="region" aria-labelledby="ability-hotbar-heading" hidden>
+      <header><strong id="ability-hotbar-heading">Configurar atalhos</strong><button id="ability-hotbar-close" type="button" class="btn" aria-label="Fechar configuração de atalhos">×</button></header>
+      <p id="ability-hotbar-hint"></p><div id="ability-hotbar-fields"></div>
+    </div>
+  </section>
   <nav id="main-nav" aria-label="Navegação da mesa">
     <button type="button" class="nav-btn" id="nav-map" aria-label="Mapa" data-label="Mapa">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 4L3 6v14l5.5-2 7 2L21 18V4l-5.5 2-7-2zM8.5 4v14M15.5 6v14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
@@ -411,12 +420,12 @@
 <div id="table-loading" hidden><div class="loading-card"><span role="status">Carregando mesa…</span><button type="button" class="btn" id="retry-room">Tentar novamente</button></div></div>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="/js/app.js?v=70" defer></script>
+<script src="/js/app.js?v=81-hotbar1" defer></script>
 <script src="/js/assets.js?v=3" defer></script>
 <script src="/js/qr.js?v=1" defer></script>
 <script src="/js/efeitos-visuais.js?v=3" defer></script>
 <script src="/js/vfx-moldes.js?v=2" defer></script>
-<script src="/js/mesa.js?v=80" defer></script>
+<script src="/js/mesa.js?v=81-hotbar1" defer></script>
 <script src="/js/ficha.js?v=5" defer></script>
 <script src="/js/dados-classicos.js?v=1" defer></script>
 <script src="/js/dados-especiais.js?v=1" defer></script>

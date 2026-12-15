@@ -4447,6 +4447,148 @@
     });
     return out;
   }
+  /* ================= atalhos para habilidades ================= */
+  var hotbarCount = 5, hotbarKey = '', hotbarSlots = [], hotbarButtons = [], hotbarSelects = [];
+  var hotbarBusy = new Set(), hotbarOptionsSignature = null;
+  function carregarAtalhos(key) {
+    try {
+      var values = JSON.parse(localStorage.getItem(key) || '[]');
+      return Array.from({ length: hotbarCount }, function (_, i) {
+        return Array.isArray(values) && typeof values[i] === 'string' ? values[i].slice(0, 80) : '';
+      });
+    } catch (_) { return Array(hotbarCount).fill(''); }
+  }
+  function atalhosDisponiveis() {
+    var owner = me().id;
+    return owner ? (S().abilities || []).filter(function (h) { return h.ownerId === owner; }) : [];
+  }
+  function fecharEditorAtalhos(returnFocus) {
+    var editor = $('#ability-hotbar-editor'), button = $('#ability-hotbar-config');
+    if (!editor || editor.hidden) return;
+    editor.hidden = true; button.setAttribute('aria-expanded', 'false');
+    if (returnFocus && !$('#ability-hotbar').hidden) button.focus();
+  }
+  function renderAtalhos() {
+    var bar = $('#ability-hotbar'); if (!bar || !hotbarButtons.length) return;
+    var room = App.roomCode(), member = me().id;
+    var active = !!(room && member && pluginOn('abilities') && !isSpectator());
+    bar.hidden = !active;
+    $('#table').classList.toggle('has-ability-hotbar', active);
+    if (!active) { fecharEditorAtalhos(false); return; }
+    var key = 'fvtt:ability-bar:v1:' + room + ':' + member;
+    if (key !== hotbarKey) {
+      fecharEditorAtalhos(false); hotbarKey = key;
+      hotbarSlots = carregarAtalhos(key); hotbarOptionsSignature = null;
+    }
+    var list = atalhosDisponiveis();
+    var byId = new Map(list.map(function (h) { return [h.id, h]; }));
+    var sig = JSON.stringify(list.map(function (h) { return [h.id, h.name, h.icon]; }));
+    if (sig !== hotbarOptionsSignature) {
+      hotbarOptionsSignature = sig;
+      hotbarSelects.forEach(function (input) {
+        var vazio = new Option('— Vazio —', '');
+        input.replaceChildren(vazio);
+        list.forEach(function (h) {
+          input.append(new Option(h.name + (h.icon ? ' ' + h.icon : ''), h.id));
+        });
+      });
+      $('#ability-hotbar-hint').textContent = list.length
+        ? 'Escolha uma habilidade por espaço. Para atacar, selecione o token antes de tocar no atalho.'
+        : 'Crie uma habilidade em Mais › Personagens › Habilidades e magias para preencher os espaços.';
+    }
+    hotbarButtons.forEach(function (btn, i) {
+      var item = byId.get(hotbarSlots[i]), empty = 'Configurar atalho ' + (i + 1);
+      var label = item ? 'Atalho ' + (i + 1) + ': ' + item.name : empty;
+      var mode = item && item.targetMode;
+      var hint = mode === 'um' ? ' · usa o token selecionado' : mode === 'area' ? ' · usa a área selecionada' : '';
+      btn.setAttribute('aria-label', label); btn.title = label + hint;
+      btn.firstElementChild.textContent = item ? (item.icon || '✦') : '+';
+      btn.lastElementChild.textContent = item ? item.name : 'Vazio';
+      btn.classList.toggle('empty', !item);
+      btn.disabled = !!(item && hotbarBusy.has(hotbarKey + ':' + item.id));
+      hotbarSelects[i].value = item ? item.id : '';
+    });
+  }
+  function abrirEditorAtalhos(slot) {
+    var editor = $('#ability-hotbar-editor');
+    editor.hidden = false;
+    $('#ability-hotbar-config').setAttribute('aria-expanded', 'true');
+    hotbarSelects[slot || 0].focus();
+  }
+  function usarHabilidadeDaMesa(id, alvo, area, after) {
+    return App.act('ability.use', { abilityId: id, targetTokenId: alvo || undefined, areaId: area || undefined })
+      .then(function (r) {
+        var u = r && r.abilityUse;
+        var habilidade = atalhosDisponiveis().find(function (h) { return h.id === id; });
+        var semVfx = habilidade && habilidade.targetMode === 'nenhum' && habilidade.vfxId &&
+          pluginOn('vfx') && !r.vfx ? ' · sem token seu para ancorar o VFX' : '';
+        App.toast(u ? '🎲 Tirou ' + u.total + (u.range ? ' — ' + u.range.label : '') +
+          (u.status === 'pending' ? ' · aguardando o mestre' : '') + semVfx : 'Habilidade usada.');
+        if (after) after();
+        return r;
+      });
+  }
+  function usarAtalho(i) {
+    var item = atalhosDisponiveis().find(function (h) { return h.id === hotbarSlots[i]; });
+    if (!item) { abrirEditorAtalhos(i); return; }
+    if (isSpectator() || !pluginOn('abilities')) return;
+    var target, area;
+    if (item.targetMode === 'um') {
+      target = selectedId && currentToken(selectedId);
+      if (!target || (!isMaster() && (S().curtain || target.layer === 'secret' || target.layer === 'secreta'))) {
+        App.toast('Selecione um token no mapa antes de usar ' + item.name + '.'); return;
+      }
+    } else if (item.targetMode === 'area') {
+      area = (S().areas || []).find(function (a) { return a.id === selectedAreaId; });
+      if (!area || (!isMaster() && (S().curtain || area.layer === 'secret' || area.layer === 'secreta'))) {
+        App.toast('Selecione uma área marcada no mapa antes de usar ' + item.name + '.'); return;
+      }
+    }
+    var pending = hotbarKey + ':' + item.id;
+    if (hotbarBusy.has(pending)) return;
+    hotbarBusy.add(pending); renderAtalhos();
+    usarHabilidadeDaMesa(item.id, target && target.id, area && area.id, function () {
+      if (!$('#drawer-more').hidden) buildHub(true);
+    }).catch(function () {}).finally(function () { hotbarBusy.delete(pending); renderAtalhos(); });
+  }
+  function ligarAtalhos() {
+    var bar = $('#ability-hotbar'); if (!bar) return;
+    var slots = $('#ability-hotbar-slots'), fields = $('#ability-hotbar-fields');
+    for (var i = 0; i < hotbarCount; i++) (function (n) {
+      var button = document.createElement('button');
+      button.type = 'button'; button.className = 'ability-shortcut'; button.dataset.slot = n + 1;
+      var icon = document.createElement('b'), name = document.createElement('span');
+      icon.setAttribute('aria-hidden', 'true'); button.append(icon, name); slots.append(button);
+      button.addEventListener('click', function () { usarAtalho(n); });
+      hotbarButtons.push(button);
+      var label = document.createElement('label'), input = document.createElement('select');
+      label.textContent = 'Espaço ' + (n + 1); label.append(input); fields.append(label);
+      input.addEventListener('change', function () {
+        hotbarSlots[n] = input.value;
+        try { localStorage.setItem(hotbarKey, JSON.stringify(hotbarSlots)); }
+        catch (_) { App.toast('Atalho ativo nesta aba. O navegador não permitiu salvar.'); }
+        renderAtalhos();
+      });
+      hotbarSelects.push(input);
+    })(i);
+    $('#ability-hotbar-config').addEventListener('click', function () {
+      if ($('#ability-hotbar-editor').hidden) abrirEditorAtalhos(0); else fecharEditorAtalhos(false);
+    });
+    $('#ability-hotbar-close').addEventListener('click', function () { fecharEditorAtalhos(true); });
+    document.addEventListener('keydown', function (ev) {
+      var editor = $('#ability-hotbar-editor');
+      if (ev.key !== 'Escape' || editor.hidden) return;
+      ev.preventDefault(); ev.stopImmediatePropagation(); fecharEditorAtalhos(true);
+    }, true);
+    document.addEventListener('pointerdown', function (ev) {
+      if (!bar.contains(ev.target)) fecharEditorAtalhos(false);
+    });
+    window.addEventListener('storage', function (ev) {
+      if (ev.key !== hotbarKey) return;
+      hotbarSlots = carregarAtalhos(hotbarKey); renderAtalhos();
+    });
+  }
+
   function wireAbilities() {
     on('ability-add', 'click', function () {
       var ranges = parseFaixas((($('#ability-ranges') || {}).value || ''));
@@ -4471,15 +4613,8 @@
     });
     $$('[data-ability-use]').forEach(function (b) {
       b.addEventListener('click', function () {
-        App.act('ability.use', { abilityId: b.getAttribute('data-ability-use'),
-            targetTokenId: (($('#ability-target') || {}).value || '') || undefined,
-            areaId: (($('#ability-area') || {}).value || '') || undefined },
-          'Não consegui usar a habilidade.')
-          .then(function (r) {
-            var u = r && r.abilityUse;
-            App.toast(u ? '🎲 Tirou ' + u.total + (u.range ? ' — ' + u.range.label : '') : 'Usado!');
-            buildHub(true);
-          }).catch(function () {});
+        usarHabilidadeDaMesa(b.getAttribute('data-ability-use'), ($('#ability-target') || {}).value,
+          ($('#ability-area') || {}).value, function () { buildHub(true); }).catch(function () {});
       });
     });
     $$('[data-ability-remove]').forEach(function (b) {
@@ -6951,6 +7086,7 @@
     renderDoors();
     renderChat();
     renderCombatBar();
+    renderAtalhos();
     $('#quick-token').hidden = isSpectator();
     $('#quick-fx').hidden = !pluginOn('vfx') || isSpectator();
     renderIniCall();
@@ -6979,6 +7115,7 @@
     if (mounted) { render(); return; }
     mounted = true;
     sizeWorld(world.w, world.h);
+    ligarAtalhos();
     ['chat', 'more', 'initiative'].forEach(function (name) { drawerControl('#nav-' + name, name, null); });
     drawerControl('#combat-bar', 'initiative', null);
 

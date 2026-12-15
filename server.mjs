@@ -4647,10 +4647,15 @@ function aplicarAcao(room, member, type, payload) {
       room.chat.push(msg);
       if (room.chat.length > MAX_CHAT) room.chat.splice(0, room.chat.length - MAX_CHAT);
       registrarHistorico(room, habilidade.kind, texto, secreto ? { secret: true } : {});
-      const centro = targets[0] || (area ? { x: area.x, y: area.y } : null);
+      // Uma habilidade sem alvo pode mostrar seu VFX sem ganhar um alvo de regras.
+      const tokenVfx = targets[0] || (habilidade.vfxId && habilidade.targetMode === "nenhum"
+        ? room.tokens.find((t) => t.ownerId === member.id && t.layer !== "secreta" &&
+            t.layer !== "secret" && tokenVisivel(member, room, t))
+        : null);
+      const centro = tokenVfx || (area ? { x: area.x, y: area.y } : null);
       const vfx = habilidade.vfxId && normalizarPlugins(room.plugins).vfx && centro
         ? { id: uid(), vfxId: habilidade.vfxId, x: centro.x, y: centro.y,
-            tokenId: targets[0]?.id || null, authorId: member.id } : null;
+            tokenId: tokenVfx?.id || null, authorId: member.id } : null;
       return { resposta: { abilities: habilidadesPara(member, room),
           abilityUses: usosHabilidadePara(member, room), abilityUse: clone(uso),
           ...(sheet ? { sheet: clone(sheet), ownerId: member.id } : {}),
@@ -4661,7 +4666,8 @@ function aplicarAcao(room, member, type, payload) {
           messages: [msgRoll, msg].map((x) => filtrarMensagem(m, room, x)).filter(Boolean),
           tokens: aplicados.filter((t) => tokenVisivel(m, room, t)).map((t) => tokenPara(m, t)),
           ...(sheet && (ehMestre(m) || m.id === member.id) ? { sheet: clone(sheet), ownerId: member.id } : {}),
-          ...(vfx && !(secreto && !ehMestre(m)) && !cortinaPara(m) ? { vfx } : {}),
+          ...(vfx && !(secreto && !ehMestre(m)) && !cortinaPara(m) &&
+              (!tokenVfx || room.tokens.some((t) => t.id === tokenVfx.id && tokenVisivel(m, room, t))) ? { vfx } : {}),
           history: historicoPara(m, room) }) };
     }
     case "ability.confirm":

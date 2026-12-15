@@ -552,13 +552,20 @@
       } catch (e) {}
     });
     es.addEventListener('abilities', function (ev) {
+      if (es !== stream) return;
       try {
         var d = JSON.parse(ev.data);
         if (!state || !d) return;
-        var chat = state.chat || [];
+        var chat = state.chat || [], rolls = state.rolls || [], animate = [];
         (d.messages || []).concat(d.message ? [d.message] : []).forEach(function (msg) {
-          if (msg && msg.id && !chat.some(function (m) { return m.id === msg.id; }))
-            chat = chat.concat([msg]);
+          if (!msg || !msg.id || chat.some(function (m) { return m.id === msg.id; })) return;
+          chat = chat.concat([msg]);
+          // O servidor já filtra msg.roll por destinatário. Anima o dado oficial
+          // da habilidade no mapa, sem pedir outra rolagem ou abrir a bandeja.
+          var roll = msg.roll;
+          if (roll && roll.id && !roll.receipt && !rolls.some(function (r) { return r.id === roll.id; })) {
+            rolls = rolls.concat([roll]); animate.push(roll);
+          }
         });
         var tokens = state.tokens || [];
         (d.tokens || []).forEach(function (tok) {
@@ -567,9 +574,12 @@
         var sheets = state.sheets || {};
         if (d.sheet && d.ownerId) { sheets = Object.assign({}, sheets); sheets[d.ownerId] = d.sheet; }
         state = Object.assign({}, state, { abilities: d.abilities || state.abilities || [],
-          abilityUses: d.abilityUses || state.abilityUses || [], chat: chat,
+          abilityUses: d.abilityUses || state.abilityUses || [], chat: chat, rolls: rolls,
           tokens: tokens, sheets: sheets, history: d.history || state.history || [],
           revision: d.revision != null ? d.revision : state.revision });
+        if (window.Dados && Dados.receber) animate.forEach(function (roll) {
+          try { Dados.receber(Object.assign({}, roll, { displayMode: 'mapa' })); } catch (e) {}
+        });
         if (d.vfx) window.dispatchEvent(new CustomEvent('frontiers:vfx', { detail: d.vfx }));
         listeners.slice().forEach(function (fn) { try { fn(state, 'abilities'); } catch (e) {} });
       } catch (e) {}
