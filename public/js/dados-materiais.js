@@ -4,6 +4,7 @@
   var classicos = global.FrontiersDadosClassicos || {skins:[]};
   var especiais = global.FrontiersDadosEspeciais || {skins:[]};
   var extras = [
+    {id:'zap',nome:'Zap',base:'#0bbf63',luz:'#94ffc0',sombra:'#083b28',numero:'#f3fff6',borda:'#85eeb1',padrao:'colecao',grupo:'especiais',nucleo:'zap',energia:'#24ee87'},
     {id:'gosma-anomala',nome:'Gosma Anômala',base:'#18191f',luz:'#565862',sombra:'#0a0a0e',numero:'#f2ebfa',borda:'#a49eb4',padrao:'colecao',grupo:'especiais',nucleo:'gosma',energia:'#736985'},
     {id:'tinta-viva',nome:'Tinta Viva',base:'#223e53',luz:'#64939b',sombra:'#0c1527',numero:'#fff0bd',borda:'#91c7b6',padrao:'colecao',grupo:'especiais',nucleo:'tinta',energia:'#77d9bb'}
   ];
@@ -75,12 +76,25 @@
         ctx.lineWidth=2+rnd()*8;
         ctx.beginPath();ctx.moveTo(x-45,y+28);ctx.bezierCurveTo(x+44,y-45,x-25,y+67,x+91,y-20);ctx.stroke();
       }
+    } else if(skin.id==='zap'){
+      for(var p=0;p<18;p++){
+        ctx.beginPath();ctx.arc(rnd()*256,rnd()*256,.7+rnd()*1.7,0,Math.PI*2);
+        ctx.fillStyle='rgba(165,255,195,.25)';ctx.fill();
+      }
     } else if (skin.id==='tinta-viva') {
       ctx.strokeStyle='rgba(12,21,34,.52)';ctx.lineWidth=1.5;
       for(var k=0;k<9;k++){var z=rnd()*252;ctx.beginPath();ctx.moveTo(z,-3);ctx.bezierCurveTo(z-103,96,z+86,175,z-16,263);ctx.stroke();}
     } else if (especiais.paint) especiais.paint(ctx,skin,rnd);
   }
-  var tipos={gema:1,anel:2,nuvem:3,raio:4,chama:5,folha:6,ampulheta:7,glitch:8,olho:9,gosma:10,tinta:14};
+  // White WhatsApp mark path, sourced from the Simple Icons brand collection.
+  var marcaZapPath="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z", marcaZap;
+  function desenharMarcaZap(ctx,x,y,tamanho){
+    if(typeof global.Path2D!=='function')return;
+    if(!marcaZap)marcaZap=new global.Path2D(marcaZapPath);
+    ctx.save();ctx.translate(x-tamanho/2,y-tamanho/2);ctx.scale(tamanho/24,tamanho/24);
+    ctx.fillStyle='#f7fff9';ctx.fill(marcaZap);ctx.restore();
+  }
+  var tipos={zap:16,gema:1,anel:2,nuvem:3,raio:4,chama:5,folha:6,ampulheta:7,glitch:8,olho:9,gosma:10,tinta:14};
   function tipo(s){return s.id==='buraco-negro'?11:s.id==='supernova'?12:s.id==='eclipse-solar'?13:tipos[s.nucleo]||(s.cristal?15:0);}
   var shader = [
    'vec2 q=vPos.xy-n.xy*(.13+.08*vPos.z);',
@@ -113,5 +127,5 @@
    'base+=energia*luzCore*.71+vec3(.22,.25,.28)*luzCore*luzCore;',
    'gl_FragColor=vec4(mix(base,cor.rgb,cor.a),alfa);'
   ].join('\n');
-  global.FrontiersDadosMateriais={skins:classicos.skins.concat(especiais.skins,extras),gravar:gravar,paint:paint,tipo:tipo,shader:shader,aura:aura};
+  global.FrontiersDadosMateriais={skins:classicos.skins.concat(especiais.skins,extras),gravar:gravar,paint:paint,tipo:tipo,desenharMarcaZap:desenharMarcaZap,shader:shader,aura:aura};
 })(typeof window==='undefined'?globalThis:window);

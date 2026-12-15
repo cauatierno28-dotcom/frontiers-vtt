@@ -318,7 +318,7 @@
       'void main(){ vec3 p = rot * pos; vNormal = rot * normal; vUv = uv;' +
       ' vPos = p; gl_Position = proj * vec4(centro + vec3(p.x,-p.y,p.z) * escala, 1.0); }';
     var fs = 'precision mediump float;' +
-      'uniform sampler2D textura; uniform float alfa; uniform float cristal; uniform float fase; uniform vec3 casco; uniform vec3 energia;' +
+      'uniform sampler2D textura; uniform sampler2D marcaZap; uniform float alfa; uniform float cristal; uniform float fase; uniform vec3 casco; uniform vec3 energia;' +
       'varying vec3 vNormal; varying vec2 vUv; varying vec3 vPos;' +
       'void main(){ vec3 n = normalize(vNormal);' +
       ' vec3 luz = normalize(vec3(-0.45, 0.75, 0.85));' +
@@ -330,7 +330,17 @@
       ' float lateral = smoothstep(0.12, 0.97, n.z);' +
       ' float brilho = pow(1.0 - max(n.z, 0.0), 3.0);' +
       ' float sombreamento = (0.43 + difusa * 0.72) * (0.67 + 0.33 * lateral);' +
-      ' if (cristal > 0.5) {' +
+      ' if (cristal > 15.5) {' +
+      ' vec2 p=vPos.xy-n.xy*(.085+.066*vPos.z);' +
+      ' vec2 uv=vec2(.5)+vec2(p.x,-p.y)/.86;' +
+      ' float dentro=step(0.0,uv.x)*step(uv.x,1.0)*step(0.0,uv.y)*step(uv.y,1.0);' +
+      ' float marca=texture2D(marcaZap,clamp(uv,0.0,1.0)).a*dentro;' +
+      ' float halo=exp(-5.5*dot(p,p));' +
+      ' vec3 gel=mix(vec3(.018,.26,.145),vec3(.062,.70,.35),difusa);' +
+      ' gel+=vec3(.11,.27,.15)*halo + vec3(.20,.46,.28)*brilho + espec*.52;' +
+      ' gel=mix(gel,vec3(.84,1.0,.885),marca*.98);' +
+      ' gl_FragColor=vec4(mix(gel,cor.rgb,cor.a),alfa*max(cor.a,.91+marca*.09));' +
+      ' } else if (cristal > 0.5) {' +
       (materiais ? 'if (cristal < 14.5) {' + materiais.shader + '} else {' : '') +
       // Interseção da projeção ortográfica com uma gema interna de oito
       // faces. O raio refrata levemente pelo plano da face antes do teste.
@@ -375,6 +385,7 @@
         centro: gl.getUniformLocation(prog, 'centro'),
         escala: gl.getUniformLocation(prog, 'escala'),
         textura: gl.getUniformLocation(prog, 'textura'),
+        marcaZap: gl.getUniformLocation(prog, 'marcaZap'),
         alfa: gl.getUniformLocation(prog, 'alfa'),
         cristal: gl.getUniformLocation(prog, 'cristal'),
         fase: gl.getUniformLocation(prog, 'fase'),
@@ -428,6 +439,16 @@
       return {x:117.76*dot(rel,axes[0])/raio,y:-117.76*dot(rel,axes[1])/raio,label:rotuloVertice4(v,coberto)};
     });
   }
+  function prepararMarcaZap(estado){
+    if(estado.marcaZap)return;
+    var gl=estado.gl,c=document.createElement('canvas');c.width=c.height=128;
+    if(materiais&&materiais.desenharMarcaZap)materiais.desenharMarcaZap(c.getContext('2d'),64,64,118);
+    estado.marcaZap=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,estado.marcaZap);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,c);
+  }
   function texturaGL(estado, skin, rotulo, sides, vertices4) {
     var chave = skin.id + ':' + sides + ':' + rotulo;
     var texturas = estado.texturas, gl = estado.gl;
@@ -461,6 +482,7 @@
   }
   function textoFace(corpo, face) {
     if (corpo.coberto) return '?';
+    if (corpo.previa && corpo.skinId==='zap') return '';
     // A amostra não deve sugerir um resultado em nenhuma face.
     if (corpo.previa) return face.valor === faceAlvo(corpo) ? corpo.rotulo : '·';
     if (corpo.parte === 'dezenas') return String(face.valor) + '0';
@@ -500,6 +522,8 @@
     gl.uniformMatrix4fv(estado.loc.proj, false, proj);
     // Skip off-canvas meshes and faces looking away from the overhead camera.
     // Fewer texture changes also keeps the first bounce visible on phones.
+    gl.activeTexture(gl.TEXTURE1);
+    prepararMarcaZap(estado);gl.bindTexture(gl.TEXTURE_2D,estado.marcaZap);gl.uniform1i(estado.loc.marcaZap,1);
     gl.activeTexture(gl.TEXTURE0);
     gl.uniform1i(estado.loc.textura,0);
     gl.uniform1f(estado.loc.fase,Number.isFinite(segundos)?segundos*4.4:0);

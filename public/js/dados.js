@@ -438,6 +438,13 @@
     return normalizarSelecao(lista);
   }
 
+  function zapCritico(roll){
+    if(!roll||roll.skinId!=='zap'||roll.receipt||roll.total==null||!Array.isArray(roll.dice))return false;
+    return normalizarDadosRegistro(roll).some(function(d){
+      return d.sides===20&&d.value===20&&!d.dropped;
+    });
+  }
+
   var DadosLogica = {
     lancamento: lancamento,
     LADOS_VALIDOS: LADOS_VALIDOS,
@@ -462,7 +469,8 @@
     vantagemDaRolagem: vantagemDaRolagem,
     formatarHistorico: formatarHistorico,
     normalizarDadosRegistro: normalizarDadosRegistro,
-    gerarClientId: gerarClientId
+    gerarClientId: gerarClientId,
+    zapCritico:zapCritico
     // Propositalmente NÃO há sortear/rolarAleatorio aqui: distribuição
     // é do servidor. O cliente só orienta a animação ao valor oficial.
   };
@@ -480,14 +488,32 @@
     cega: 'Cega: só o mestre vê; você recebe o recibo'
   };
 
+  var audioZap=null, zapsTocados=new Set();
+  function prepararZap(roll){
+    if(!zapCritico(roll)||!volumeImpacto||typeof global.Audio!=='function')return;
+    if(!audioZap){audioZap=new global.Audio('/audio/zap-critico.mp3');audioZap.preload='auto';}
+  }
+  function tocarZap(roll){
+    if(!zapCritico(roll)||!roll.id||zapsTocados.has(roll.id))return;
+    zapsTocados.add(roll.id);
+    if(zapsTocados.size>160)zapsTocados.delete(zapsTocados.values().next().value);
+    prepararZap(roll);
+    if(!audioZap||!volumeImpacto)return;
+    try{
+      audioZap.currentTime=0;audioZap.volume=Math.min(.70,volumeImpacto/100*.70);
+      var play=audioZap.play();
+      if(play&&play.catch)play.catch(function(){});
+    }catch(_){}
+  }
   var animandoIds = {}; // rolagem animando: total escondido até pousar
-  function marcarAnimando(roll){ if(roll&&roll.id) animandoIds[roll.id]=true; }
+  function marcarAnimando(roll){ if(roll&&roll.id){ animandoIds[roll.id]=true;prepararZap(roll); } }
   function revelar(roll){
     if (roll && roll.id) {
       delete animandoIds[roll.id];
       if (!vistos.has(roll.id)) vistos.set(roll.id, Promise.resolve());
       if (vistos.size > 128) vistos.delete(vistos.keys().next().value);
     }
+    tocarZap(roll);
     try{window.dispatchEvent(new CustomEvent('fvtt:roll-revealed',{detail:{id:roll&&roll.id}}));}catch(e){}
     if(els&&els.historico) renderHistorico(); }
   var estado = {
@@ -1513,6 +1539,10 @@
       ctx.fillStyle=skin.base;ctx.fill();
       ctx.fillStyle='rgba(0,0,0,'+(1-n[2])*.55+')';ctx.fill();
       ctx.lineWidth=Math.max(.6,r*.018);ctx.strokeStyle=skin.sombra;ctx.stroke();
+      if(skin.id==='zap'&&!corpo.coberto&&materiais&&materiais.desenharMarcaZap){
+        ctx.save();ctx.clip();ctx.globalAlpha*=.86;
+        materiais.desenharMarcaZap(ctx,0,0,r*.72);ctx.restore();
+      }
       if(corpo.sides===4&&!corpo.previa&&G.rotuloVertice4){
         var centro=G.aplicarMatriz(m,f.centro);
         ctx.font='800 '+Math.max(5,r*.22)+'px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';

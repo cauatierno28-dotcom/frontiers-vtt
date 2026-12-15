@@ -16,6 +16,7 @@ var perfis={
   cobre:{massa:3.56,atrito:.42,rebote:.12,giro:.43}
 };
 function perfil(id){
+  if(id==='zap')return 'resina';
   if(id==='madeira-rustica')return 'madeira';
   if(id==='pedra-granito')return 'pedra';
   if(id==='ferro-forjado')return 'ferro';
@@ -248,7 +249,7 @@ function workerLaunch(id,corpos,lance){
  if((!lance&&(corpos.length<5||(corpos.length>8&&corpos.length<=18)))||(lance&&corpos.length<2)||!global.Worker)return create(id,corpos,lance);
  if(corpos.length>LIMIT)return null;
  var worker;
- try{worker=new Worker('/js/dados-fisica-worker.js?v=9');}
+ try{worker=new Worker('/js/dados-fisica-worker.js?v=10');}
  catch(_){return create(id,corpos,lance);}
  var real=null, failed=false, start=null, ready=false, forced=false, eventos=null;
  var ttl=setTimeout(function(){ if(!ready) fail(); },12000);
