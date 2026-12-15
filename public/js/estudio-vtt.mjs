@@ -1,4 +1,4 @@
-import {doubleWhip,StudioId,Forms,readScene,fitCastToBoard} from './estudio-cena.mjs?v=90';
+import {doubleWhip,StudioId,Forms,readScene,fitCastToBoard} from './estudio-cena.mjs?v=91';
 import {drawStudio} from './estudio-render.mjs?v=90';
 import './estudio-punho.js';
 const d=document;
@@ -18,10 +18,12 @@ function profile(){
  if(history.size>12)history.delete(history.keys().next().value);
  return p;
 }
-export function compileStudio(scene){
- const r=readScene(scene);
+export function compileStudio(scene,playback=false){
+ const r=readScene(scene,{playback});
  return {id:StudioId,powerId:'ESTUDIO',name:r.name,form:r.form,times:[0,r.durationMs,0],colors:r.palette,studio:r,canHold:false};
 }
+// The preview uses three grid cells. The map replaces this with the actual origin and target.
+const previewScene=recipe=>recipe?fitCastToBoard(recipe,{x:0,y:0},{x:3,y:0},1):null;
 function fixture(canvas,recipe,t){
  const rect=canvas.getBoundingClientRect(),w=rect.width||330,h=rect.height||124,px=Math.min(devicePixelRatio||1,1.5),c=canvas.getContext('2d');
  if(canvas.width!==Math.round(w*px)||canvas.height!==Math.round(h*px)){canvas.width=Math.round(w*px);canvas.height=Math.round(h*px);}
@@ -149,12 +151,12 @@ function mount(root,bridge){
  saved.addEventListener('change',()=>{if(saved.value!==''&&state.saved[+saved.value])setRecipe(state.saved[+saved.value],'Receita guardada',true);});
  function play(){
   if(!state.recipe||mounted?.section!==section)return;
-  const start=performance.now();cancelAnimationFrame(mounted.raf);
+  const shown=previewScene(state.recipe),start=performance.now();cancelAnimationFrame(mounted.raf);
   const animate=at=>{
    if(!section.isConnected||section.closest('[hidden]')||mounted?.section!==section)return;
    const t=at-start;
-   fixture(canvas,state.recipe,t<state.recipe.durationMs?t:state.recipe.tracks.find(x=>x.kind==='conjure')?460:state.recipe.durationMs*.53);
-   if(t<state.recipe.durationMs)mounted.raf=requestAnimationFrame(animate);
+   fixture(canvas,shown,t<shown.durationMs?t:shown.tracks.some(x=>x.kind==='conjure')?460:shown.durationMs*.53);
+   if(t<shown.durationMs)mounted.raf=requestAnimationFrame(animate);
   };
   mounted.raf=requestAnimationFrame(animate);
  }
@@ -165,7 +167,7 @@ function mount(root,bridge){
  }
  function setRecipe(r,label,animate){
    try{state.recipe=readScene(r);state.source=label;refresh();
-    if(animate)play();else fixture(canvas,state.recipe,state.recipe.durationMs*.51);
+    if(animate)play();else {const shown=previewScene(state.recipe);fixture(canvas,shown,shown.durationMs*.51);}
    }catch(e){notice(e.message);}
  }
  function availability(){
@@ -187,7 +189,7 @@ function mount(root,bridge){
    }catch(err){notice(err.message||'Não consegui gerar agora.');}
    finally{state.busy=false;availability();}
  });
- availability();refresh();fetchLibrary();fixture(canvas,state.recipe,state.recipe?state.recipe.durationMs*.51:0);
+ availability();refresh();fetchLibrary();const initial=previewScene(state.recipe);fixture(canvas,initial,initial?initial.durationMs*.51:0);
  App.api('studio.availability',{}).then(a=>{state.availability=a;availability();}).catch(()=>{state.availability={available:false,verified:true};availability();});
 }
 window.FrontiersVfxStudio={mount,compile:compileStudio,fitCastToBoard,draw:drawStudio,refresh(){mounted?.refreshLibrary?.();}};

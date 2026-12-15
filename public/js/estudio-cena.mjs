@@ -12,10 +12,12 @@ const record=(o)=>o&&typeof o==='object'&&!Array.isArray(o);
 function exact(o,keys){return record(o)&&Object.keys(o).length===keys.length&&keys.every(k=>Object.hasOwn(o,k));}
 function between(n,l,h){return Number.isFinite(n)&&n>=l&&n<=h;}
 function label(v,max){return typeof v==='string'&&v.trim()&&v.length<=max&&!/[<>\u0000-\u001f]/.test(v);}
-export function readScene(o){
+const MAX_RECIPE_MS=2900,MAX_PLAYBACK_MS=15000;
+const MIN_FLIGHT_MS=1000,OLD_FLIGHT_THREE_CELLS=341;
+export function readScene(o,{playback=false}={}){
  if(!exact(o,StudioSchema.required)||o.version!==1||!label(o.name,70)||!label(o.description,260)||!Object.hasOwn(Forms,o.form)||!style.includes(o.material))throw Error('Receita de VFX inválida.');
  if(!Array.isArray(o.palette)||o.palette.length!==3||o.palette.some(c=>typeof c!=='string'||!/^#[a-f\d]{6}$/i.test(c)))throw Error('Paleta inválida.');
- if(!Number.isInteger(o.durationMs)||!between(o.durationMs,600,2900)||!Array.isArray(o.tracks)||!between(o.tracks.length,1,7))throw Error('Duração ou quantidade de camadas inválida.');
+ if(!Number.isInteger(o.durationMs)||!between(o.durationMs,600,playback?MAX_PLAYBACK_MS:MAX_RECIPE_MS)||!Array.isArray(o.tracks)||!between(o.tracks.length,1,7))throw Error('Duração ou quantidade de camadas inválida.');
  let weight=0;
  const parsed=o.tracks.map(t=>{
    if(!exact(t,sceneFields.tracks.items.required)||!layers.includes(t.kind)||!motions.includes(t.motion)||!Number.isInteger(t.count)||!between(t.count,1,5)||!Number.isInteger(t.startMs)||!Number.isInteger(t.endMs)||!between(t.startMs,0,o.durationMs-120)||!between(t.endMs,t.startMs+120,o.durationMs)||!between(t.width,.25,1.65)||!between(t.spread,.12,1.55)||!between(t.glow,.1,1))throw Error('Camada de animação inválida.');
@@ -39,7 +41,9 @@ export function fitCastToBoard(recipe,origin,target,grid,diagonal){
  const dx=target.x-origin.x,dy=target.y-origin.y;
  const distance=(diagonal==="one-cell"?Math.max(Math.abs(dx),Math.abs(dy)):Math.hypot(dx,dy))/grid;
  const keep=recipe.durationMs-(hi-lo);
- const desired=Math.min(2900-keep,Math.max(245,Math.min(1490,Math.round(110+77*distance))));
+ const proportional=Math.round((110+77*distance)*MIN_FLIGHT_MS/OLD_FLIGHT_THREE_CELLS);
+ // Use the old slope times a single slowdown factor. Only exceptional map spans hit the safety limit.
+ const desired=Math.min(MAX_PLAYBACK_MS-keep,12000,Math.max(MIN_FLIGHT_MS,proportional));
  const span=Math.max(120,desired),durationMs=keep+span;
  const warp=t=>t<=lo?t:t>=hi?t+span-(hi-lo):Math.round(lo+(t-lo)*span/(hi-lo));
  const tracks=recipe.tracks.map(t=>{

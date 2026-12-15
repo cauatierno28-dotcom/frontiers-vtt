@@ -6,7 +6,7 @@ const clamp=(v,l,h)=>Math.min(h,Math.max(l,v)), now=()=>Date.now();
 const norm=M.normalize, stateLabels={mine:'Meus poderes',all:'Todos',favorites:'Favoritos',recent:'Recentes',crew:'Da mesa'};
 const scenes=new Map(), seen=new Map(), scheduled=new Set(), timers=new Map();
 let studioModule;
-const getStudio=()=>studioModule||(studioModule=import('/js/estudio-vtt.mjs?v=90').catch(e=>{studioModule=null;throw e;}));
+const getStudio=()=>studioModule||(studioModule=import('/js/estudio-vtt.mjs?v=91').catch(e=>{studioModule=null;throw e;}));
 let bridge, data, index, loading, scope='local', activeTab='studio', family='', power='', variant='', query='', page=0, preview=null, aim=null, raf=0, room='', member='', scene='', prevMap='', pending=0;
 let lastServerTime=0;
 let preferences={}, prefKey='', temporaryStyle=null, queue=[], activeDetails=false, presetLabel='', clockSkew=0;
@@ -247,7 +247,7 @@ function receive(e){
  if(e.variationId==='ESTUDIO.01'){
    if(!bridge.state().plugins?.vfxstudio)return;
    if(!w.FrontiersVfxStudio){getStudio().then(()=>receive(e)).catch(()=>{});return;}
-   try{e={...e,studioRecipe:w.FrontiersVfxStudio.compile(e.studio)};}catch{return;}
+   try{e={...e,studioRecipe:w.FrontiersVfxStudio.compile(e.studio,true)};}catch{return;}
  }else {
    if(!index){load().then(()=>receive(e)).catch(()=>{});return;}
    if(!index.recipes.has(e.variationId))return;
@@ -457,7 +457,7 @@ async function fire({cmd,r,style},gen){
  if(cmd.scope==='local'){
    if(r.studio&&r.form==='TIRO'){
      const fitted=w.FrontiersVfxStudio.fitCastToBoard(r.studio,origin?bridge.position(origin):cmd.points[0],cmd.points.at(-1),bridge.grid(),bridge.state().map?.grid?.diagonal);
-     r=w.FrontiersVfxStudio.compile(fitted);cmd.studio=fitted;cmd.duration=fitted.durationMs;
+     r=w.FrontiersVfxStudio.compile(fitted,true);cmd.studio=fitted;cmd.duration=fitted.durationMs;
    }
    const e={...cmd,local:true,room,scene,actorId:member,startedAt:now(),seed:w.crypto.getRandomValues(new Uint32Array(1))[0],quality:style.quality,reduced:style.reduced,...(r.studio?{studioRecipe:r}:{})};
    if(scenes.size>=42){announce('Encerre um efeito antes de adicionar outro.');return;}
