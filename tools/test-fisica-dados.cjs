@@ -110,3 +110,26 @@ confirmada(confirmada.duracao,resultado,760,500);
 const final=G.geometria(20).faces.reduce((a,b)=>G.aplicarMatriz(resultado[0].fisicaMatriz,b.normal)[2]>G.aplicarMatriz(resultado[0].fisicaMatriz,a.normal)[2]?b:a);
 assert.equal(final.valor,17);
 console.log('PASS trajetória do mesmo corpo antes e depois da resposta sem revelar a face antecipadamente');
+
+// Reproduce a variety of joystick-free throws. Compare real upper faces, not
+// textures or a cosmetic rotation. Values still come from the server fixture.
+let trocasBandeja=0, contatosBandeja=0, duracaoBandeja=0;
+const normaisD20=G.geometria(20).faces;
+for(let i=0;i<48;i++){
+ const g={x:.24+(i%4)*.16,y:.26+(i%3)*.17,vx:Math.cos(i*1.17),vy:Math.sin(i*1.17),impulso:.40+(i%5)*.14};
+ const dice=[{sides:20,valor:17,skinId:'frontiers'}], plano=P.simulate('zoom-'+i,dice,g), proj=P.replay(plano);
+ let anterior=null;
+ for(let t=0;t<=proj.duracao;t+=16.6667){
+   proj(t,dice,760,500);const z=dice[0].fisicaMatriz[2];
+   const [best,other]=normaisD20.map(f=>({v:f.valor,n:z.reduce((r,d,j)=>r+d*f.normal[j],0)})).sort((a,b)=>b.n-a.n);
+   if(best.n-other.n<.042)continue;
+   if(anterior&&anterior!==best.v)trocasBandeja++;
+   anterior=best.v;
+ }
+ proj(proj.duracao,dice,760,500);
+ contatosBandeja+=proj.contatos.length;duracaoBandeja+=proj.duracao;
+ assert.equal(normaisD20.reduce((a,b)=>G.aplicarMatriz(dice[0].fisicaMatriz,b.normal)[2]>
+    G.aplicarMatriz(dice[0].fisicaMatriz,a.normal)[2]?b:a).valor,17);
+}
+assert.ok(trocasBandeja/48>=11 && contatosBandeja/48>=8 && duracaoBandeja/48<3100);
+console.log('PASS D20: '+(trocasBandeja/48).toFixed(2)+' trocas de face, '+(contatosBandeja/48).toFixed(2)+' contatos e '+(duracaoBandeja/48/1000).toFixed(2)+' s em média.');

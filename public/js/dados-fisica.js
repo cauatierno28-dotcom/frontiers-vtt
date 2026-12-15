@@ -77,12 +77,18 @@ function simularLancamento(id,corpos,gesto){
  var world=new C.World();world.gravity.set(0,0,-17.8);world.allowSleep=true;
  world.broadphase=new C.SAPBroadphase(world); world.broadphase.useBoundingBoxes=true;
  world.solver.iterations=n>40?6:n>18?8:11;world.solver.tolerance=n>18?.0012:.0007;
- var table=new C.Material('felt'), mats={};
+ var table=new C.Material('felt'), bumper=new C.Material('bumper'), mats={};
  var kinds=Object.keys(perfis);
  kinds.forEach(function(k){
    mats[k]=new C.Material(k);
    var f=perfis[k];
-   world.addContactMaterial(new C.ContactMaterial(table,mats[k],{friction:f.atrito,restitution:f.rebote+.026}));
+   world.addContactMaterial(new C.ContactMaterial(table,mats[k],{
+     friction:f.atrito*.94,restitution:f.rebote+.064
+   }));
+   // The side rail returns more momentum than felt but is less grabby.
+   world.addContactMaterial(new C.ContactMaterial(bumper,mats[k],{
+     friction:.25+f.atrito*.22,restitution:limite(.42+f.rebote*.43,.43,.62)
+   }));
  });
  kinds.forEach(function(a,i){kinds.slice(i).forEach(function(b){
    world.addContactMaterial(new C.ContactMaterial(mats[a],mats[b],{
@@ -91,10 +97,10 @@ function simularLancamento(id,corpos,gesto){
    }));
  });});
  plane(world,0,0,0,1,0,0,table);
- plane(world,0,0,0,0,1,Math.PI/2,table);
- plane(world,W,0,0,0,1,-Math.PI/2,table);
- plane(world,0,0,0,1,0,-Math.PI/2,table);
- plane(world,0,H,0,1,0,Math.PI/2,table);
+ plane(world,0,0,0,0,1,Math.PI/2,bumper);
+ plane(world,W,0,0,0,1,-Math.PI/2,bumper);
+ plane(world,0,0,0,1,0,-Math.PI/2,bumper);
+ plane(world,0,H,0,1,0,Math.PI/2,bumper);
  // Allow a shallow diagonal off either side; the seed is shared between viewers.
  var rows=Math.ceil(Math.sqrt(n)), contatos=[], frameAtual=0;
  var direction=rnd()<.5?1:-1, bias=(rnd()-.5)*1.35;
@@ -115,8 +121,8 @@ function simularLancamento(id,corpos,gesto){
      return geo.vertices.findIndex(function(q){return Math.hypot(q[0]-p[0],q[1]-p[1],q[2]-p[2])<1e-8;});
    });});
    var material=perfil(c.coberto?'frontiers':c.skinId), f0=perfis[material];
-   var b=new C.Body({mass:f0.massa*FATOR_MASSA,material:mats[material],linearDamping:.21,angularDamping:f0.giro,
-     allowSleep:true,sleepSpeedLimit:.19,sleepTimeLimit:.32});
+   var b=new C.Body({mass:f0.massa*FATOR_MASSA,material:mats[material],linearDamping:.17,angularDamping:f0.giro*.90,
+     allowSleep:true,sleepSpeedLimit:.16,sleepTimeLimit:.35});
    b.addShape(new C.ConvexPolyhedron(v,f));
    var column=Math.floor(i/rows), row=i%rows;
    var fromEdge=margin+column*Math.min(r*2.08, (W/2-margin)/Math.max(1,columns-1));
@@ -138,7 +144,7 @@ function simularLancamento(id,corpos,gesto){
    b.addEventListener('collide',function(ev){
      if(contatos.length>=42 || (ev.body.mass>0 && b.id>ev.body.id))return;
      var velocidade=Math.abs(ev.contact.getImpactVelocityAlongNormal());
-     if(!Number.isFinite(velocidade) || velocidade<.52)return;
+     if(!Number.isFinite(velocidade) || velocidade<(ev.body.feltro?.39:.49))return;
      var energia=Math.min(1, Math.sqrt(b.mass)*velocidade*.13), anterior=contatos[contatos.length-1];
      var ct=ev.contact, off=ct.bi===b?ct.ri:ct.rj;
      var ponto={x:limite(b.position.x+off.x,0,W)/W,y:1-limite(b.position.y+off.y,0,H)/H};
@@ -157,7 +163,7 @@ function simularLancamento(id,corpos,gesto){
      f[j]=p.x; f[j+1]=p.y; f[j+2]=p.z; f[j+3]=q.x; f[j+4]=q.y; f[j+5]=q.z; f[j+6]=q.w;});
    var stable=items.every(function(it){
      return it.body.sleepState===C.Body.SLEEPING ||
-       (it.body.velocity.norm2()<.012 && it.body.angularVelocity.norm2()<.021);
+       (it.body.velocity.norm2()<.012 && it.body.angularVelocity.norm2()<.014);
    });
    quiet=stable?quiet+1:0;
    if((step>=72 && quiet>=17)||step===MAX_FRAMES){ frames=step; break; }
@@ -242,7 +248,7 @@ function workerLaunch(id,corpos,lance){
  if((!lance&&(corpos.length<5||(corpos.length>8&&corpos.length<=18)))||(lance&&corpos.length<2)||!global.Worker)return create(id,corpos,lance);
  if(corpos.length>LIMIT)return null;
  var worker;
- try{worker=new Worker('/js/dados-fisica-worker.js?v=7');}
+ try{worker=new Worker('/js/dados-fisica-worker.js?v=8');}
  catch(_){return create(id,corpos,lance);}
  var real=null, failed=false, start=null, ready=false, forced=false, eventos=null;
  var ttl=setTimeout(function(){ if(!ready) fail(); },12000);
