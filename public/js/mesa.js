@@ -4736,7 +4736,7 @@
   function pluginOn(id) { return !!((S().plugins || {})[id]); }
   function pluginsSectionHtml() {
     if (!isMaster()) return '';
-    var html = '<section class="hub-section"><h3>🧩 Plugins</h3>' +
+    var html = '<section class="hub-section"><h3 id="hub-plugins-heading" tabindex="-1">🧩 Plugins</h3>' +
       '<p class="muted" style="margin:.2rem 0">Opcional por mesa. Desligado, não aparece pra ninguém nem polui a tela.</p>';
     var total = PLUGIN_INFO.filter(function (p) { return pluginOn(p[0]); }).length;
     var batchComplete = PLUGIN_INFO.every(function (p) { return p[0] === 'vfxstudio' || pluginOn(p[0]); });
@@ -7287,6 +7287,17 @@
     wireNavButton($('#fog-close'), function () { setFog(false); });
     wireNavButton($('#nav-chat'), function (ev) { toggleDrawer('chat', ev); });
     wireNavButton($('#nav-more'), function (ev) { hubGroup = hubSearch = ''; toggleDrawer('more', ev); });
+    on('nav-plugins', 'click', function () {
+      if (!isMaster()) { App.toast('Só o mestre pode configurar os plugins desta mesa.'); return; }
+      hubSearch = '';
+      hubGroup = 'Configurações';
+      buildHub(true);
+      var heading = $('#hub-plugins-heading');
+      if (heading) {
+        $('#more-scroll').scrollTop = 0;
+        heading.focus({ preventScroll: true });
+      }
+    });
     $$('[data-close-drawer]').forEach(function (b) {
       b.addEventListener('click', function () { openDrawer(null); });
     });
