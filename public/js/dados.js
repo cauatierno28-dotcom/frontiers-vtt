@@ -344,8 +344,13 @@
   // Todos usam os mesmos passos de 1/90 s, inclusive na prévia e com FPS diferentes.
   function duracaoLancamento(projetar) { return projetar.duracao || 1900; }
   function lancamento(id, quantidade, corposFisicos) {
+    if (corposFisicos && movimentoReduzido()) return function (_, cs, w, h) {
+      distribuir(cs, w, h);
+      cs.forEach(function (c) { c.fase = 'pousado'; });
+      return false;
+    };
     if (corposFisicos && global.FrontiersDadosFisica) {
-      try { var real = global.FrontiersDadosFisica.create(id, corposFisicos); if (real) return real; } catch (_) {}
+      try { var real = global.FrontiersDadosFisica.launch(id, corposFisicos); if (real) return real; } catch (_) {}
     }
     var seed = 2166136261;
     for (var i = 0; i < id.length; i++) seed = Math.imul(seed ^ id.charCodeAt(i), 16777619);
@@ -564,6 +569,12 @@
   var SVG_FECHAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
   var SVG_LIXEIRA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>';
 
+  var ritmoDados = 'normal';
+  try {
+    var ritmoSalvo = localStorage.getItem('fvtt:dice-playback');
+    if (ritmoSalvo === 'rapida' || ritmoSalvo === 'resultado') ritmoDados = ritmoSalvo;
+  } catch (_) {}
+  function tempoDados(ms) { return ms * (ritmoDados === 'rapida' ? 1.8 : 1); }
   var volumeImpacto = 28, audioDados = null, ultimoContato = 0;
   try {
     var salvoVolume = localStorage.getItem('fvtt:dice-impact');
@@ -775,6 +786,9 @@
         '<button type="button" class="dados-modo-opcao" data-modo="mapa">🗺️ Sobre o mapa</button></div>' +
       '<label class="dados-volume">Volume dos impactos <input class="dados-volume-controle" type="range" min="0" max="100" step="1" value="' +
       volumeImpacto + '"></label>' +
+      '<label class="dados-volume">Animação <select class="dados-ritmo-controle">' +
+      '<option value="normal">Normal</option><option value="rapida">Rápida</option>' +
+      '<option value="resultado">Só resultado</option></select></label>' +
       '<div class="dados-colecao-filtros" role="group" aria-label="Categoria de dados">' +
       [['todos','Todos'],['classicos','Clássicos'],['especiais','Especiais'],['originais','Originais']].map(function (cat) {
         return '<button type="button" data-colecao="' + cat[0] + '" aria-pressed="' + (cat[0] === 'todos') + '">' + cat[1] + '</button>';
@@ -788,6 +802,12 @@
       volumeImpacto=Number(e.target.value);
       try{localStorage.setItem('fvtt:dice-impact',String(volumeImpacto));}catch(_){}
       prepararSomDados();
+    });
+    var ritmoControle = els.skins.querySelector('.dados-ritmo-controle');
+    ritmoControle.value = ritmoDados;
+    ritmoControle.addEventListener('change', function () {
+      ritmoDados = ritmoControle.value;
+      try { localStorage.setItem('fvtt:dice-playback', ritmoDados); } catch (_) {}
     });
     var linha = el('form', 'dados-expressao');
     var campo = el('input');
@@ -1705,8 +1725,9 @@
     if (!estado.aberto) { estado.raf = 0; return; }
     var dt = Math.min(0.033, Math.max(0.001, (agora - estado.ultimoQuadro) / 1000 || 0.016));
     estado.ultimoQuadro = agora;
-    var movendo = voo ? voo.projetar(agora - voo.inicio, estado.corpos, largura, altura) : passoFisica(dt, agora);
-    if(voo)contatosDoQuadro(voo.projetar,voo.contato,agora-voo.inicio);
+    var decorrido = voo ? (agora - voo.inicio) * voo.velocidade : 0;
+    var movendo = voo ? voo.projetar(decorrido, estado.corpos, largura, altura) : passoFisica(dt, agora);
+    if(voo)contatosDoQuadro(voo.projetar,voo.contato,decorrido);
     if (!movendo) voo = null;
     desenhar(agora);
     if (movendo) {
@@ -1725,13 +1746,13 @@
 
   var voo = null, pouso = null;
   function movimentoReduzido() {
-    return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    return ritmoDados === 'resultado' || !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   }
   function arremessar(corpos, id) {
     estado.corpos = corpos;
     pouso = lancamento(String(id), corpos.length, corpos);
-    var animar = estado.aberto && !movimentoReduzido() && corpos.length <= 62;
-    voo = animar ? { inicio: performance.now(), projetar: pouso, contato:{indice:0} } : null;
+    var animar = estado.aberto && !movimentoReduzido() && corpos.length <= 64;
+    voo = animar ? { inicio: performance.now(), projetar: pouso, contato:{indice:0}, velocidade: tempoDados(1) } : null;
     pouso(animar ? 0 : duracaoLancamento(pouso), corpos, largura, altura);
     desenhar(performance.now());
     if (animar) iniciarLaco();
@@ -2002,7 +2023,7 @@
     esconderMapa();
     var ov = garantirOverlayMapa();
     var projetar = lancamento(String(roll.id), corpos.length, corpos);
-    var inicio = performance.now(), reduzir = movimentoReduzido(), resolver, contato={indice:0};
+    var inicio = performance.now(), reduzir = movimentoReduzido(), velocidade = tempoDados(1), resolver, contato={indice:0};
     var pronto = new Promise(function (resolve) { resolver = resolve; });
     vistos.set(roll.id, pronto);
     if (vistos.size > 128) vistos.delete(vistos.keys().next().value);
@@ -2036,8 +2057,8 @@
         width: W+'px', height: H+'px'
       });
       H = Math.max(1,H - (mini ? 48 : 68));
-      var movendo = projetar(reduzir ? duracaoLancamento(projetar) : agora-inicio, corpos, W, H);
-      if(!reduzir)contatosDoQuadro(projetar,contato,agora-inicio);
+      var movendo = projetar(reduzir ? duracaoLancamento(projetar) : (agora-inicio)*velocidade, corpos, W, H);
+      if(!reduzir)contatosDoQuadro(projetar,contato,(agora-inicio)*velocidade);
       var ratio = Math.min(window.devicePixelRatio || 1, 2);
       var cv = ov.canvas;
       cv.style.height = ov.gl.style.height = H+'px';

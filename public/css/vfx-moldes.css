@@ -23,3 +23,35 @@
 #stage.vfx-aiming #token-layer,#stage.vfx-aiming #token-layer *{pointer-events:none!important}
 .vfx-aim-line,.vfx-aim-dot{stroke:#e2b8ff;stroke-width:2;stroke-dasharray:5 4;vector-effect:non-scaling-stroke;pointer-events:none;fill:#21183c}
 @media(max-width:500px){.vfx-workshop{padding:8px}.vfx-workshop-grid{gap:6px}.vfx-workshop-grid select{font-size:.86rem}#vfx-aim-help:not([hidden]){top:6.3rem;width:max-content}}
+
+/* Marcadores decorativos de longa duração. Seguem o DOM do token, sem canvas em loop. */
+#vfx-pin-layer{position:absolute;inset:0;z-index:13;pointer-events:none}
+.vfx-pin-marker{position:absolute;display:block;transform:translate(-50%,-50%);border-radius:50%;pointer-events:none;
+  color:var(--pin-color,#c3afff);border:2px solid currentColor;box-shadow:0 0 9px currentColor,inset 0 0 5px currentColor;opacity:.69;z-index:1}
+.vfx-pin-marker:before{content:"";position:absolute;inset:-6px;border:1px dashed currentColor;border-radius:50%;opacity:.62}
+.vfx-pin-marker.vfx-pin-impacto:before{border-style:solid;inset:4px}
+.vfx-pin-marker.vfx-pin-onda:before{inset:-10px}
+.vfx-pin-marker span{position:absolute;left:100%;top:50%;min-width:1.2em;padding:0 .1em;
+  transform:translate(-36%,-50%);border:1px solid currentColor;border-radius:6px;text-align:center;
+  background:#22162e;font:normal 12px/1.2 system-ui,sans-serif;text-shadow:0 1px 3px #111}
+.token>.vfx-pin-marker{transform:translate(-50%,-50%) rotate(var(--pin-label-angle,0deg))}
+.token>.vfx-pin-marker span{rotate:calc(-1 * var(--pin-label-angle,0deg))}
+@keyframes vfx-pin-pulse{0%,100%{opacity:.54}50%{opacity:.9}}
+.vfx-pin-marker:not(.vfx-pin-calm):before{animation:vfx-pin-pulse 3.4s ease-in-out infinite}
+@media(prefers-reduced-motion:reduce){.vfx-pin-marker:before{animation:none!important}}
+.vfx-pins{border:1px solid var(--line,#5d4580);border-radius:10px;padding:.55rem;margin:.55rem 0}
+.vfx-pins summary{font-weight:750;cursor:pointer;min-height:32px;padding:.25rem 0}
+.vfx-pin-options{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.5rem;align-items:end}
+.vfx-pin-options select{display:block;width:100%;min-height:44px}
+.vfx-pin-options .check{align-self:center;margin:0;min-height:44px}
+.vfx-pin-list{list-style:none;padding:0;margin:.28rem 0;display:grid;gap:.28rem;max-height:238px;overflow:auto}
+.vfx-pin-list li{display:flex;justify-content:space-between;align-items:center;gap:.38rem;border-top:1px solid var(--line,#5d4580);padding:.34rem 0}
+.vfx-pin-list li small,.vfx-pin-list li strong{display:block;overflow-wrap:anywhere}
+.vfx-pin-list li small{color:var(--muted);font-size:.75rem}
+.vfx-pin-list .btn{min-height:44px}
+
+.vfx-fast-favs{display:flex;gap:.3rem;overflow-x:auto;scrollbar-width:thin;margin-top:.3rem;padding:.15rem}
+.vfx-fast-btn{display:flex;align-items:center;gap:.24rem;flex:0 0 auto;max-width:9rem;min-height:44px;
+  font-size:.72rem;padding:.2rem .45rem}
+.vfx-fast-btn span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vfx-fast-btn[aria-pressed=true]{border-color:var(--purple2);background:#38245a}

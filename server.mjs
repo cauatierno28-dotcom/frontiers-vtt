@@ -153,6 +153,7 @@ function novaSala(name, pub) {
     macros: [], // macros de ataque+dano {id,ownerId,name,attack,damage}
     macroUses: [], // usos aguardando confirmação do mestre
     shop: { items: [], sales: [] }, // loja simples: itens do mestre + vendas (só mestre vê)
+    vfxPins: [], // marcadores visuais persistentes, sem efeito nas regras
     areas: [], // áreas de magia {id,ownerId,shape,x,y,x2,y2,layer,label}
     drawings: [], // desenho/texto no mapa {id,kind,ownerId,layer,color,points?|text,x,y}
     props: [], // objetos de cena {id,ownerId,kind,style,name,image,x,y,size,layer}
@@ -271,6 +272,7 @@ function carregar() {
       room.handouts ||= []; room.sheets ||= {}; room.chat ||= [];
       room.secrets = normalizarSegredos(room.secrets);
       room.rolls ||= []; room.processed ||= {}; room.areas ||= [];
+      room.vfxPins = normalizarVfxPins(room.vfxPins, room.tokens);
       room.drawings = normalizarDesenhos(room.drawings);
       room.props = normalizarProps(room.props);
       if (!isObj(room.initiative) || !Array.isArray(room.initiative.entries))
@@ -285,6 +287,8 @@ function carregar() {
       room.shop = normalizarLoja(room.shop);
       for (const t of room.tokens) if (isObj(t)) sincronizarVidaDoToken(room, t);
       room.map ??= null; room.weather ??= null; room.music ??= null; room.ambience ??= null;
+      room.fogScene = nevoaCenaAtiva(room);
+      room.fogScenes = arquivoNevoa(room.fogScenes, room.fogScene);
       room.calendar = normalizarCalendario(room.calendar);
       room.journal = normalizarDiario(room.journal);
       room.plugins = normalizarPlugins(room.plugins);
@@ -935,6 +939,98 @@ function normalizarTraçoNevoa(raw) {
     ...(kind === "brush" ? { radius: Math.round(radius * 10) / 10 } : {}) };
 }
 
+const FOG_MAX_REGIONS = 80;
+const FOG_REGION_PREFIX = "fog-region-";
+const FOG_SCENE_COUNT = 100;
+const FOG_ARCHIVE_POINTS = 240000;
+const chaveNevoaCena = (value) => typeof value === "string" &&
+  /^(principal|map-[a-f0-9]{32}|reg-[a-zA-Z0-9_-]{8,80})$/.test(value) ? value : null;
+function chaveNevoaImagem(image) {
+  return typeof image === "string" && image
+    ? "map-" + crypto.createHash("sha256").update(image).digest("hex").slice(0, 32)
+    : "principal";
+}
+function nevoaCenaAtiva(room) {
+  return chaveNevoaCena(room.fogScene) || chaveNevoaImagem(room.map?.image);
+}
+function pesoNevoa(fog) {
+  return (fog.cells?.length || 0) + (fog.ops || []).reduce((n, o) => n + o.points.length, 0) +
+    (fog.regions || []).reduce((n, r) => n + r.points.length, 0);
+}
+function arquivoNevoa(raw, active) {
+  const archive = Object.create(null);
+  let n = 0, weight = 0;
+  if (isObj(raw)) for (const [key, mask] of Object.entries(raw)) {
+    if (!chaveNevoaCena(key) || key === active) continue;
+    const fog = normalizarNevoa(mask);
+    if (n >= FOG_SCENE_COUNT || weight + pesoNevoa(fog) > FOG_ARCHIVE_POINTS) break;
+    archive[key] = fog; weight += pesoNevoa(fog); n++;
+  }
+  return archive;
+}
+function trocarNevoaCena(room, key) {
+  const current = nevoaCenaAtiva(room);
+  if (current === key) return false;
+  const currentMask = normalizarNevoa(room.fog);
+  const next = { ...room.fogScenes };
+  const target = next[key] || { on: currentMask.on, cells: [] };
+  delete next[key];
+  if (Object.keys(next).length >= FOG_SCENE_COUNT ||
+      Object.values(next).reduce((n, item) => n + pesoNevoa(item), pesoNevoa(currentMask)) > FOG_ARCHIVE_POINTS)
+    throw bad("Limite de cenas com névoa atingido. Limpe recortes antigos antes de trocar.");
+  next[current] = currentMask;
+  room.fog = target;
+  room.fogScene = key;
+  room.fogScenes = next;
+  return true;
+}
+function nevoaCenaDelta(member, room) {
+  return { fog: nevoaPara(member, room), ...(ehMestre(member) ? { fogScene: nevoaCenaAtiva(room) } : {}) };
+}
+function validarCenaNevoa(room, payload) {
+  if (payload.sceneKey != null && payload.sceneKey !== nevoaCenaAtiva(room))
+    throw new HttpError(409, "A cena mudou. Reabra a cena anterior para concluir a edição.", "fog_scene_changed");
+}
+function normalizarRegiaoNevoa(value) {
+  const name = str(value?.name, 60);
+  if (!name || !["rect", "circle", "polygon"].includes(value.kind)) return null;
+  const op = normalizarTraçoNevoa({ ...value, mode: "hide" });
+  if (!op || op.id.length > 56 || op.id.startsWith(FOG_REGION_PREFIX) || op.id.startsWith("mask-")) return null;
+  const distinct = new Set(op.points.map((p) => p.join(","))).size;
+  if (distinct < (op.kind === "polygon" ? 3 : 2)) return null;
+  if (op.kind === "rect" && (op.points[0][0] === op.points[1][0] || op.points[0][1] === op.points[1][1])) return null;
+  if (op.kind === "polygon") {
+    const [x0,y0] = op.points[0];
+    const area = Math.abs(op.points.reduce((sum, [x,y], i) => {
+      const [nextX,nextY] = op.points[(i + 1) % op.points.length];
+      return sum + (x - x0) * (nextY - y0) - (y - y0) * (nextX - x0);
+    }, 0));
+    if (area < 1) return null;
+  }
+  return { id: op.id, name, kind: op.kind, points: op.points };
+}
+
+function nevoaPara(member, room) {
+  const fog = normalizarNevoa(room.fog);
+  if (!ehMestre(member)) {
+    delete fog.regions;
+    // A geometria é necessária para o recorte, mas o id que liga à região não é.
+    if (fog.ops) fog.ops = fog.ops.map((op) => op.id.startsWith(FOG_REGION_PREFIX)
+      ? { ...op, id: "mask-" + op.id } : op);
+  }
+  return fog;
+}
+function deltaNevoaRegiao(member, room, patch) {
+  if (room.curtain && !ehMestre(member)) return pingCortina();
+  if (ehMestre(member)) return { fogPatch: patch };
+  if (!patch.add && !patch.remove) return null;
+  return { fogPatch: {
+    on: patch.on,
+    ...(patch.remove ? { remove: patch.remove.map((id) => "mask-" + id) } : {}),
+    ...(patch.add ? { add: patch.add.map((op) => ({ ...op, id: "mask-" + op.id })) } : {}),
+  } };
+}
+
 function normalizarNevoa(bruto) {
   if (!isObj(bruto)) return { on: false, cells: [] };
   const vistas = new Set(); const cells = [];
@@ -955,7 +1051,14 @@ function normalizarNevoa(bruto) {
     if (ops.length >= FOG_MAX_OPS || total + op.points.length > FOG_MAX_POINTS) break;
     ids.add(op.id); ops.push(op); total += op.points.length;
   }
-  return { on: !!bruto.on, cells, ...(ops.length ? { ops } : {}) };
+  const regions = [], regionIds = new Set();
+  for (const raw of Array.isArray(bruto.regions) ? bruto.regions : []) {
+    const region = normalizarRegiaoNevoa(raw);
+    if (!region || regionIds.has(region.id)) continue;
+    regionIds.add(region.id); regions.push(region);
+    if (regions.length >= FOG_MAX_REGIONS) break;
+  }
+  return { on: !!bruto.on, cells, ...(ops.length ? { ops } : {}), ...(regions.length ? { regions } : {}) };
 }
 
 // Diário duplo: resumo do mestre é da mesa; nota pessoal é só do autor —
@@ -1719,6 +1822,48 @@ function bonusEquipamento(room, ownerId, alvo) {
     .reduce((soma, e) => soma + e.bonus, 0);
 }
 
+// VFX persistentes são apenas marcadores cênicos. A lista é filtrada antes de sair do servidor.
+const MAX_VFX_PINS = 24;
+const VFX_PIN_LIFETIMES = new Set([0, 15, 60, 180, 600]);
+const VFX_PIN_LAYOUTS = new Set(["impacto", "aura", "onda"]);
+const VFX_PIN_TINTS = new Set(["original", "rubra", "glacial", "esmeralda", "violeta", "dourada"]);
+const coordenadaVfxPin = (value) => Number.isFinite(value) && value >= -20000 && value <= 40000;
+function normalizarVfxPins(lista, tokens, agora = Date.now()) {
+  const out = [], ids = new Set(), tokenIds = new Set(tokens.map((t) => t.id));
+  for (const p of Array.isArray(lista) ? lista.slice(0, MAX_VFX_PINS * 2) : []) {
+    if (!isObj(p) || !str(p.id, 80) || ids.has(p.id) ||
+        typeof p.vfxId !== "string" || !/^[a-z]{3,20}-[1-6]$/.test(p.vfxId)) continue;
+    if (!Number.isFinite(p.createdAt) || p.createdAt < 0 ||
+        (p.expiresAt !== null && (!Number.isFinite(p.expiresAt) || p.expiresAt <= agora ||
+           p.expiresAt <= p.createdAt || p.expiresAt - p.createdAt > 600000))) continue;
+    const tokenId = str(p.tokenId, 80) || null;
+    if (tokenId ? !tokenIds.has(tokenId) : (!coordenadaVfxPin(p.x) || !coordenadaVfxPin(p.y))) continue;
+    const style = isObj(p.style) ? p.style : {};
+    ids.add(p.id);
+    out.push({ id: p.id, vfxId: p.vfxId, ...(tokenId ? { tokenId } : { x: p.x, y: p.y }),
+      private: p.private === true, createdAt: p.createdAt, expiresAt: p.expiresAt,
+      style: { layout: VFX_PIN_LAYOUTS.has(style.layout) ? style.layout : "aura",
+        tint: VFX_PIN_TINTS.has(style.tint) ? style.tint : "original",
+        scale: Number.isFinite(style.scale) && style.scale >= .55 && style.scale <= 1.8 ? style.scale : 1 } });
+    if (out.length >= MAX_VFX_PINS) break;
+  }
+  return out;
+}
+function vfxPinVisivel(member, room, pin) {
+  if (ehMestre(member)) return true;
+  if (pin.private || room.curtain) return false;
+  if (!pin.tokenId) return true;
+  const token = room.tokens.find((t) => t.id === pin.tokenId);
+  return !!token && tokenVisivel(member, room, token);
+}
+function vfxPinsPara(member, room) {
+  if (room.curtain && !ehMestre(member)) return [];
+  return normalizarVfxPins(room.vfxPins, room.tokens).filter((pin) => vfxPinVisivel(member, room, pin));
+}
+function removerVfxDoMapa(room) {
+  room.vfxPins = normalizarVfxPins(room.vfxPins, room.tokens).filter((pin) => pin.tokenId);
+}
+
 // ------------------------------------------------- exportar/importar campanha
 // Arquivo do mestre: conteúdo da campanha, NUNCA hostKey, sessão, senha,
 // chat, sussurro, rolagem ou nota pessoal de diário.
@@ -1729,6 +1874,7 @@ function exportarCampanha(room) {
     members: room.members.filter((m) => !m.kicked)
       .map((m) => ({ id: m.id, name: m.name, role: m.role })),
     map: clone(room.map ?? null), tokens: clone(room.tokens || []),
+    vfxPins: normalizarVfxPins(room.vfxPins, room.tokens),
     walls: clone(room.walls || []), doors: clone(room.doors || []),
     handouts: clone(room.handouts || []), secrets: clone(normalizarSegredos(room.secrets)),
     sheets: clone(room.sheets || {}), weather: clone(room.weather ?? null),
@@ -1736,6 +1882,7 @@ function exportarCampanha(room) {
     calendar: clone(normalizarCalendario(room.calendar)),
     journalSummary: clone(normalizarDiario(room.journal).summary),
     initiative: clone(room.initiative), fog: clone(normalizarNevoa(room.fog)),
+    fogScene: nevoaCenaAtiva(room), fogScenes: arquivoNevoa(room.fogScenes, nevoaCenaAtiva(room)),
     clocks: clone(normalizarRelogios(room.clocks)),
     macros: clone(normalizarMacros(room.macros)),
     shop: clone(normalizarLoja(room.shop)), areas: clone(room.areas || []),
@@ -1806,6 +1953,7 @@ function importarCampanha(room, member, bruto) {
       room.map.image.length > 6000000 || !/^(data:image\/|https?:\/\/|\/)/.test(room.map.image)))
     room.map.image = null;
   room.tokens = tokens;
+  room.vfxPins = normalizarVfxPins(bruto.vfxPins, tokens);
   room.walls = lista(bruto.walls, 1000).filter(isObj).map(clone);
   room.doors = lista(bruto.doors, 500).filter(isObj).map(clone);
   room.handouts = handouts;
@@ -1817,6 +1965,8 @@ function importarCampanha(room, member, bruto) {
   room.calendar = normalizarCalendario(bruto.calendar);
   room.journal = { summary: isObj(bruto.journalSummary) ? clone(bruto.journalSummary) : null, entries: [] };
   room.fog = normalizarNevoa(bruto.fog);
+  room.fogScene = chaveNevoaCena(bruto.fogScene) || chaveNevoaImagem(room.map?.image);
+  room.fogScenes = arquivoNevoa(bruto.fogScenes, room.fogScene);
   room.clocks = normalizarRelogios(bruto.clocks);
   room.macros = normalizarMacros(comDono(bruto.macros, 300));
   room.macroUses = []; room.abilityUses = []; room.groupRoll = null;
@@ -1898,12 +2048,14 @@ function estadoPara(member, room) {
     rolls: room.rolls.map((r) => filtrarRolagem(member, r)).filter(Boolean),
     initiative: iniciativaPara(member, room),
     groupRoll: grupoPara(member, room),
-    fog: cortina ? { on: false, cells: [] } : clone(normalizarNevoa(room.fog)),
+    fog: cortina ? { on: false, cells: [] } : nevoaPara(member, room),
+    ...(mestre ? { fogScene: nevoaCenaAtiva(room) } : {}),
     clocks: clone(normalizarRelogios(room.clocks)),
     macros: macrosPara(member, room),
     macroUses: usosMacroPara(member, room),
     shop: lojaPara(member, room),
     areas: areasPara(member, room),
+    vfxPins: vfxPinsPara(member, room),
     drawings: desenhosPara(member, room),
     props: propsPara(member, room),
     plugins: pluginsPara(member, room),
@@ -2083,11 +2235,11 @@ function registrarRolagem(room, member, roll, textoChat) {
 // -------------------------------------------------------------------- ações
 
 const ACOES_MESTRE = new Set([
-  "map.set", "curtain", "walls.set", "handout.add", "handout.reveal",
+  "map.set", "curtain", "walls.set", "handout.add", "handout.reveal", "vfx.pin.add", "vfx.pin.remove",
   "handout.remove", "secret.add", "secret.reveal", "secret.remove",
   "weather", "music", "ambience", "calendar", "journal.summary", "public", "kick",
   "initiative.next", "initiative.clear", "initiative.call", "initiative.rollNpcs", "initiative.timer",
-  "groupRoll.call", "groupRoll.rollNpcs", "groupRoll.close", "groupRoll.clear", "fog.set", "fog.paint", "fog.edit", "fog.undo", "fog.clear", "clock.add", "clock.set", "clock.remove",
+  "groupRoll.call", "groupRoll.rollNpcs", "groupRoll.close", "groupRoll.clear", "fog.set", "fog.paint", "fog.edit", "fog.undo", "fog.clear", "fog.region.add", "fog.region.toggle", "fog.region.remove", "fog.region.rename", "clock.add", "clock.set", "clock.remove",
   "macro.confirm", "macro.reject", "shop.add", "shop.remove", "plugin.set", "plugin.enableAll", "ability.confirm", "ability.reject", "ambush.reveal", "bestiary.add", "bestiary.remove", "bestiary.spawn", "worldmap.set", "worldmap.region.add", "worldmap.region.remove", "worldmap.region.open", "campaign.export", "campaign.import",
 ]);
 
@@ -2392,6 +2544,7 @@ function aplicarAcao(room, member, type, payload) {
       }
       if (type === "token.remove") {
         room.tokens = room.tokens.filter((t) => t.id !== id);
+        room.vfxPins = normalizarVfxPins(room.vfxPins, room.tokens);
         const ini = room.initiative;
         const ordem = iniciativaOrdenada(room);
         const idx = ordem.findIndex((e) => e.tokenId === id);
@@ -2407,7 +2560,7 @@ function aplicarAcao(room, member, type, payload) {
           resposta: { tokenId: id },
           evento: type,
           montar: (m) => (tokenVisivel(m, room, existente)
-            ? { tokenId: id, initiative: iniciativaPara(m, room), moveLimit: moveLimitPara(m, room) }
+            ? { tokenId: id, initiative: iniciativaPara(m, room), moveLimit: moveLimitPara(m, room), vfxPins: vfxPinsPara(m, room) }
             : cortinaPara(m) && existente.layer !== "secreta" ? pingCortina() : null),
         };
       }
@@ -2492,11 +2645,11 @@ function aplicarAcao(room, member, type, payload) {
           const mudouCamada = existente.layer !== camadaAnterior;
           if (tokenVisivel(m, room, existente)) return {
             token: tokenPara(m, existente), moveLimit: moveLimitPara(m, room),
-            ...(mudouCamada ? { initiative: iniciativaPara(m, room) } : {}),
+            ...(mudouCamada ? { initiative: iniciativaPara(m, room), vfxPins: vfxPinsPara(m, room) } : {}),
           };
           if (!cortinaPara(m) && mudouCamada && camadaAnterior !== "secreta") return {
             hiddenTokenId: existente.id, initiative: iniciativaPara(m, room),
-            moveLimit: moveLimitPara(m, room),
+            moveLimit: moveLimitPara(m, room), vfxPins: vfxPinsPara(m, room),
           };
           return cortinaPara(m) && existente.layer !== "secreta" ? pingCortina() : null;
         },
@@ -2657,6 +2810,11 @@ function aplicarAcao(room, member, type, payload) {
       if (num(metros) === null || num(metros) < 0.1 || num(metros) > 100) {
         throw bad("grid.metersPerCell deve ficar entre 0,1 e 100.");
       }
+      const trocouImagem = (room.map?.image ?? null) !== image;
+      if (trocouImagem) {
+        trocarNevoaCena(room, chaveNevoaImagem(image));
+        removerVfxDoMapa(room);
+      }
       room.map = {
         image,
         ...(image === null && (payload.blank ?? room.map?.blank) === true ? { blank: true } : {}),
@@ -2672,7 +2830,10 @@ function aplicarAcao(room, member, type, payload) {
       return {
         resposta: { map: clone(room.map) },
         evento: type,
-        montar: (m) => (cortinaPara(m) ? pingCortina() : { map: clone(room.map) }),
+        montar: (m) => (cortinaPara(m) ? pingCortina() : {
+          map: clone(room.map), ...nevoaCenaDelta(m, room),
+          ...(trocouImagem ? { vfxPins: vfxPinsPara(m, room) } : {}),
+        }),
       };
     }
 
@@ -3462,13 +3623,15 @@ function aplicarAcao(room, member, type, payload) {
 
 
     case "fog.set": { // só mestre
+      validarCenaNevoa(room, payload);
       room.fog = normalizarNevoa(room.fog);
       if (typeof payload.on !== "boolean") throw bad("fog.on deve ser true/false.");
       room.fog.on = payload.on;
       return { resposta: { fog: clone(room.fog) }, evento: "fog",
-        montar: (m) => cortinaPara(m) ? pingCortina() : { fog: clone(room.fog) } };
+        montar: (m) => cortinaPara(m) ? pingCortina() : { fog: nevoaPara(m, room) } };
     }
     case "fog.paint": { // só mestre: pinta casas exploradas ou apaga
+      validarCenaNevoa(room, payload);
       room.fog = normalizarNevoa(room.fog);
       const bruto = Array.isArray(payload.cells) ? payload.cells : [];
       if (!bruto.length || bruto.length > 2000) throw bad("Pinte de 1 a 2000 casas por vez.");
@@ -3492,17 +3655,21 @@ function aplicarAcao(room, member, type, payload) {
         room.fog.on = true; // pintar já liga a névoa
       }
       return { resposta: { fog: clone(room.fog) }, evento: "fog",
-        montar: (m) => cortinaPara(m) ? pingCortina() : { fog: clone(room.fog) } };
+        montar: (m) => cortinaPara(m) ? pingCortina() : { fog: nevoaPara(m, room) } };
     }
     case "fog.edit":
     case "fog.undo": { // operações vetoriais ordenadas e atômicas; só mestre
-      const fog = normalizarNevoa(room.fog);
+      const active = nevoaCenaAtiva(room);
+      const target = payload.sceneKey == null ? active : chaveNevoaCena(payload.sceneKey);
+      const offline = target !== active;
+      if (!target || (offline && !Object.hasOwn(room.fogScenes || {}, target))) validarCenaNevoa(room, payload);
+      const fog = normalizarNevoa(offline ? room.fogScenes[target] : room.fog);
       const ops = fog.ops || [];
       let patch;
       if (type === "fog.undo") {
         const ids = payload.ids;
         if (!Array.isArray(ids) || !ids.length || ids.length > 16 ||
-            ids.some((id) => typeof id !== "string" || !/^[a-zA-Z0-9_-]{8,80}$/.test(id)))
+            ids.some((id) => typeof id !== "string" || id.startsWith(FOG_REGION_PREFIX) || !/^[a-zA-Z0-9_-]{8,80}$/.test(id)))
           throw bad("Traço da névoa inválido.");
         const removidos = new Set(ids);
         fog.ops = ops.filter((op) => !removidos.has(op.id));
@@ -3514,7 +3681,7 @@ function aplicarAcao(room, member, type, payload) {
         const add = [];
         for (const item of bruto) {
           const op = normalizarTraçoNevoa(item);
-          if (!op) throw bad("Traço da névoa inválido.");
+          if (!op || op.id.startsWith(FOG_REGION_PREFIX) || op.id.startsWith("mask-")) throw bad("Traço da névoa inválido.");
           const existing = byId.get(op.id);
           if (existing) {
             if (JSON.stringify(existing) !== JSON.stringify(op)) throw bad("Identificador de névoa já usado.");
@@ -3528,14 +3695,79 @@ function aplicarAcao(room, member, type, payload) {
         if (add.some((op) => op.mode === "reveal")) fog.on = true;
         patch = { add, on: fog.on };
       }
-      room.fog = fog;
+      if (offline) {
+        const next = { ...room.fogScenes, [target]: fog };
+        if (Object.values(next).reduce((n, item) => n + pesoNevoa(item), 0) > FOG_ARCHIVE_POINTS)
+          throw bad("Limite de máscaras arquivadas atingido.");
+        room.fogScenes = next;
+      } else room.fog = fog;
       return { resposta: {}, evento: "fog",
-        montar: (m) => cortinaPara(m) ? pingCortina() : { fogPatch: patch } };
+        montar: (m) => offline || nevoaCenaAtiva(room) !== active ? null
+          : cortinaPara(m) ? pingCortina() : { fogPatch: patch } };
+    }
+    case "fog.region.add":
+    case "fog.region.rename":
+    case "fog.region.toggle":
+    case "fog.region.remove": {
+      validarCenaNevoa(room, payload);
+      const active = nevoaCenaAtiva(room);
+      const fog = normalizarNevoa(room.fog);
+      const regions = fog.regions || [];
+      const patch = {};
+      if (type === "fog.region.add") {
+        const region = normalizarRegiaoNevoa(payload.region);
+        if (!region) throw bad("Dê um nome à região e desenhe uma área válida.");
+        const same = regions.find((r) => r.id === region.id);
+        if (same && JSON.stringify(same) !== JSON.stringify(region)) throw bad("Identificador de região já usado.");
+        if (!same) {
+          if (regions.length >= FOG_MAX_REGIONS) throw bad("Máximo de 80 regiões preparadas por máscara.");
+          regions.push(region);
+        }
+      } else {
+        const id = payload.id;
+        const index = regions.findIndex((r) => r.id === id);
+        if (index < 0) throw notFound("Região da névoa não encontrada.");
+        const region = regions[index];
+        const opId = FOG_REGION_PREFIX + id;
+        const ops = fog.ops || [];
+        const previous = ops.find((o) => o.id === opId);
+        if (type === "fog.region.rename") {
+          const name = str(payload.name, 60);
+          if (!name) throw bad("Dê um nome à região.");
+          regions[index] = { ...region, name };
+        } else if (type === "fog.region.remove") {
+          regions.splice(index, 1);
+          if (previous) {
+            fog.ops = ops.filter((o) => o.id !== opId); patch.remove = [opId];
+          }
+        } else {
+          if (typeof payload.reveal !== "boolean") throw bad("Escolha revelar ou cobrir a região.");
+          if (!fog.on && !payload.reveal) throw bad("Ligue a névoa antes de cobrir a região.");
+          const mode = payload.reveal ? "reveal" : "hide";
+          if (!previous && !payload.reveal) {
+            // Preparar/confirmar uma região nunca antes revelada é invisível ao jogador.
+          } else if (previous?.mode !== mode || !fog.on) {
+            const op = { id: opId, mode, kind: region.kind, points: region.points };
+            fog.ops = ops.filter((o) => o.id !== opId).concat(op);
+            if (fog.ops.length > FOG_MAX_OPS ||
+                fog.ops.reduce((n, o) => n + o.points.length, 0) > FOG_MAX_POINTS)
+              throw bad("Limite de máscara vetorial atingido. Limpe o desenho para continuar.");
+            if (payload.reveal) fog.on = true;
+            patch.remove = [opId]; patch.add = [op]; patch.on = fog.on;
+          }
+        }
+      }
+      fog.regions = regions;
+      room.fog = fog;
+      patch.regions = regions;
+      return { resposta: {}, evento: "fog", montar: (m) => nevoaCenaAtiva(room) === active ? deltaNevoaRegiao(m, room, patch) : null };
     }
     case "fog.clear": { // só mestre
-      room.fog = { on: false, cells: [] };
+      validarCenaNevoa(room, payload);
+      const regions = normalizarNevoa(room.fog).regions;
+      room.fog = { on: false, cells: [], ...(regions?.length ? { regions } : {}) };
       return { resposta: { fog: clone(room.fog) }, evento: "fog",
-        montar: (m) => cortinaPara(m) ? pingCortina() : { fog: clone(room.fog) } };
+        montar: (m) => cortinaPara(m) ? pingCortina() : { fog: nevoaPara(m, room) } };
     }
 
 
@@ -3593,7 +3825,7 @@ function aplicarAcao(room, member, type, payload) {
         evento: "ambush",
         montar: (m) => ({ tokens: escondidos.filter((t) => tokenVisivel(m, room, t))
             .map((t) => tokenPara(m, t)),
-          revealedIds: escondidos.map((t) => t.id),
+          revealedIds: escondidos.map((t) => t.id), vfxPins: vfxPinsPara(m, room),
           message: filtrarMensagem(m, room, msg), history: historicoPara(m, room) }) };
     }
 
@@ -4049,8 +4281,14 @@ function aplicarAcao(room, member, type, payload) {
 
     case "camera.share": { // efêmero: seguir o mestre, sem persistir
       if (!ehMestre(member)) throw forbidden("Só o mestre compartilha a câmera.");
-      const cam = { x: Number(payload.x) || 0, y: Number(payload.y) || 0,
-        scale: Math.max(0.06, Math.min(3.5, Number(payload.scale) || 0.6)) };
+      const cam = { x: num(payload.x) ?? 0, y: num(payload.y) ?? 0,
+        scale: Math.max(0.06, Math.min(3.5, num(payload.scale) || 0.6)) };
+      const { centerX, centerY, relativeZoom } = payload;
+      if ([centerX, centerY, relativeZoom].every(Number.isFinite) &&
+          Math.abs(centerX) <= 1000000 && Math.abs(centerY) <= 1000000 &&
+          relativeZoom >= .001 && relativeZoom <= 10000) {
+        Object.assign(cam, { centerX, centerY, relativeZoom });
+      }
       return { resposta: { camera: cam }, evento: "camera",
         montar: (m) => (m.id === member.id ? null : { camera: cam, fromId: member.id }) };
     }
@@ -4109,7 +4347,8 @@ function aplicarAcao(room, member, type, payload) {
         resposta: { worldMap: mapaMundiPara(member, room), ...extra },
         evento: "worldmap",
         montar: (m) => ({ worldMap: mapaMundiPara(m, room),
-          ...(extra.map !== undefined && !(room.curtain && !ehMestre(m)) ? { map: clone(room.map) } : {}),
+          ...(extra.map !== undefined && !cortinaPara(m)
+            ? { map: clone(room.map), ...nevoaCenaDelta(m, room), vfxPins: vfxPinsPara(m, room) } : {}),
           ...(extra.handouts ? { handouts: room.handouts.filter((h) => handoutVisivel(m, room, h)).map(handoutPara) } : {}) }),
       });
       if (type === "worldmap.set") {
@@ -4139,6 +4378,9 @@ function aplicarAcao(room, member, type, payload) {
       // Abrir: troca o mapa da cena e/ou revela a pista ligada para todos.
       let abriu = false;
       if (regiao.mapImage) {
+        const key = chaveNevoaCena("reg-" + regiao.id) || chaveNevoaImagem(regiao.mapImage);
+        if (nevoaCenaAtiva(room) !== key) removerVfxDoMapa(room);
+        trocarNevoaCena(room, key);
         room.map = { ...(isObj(room.map) ? room.map : {}), image: regiao.mapImage,
           grid: isObj(room.map?.grid) ? room.map.grid : { size: 64, offsetX: 0, offsetY: 0, visible: true, metersPerCell: 1.5 } };
         abriu = true;
@@ -4861,6 +5103,34 @@ function aplicarAcao(room, member, type, payload) {
         amount, authorId: member.id, secret: token.layer === "secreta", createdAt: now() };
       return { resposta: { effect }, evento: "effect",
         montar: (m) => (effect.secret && !ehMestre(m)) || cortinaPara(m) ? null : { effect } };
+    }
+
+    case "vfx.pin.add":
+    case "vfx.pin.remove": {
+      exigirPlugin(room, "vfx");
+      if (!mestre) throw forbidden("Só o mestre fixa ou remove efeitos persistentes.");
+      const pins = normalizarVfxPins(room.vfxPins, room.tokens);
+      let pin;
+      if (type === "vfx.pin.add") {
+        const seconds = payload.seconds ?? 0;
+        if (!VFX_PIN_LIFETIMES.has(seconds)) throw bad("Duração visual inválida.");
+        if (pins.length >= MAX_VFX_PINS) throw bad("Máximo de 24 efeitos persistentes. Remova um antes.");
+        if (payload.tokenId !== undefined && !str(payload.tokenId, 80)) throw bad("Token inválido.");
+        const tokenId = str(payload.tokenId, 80) || null;
+        if (tokenId && pins.filter((p) => p.tokenId === tokenId).length >= 3)
+          throw bad("Máximo de três efeitos persistentes no mesmo token.");
+        const createdAt = Date.now();
+        pin = normalizarVfxPins([{ ...payload, id: uid(), createdAt,
+          expiresAt: seconds ? createdAt + seconds * 1000 : null }], room.tokens, createdAt)[0];
+        if (!pin) throw bad("Efeito persistente, token ou ponto no mapa inválido.");
+        room.vfxPins = [...pins, pin];
+      } else {
+        pin = pins.find((p) => p.id === str(payload.id, 80));
+        if (!pin) throw notFound("Esse efeito já saiu da cena.");
+        room.vfxPins = pins.filter((p) => p.id !== pin.id);
+      }
+      return { resposta: { vfxPinId: pin.id }, evento: "vfx.pins",
+        montar: (m) => vfxPinVisivel(m, room, pin) ? { vfxPins: vfxPinsPara(m, room) } : null };
     }
 
     case "vfx.play": {

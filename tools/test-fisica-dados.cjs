@@ -22,6 +22,17 @@ const a=[{sides:20,valor:19},{sides:12,coberto:true}];const b=JSON.parse(JSON.st
 for(const t of [0,4,140,239,552,644,1900,2000]){ta(t,a,760,500);tb(t,b,380,250);
  for(let j=0;j<a.length;j++){assert.equal(a[j].x,2*b[j].x);assert.equal(a[j].y,2*b[j].y);assert.deepEqual(a[j].fisicaMatriz,b[j].fisicaMatriz);}
 }
-assert.equal(P.create('large',Array.from({length:19},()=>({sides:6,valor:6}))),null);
+for(const count of [20,30]){
+  const sides=[4,6,8,10,12,20];
+  const dice=Array.from({length:count},(_,i)=>({sides:sides[i%6],valor:1+((i*7)%sides[i%6])}));
+  run(dice,'mixed-'+count);
+  const original=P.simulate('transfer-'+count,dice);
+  assert.equal(original.tracks.length,count);
+  const transferred=structuredClone(original,{transfer:original.tracks.map(t=>t.frames.buffer)});
+  const painted=P.replay(transferred);
+  assert.equal(painted(painted.duracao,dice,760,500),false);
+  for(const d of dice) assert.ok(Array.isArray(d.fisicaMatriz));
+}
+assert.equal(P.create('over-limit',Array.from({length:65},()=>({sides:6,valor:6}))),null);
 assert.equal(ta.duracao,tb.duracao); assert(ta.duracao>=1000 && ta.duracao<=P.maxDuration);
 console.log(n+' settled dice checked; deterministic across viewports; hidden labels remain masked');

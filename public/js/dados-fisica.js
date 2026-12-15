@@ -5,7 +5,7 @@
 'use strict';
 var C=global.CANNON, G=global.FrontiersDados3D;
 if(!C||!G)return;
-var W=7.6,H=5,DT=1/120,MAX_FRAMES=510,LIMIT=18;
+var W=7.6,H=5,DT=1/120,MAX_FRAMES=510,LIMIT=64;
 var sym=Object.create(null);
 var perfis={
   resina:{massa:1,atrito:.49,rebote:.32,giro:.38},
@@ -51,7 +51,7 @@ function top(geo,m){
  return geo.faces.reduce(function(a,b){return dotZ(m,b.normal)>dotZ(m,a.normal)?b:a;});
 }
 function dotZ(m,v){return m[2][0]*v[0]+m[2][1]*v[1]+m[2][2]*v[2];}
-function create(id,corpos){
+function simulate(id,corpos){
  var n=corpos.length;
  if(!n||n>LIMIT||!corpos.every(function(c){return c&&c.sides;}))return null;
  var seed=2166136261;
@@ -59,7 +59,8 @@ function create(id,corpos){
  function rnd(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;}
  var r=Math.min(n===1?.96:.72,1.90/Math.sqrt(n));
  var world=new C.World();world.gravity.set(0,0,-17.8);world.allowSleep=true;
- world.solver.iterations=11;world.solver.tolerance=.0007;
+ world.broadphase=new C.SAPBroadphase(world); world.broadphase.useBoundingBoxes=true;
+ world.solver.iterations=n>40?6:n>18?8:11;world.solver.tolerance=n>18?.0012:.0007;
  var table=new C.Material('felt'), mats={};
  var kinds=Object.keys(perfis);
  kinds.forEach(function(k){
@@ -103,12 +104,13 @@ function create(id,corpos){
        if(item.energia>anterior.energia)contatos[contatos.length-1]=item;
      }else contatos.push(item);
    });
-   world.addBody(b);return {body:b,geo:geo,frames:[]};
+   world.addBody(b);return {body:b,geo:geo,frames:new Float64Array((MAX_FRAMES+1)*7)};
  });
  var frames=MAX_FRAMES, quiet=0;
  for(var step=0;step<=MAX_FRAMES;step++){
    items.forEach(function(it){var b=it.body,p=b.position,q=b.quaternion;
-     it.frames.push([p.x,p.y,p.z,q.x,q.y,q.z,q.w]);});
+     var f=it.frames,j=step*7;
+     f[j]=p.x; f[j+1]=p.y; f[j+2]=p.z; f[j+3]=q.x; f[j+4]=q.y; f[j+5]=q.z; f[j+6]=q.w;});
    var stable=items.every(function(it){
      return it.body.sleepState===C.Body.SLEEPING ||
        (it.body.velocity.norm2()<.012 && it.body.angularVelocity.norm2()<.021);
@@ -121,18 +123,24 @@ function create(id,corpos){
    var it=items[i], target=G.faceAlvo(corpos[i]), m=mat(it.body.quaternion), f=top(it.geo,m);
    it.mapping=symmetry(corpos[i].sides,f.valor,target);
    // Finish settling a cocked die without changing its already mapped upper face.
-   if(!it.mapping||!it.frames.every(function(frame){return frame.every(Number.isFinite);}))return null;
+   if(!it.mapping||!it.frames.every(Number.isFinite))return null;
    if(dotZ(m,f.normal)<.997){
      var v=G.aplicarMatriz(m,f.normal);
      it.correction=new C.Quaternion();
      it.correction.setFromVectors(new C.Vec3(v[0],v[1],v[2]),new C.Vec3(0,0,1));
    }
  }
+ return {frames:frames, radius:r, contatos:contatos, tracks:items.map(function(it){
+   return {frames:it.frames,mapping:it.mapping,correction:it.correction||null};
+ })};
+}
+function replay(plan){
+ var frames=plan.frames,r=plan.radius,contatos=plan.contatos,items=plan.tracks;
  function projetar(ms,cs,width,height){
    var t=ms>=projetar.duracao ? frames : Math.max(0,Math.min(frames,ms/1000/DT)), at=Math.floor(t), mix=t-at;
    var scale=Math.min(width/W,height/H);
    items.forEach(function(it,i){
-     var c=cs[i],p=it.frames[at],q=it.frames[Math.min(frames,at+1)];
+     var c=cs[i],track=it.frames,p=track.subarray(at*7,at*7+7),nx=Math.min(frames,at+1)*7,q=track.subarray(nx,nx+7);
      var sign=p[3]*q[3]+p[4]*q[4]+p[5]*q[5]+p[6]*q[6]<0?-1:1, f=q.map(function(x,j){
        return p[j]+(x*(j>=3?sign:1)-p[j])*mix;
      });
@@ -157,6 +165,55 @@ function create(id,corpos){
  }
  projetar.duracao=frames*DT*1000;projetar.contatos=contatos;return projetar;
 }
-global.FrontiersDadosFisica={create:create,symmetry:symmetry,limit:LIMIT,maxDuration:MAX_FRAMES*DT*1000};
+function create(id,corpos){var p=simulate(id,corpos);return p&&replay(p);}
+// Large batches use a self-hosted worker so Cannon never monopolizes dragging,
+// map/initiative rendering or scrolling in the middle of a session.
+function workerLaunch(id,corpos){
+ if(corpos.length<=18||!global.Worker)return create(id,corpos);
+ if(corpos.length>LIMIT)return null;
+ var worker;
+ try{worker=new Worker('/js/dados-fisica-worker.js?v=1');}
+ catch(_){return create(id,corpos);}
+ var real=null, failed=false, start=null, ready=false, forced=false;
+ var ttl=setTimeout(function(){ if(!ready) fail(); },12000);
+ function dispose(){clearTimeout(ttl);if(worker){worker.terminate();worker=null;}}
+ function fail(){dispose();failed=true;ready=true;}
+ worker.onerror=fail;
+ worker.onmessage=function(ev){
+   var plan=ev.data&&ev.data.plan;dispose();
+   if(plan){real=replay(plan);ready=true;}else fail();
+ };
+ worker.postMessage({id:id,corpos:corpos.map(function(c){
+   return {sides:c.sides,valor:c.valor,parte:c.parte,skinId:c.skinId,coberto:c.coberto};
+ })});
+ function projected(ms,cs,w,h){
+   if(!Number.isFinite(ms)&&!ready){forced=true;dispose();}
+   if(forced||failed){
+     var columns=Math.ceil(Math.sqrt(cs.length*Math.max(1,w)/Math.max(1,h)));
+     columns=Math.max(1,Math.min(cs.length,columns));
+     var rows=Math.ceil(cs.length/columns), cell=Math.min(w/columns,h/rows);
+     cs.forEach(function(c,i){c.x=w/2+(i%columns+.5-columns/2)*cell;
+       c.y=h/2+(Math.floor(i/columns)+.5-rows/2)*cell;c.r=cell*.39;
+       c.rotX=c.rotY=c.angulo=c.alturaVisual=0;c.fase='pousado';});
+     return false;
+   }
+   if(!ready){cs.forEach(function(c){c.x=-1000;c.y=-1000;c.fase='voando';});return true;}
+   if(!Number.isFinite(ms))return real(real.duracao,cs,w,h);
+   if(start===null)start=ms;
+   return real(ms-start,cs,w,h);
+ }
+ Object.defineProperties(projected,{
+   duracao:{get:function(){return real&&start!==null?start+real.duracao:Infinity;}},
+   contatos:{get:function(){
+     return real&&start!==null?real.contatos.map(function(c){
+       return {ms:start+c.ms,energia:c.energia,material:c.material};
+     }):[];
+   }}
+ });
+ return projected;
+}
+global.FrontiersDadosFisica={create:create,launch:workerLaunch,simulate:simulate,replay:replay,
+ symmetry:symmetry,limit:LIMIT,maxDuration:MAX_FRAMES*DT*1000};
 })(typeof window!=='undefined'?window:globalThis);
+
 

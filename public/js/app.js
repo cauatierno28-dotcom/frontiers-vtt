@@ -227,7 +227,7 @@
       case 'curtain':
         if (data.state) return setState(data.state, 'curtain');
         if (!data.curtain) return;
-        patch = { curtain: true, map: null, tokens: [], walls: [], doors: [], areas: [], props: [], drawings: [] };
+        patch = { curtain: true, map: null, tokens: [], walls: [], doors: [], areas: [], props: [], drawings: [], vfxPins: [] };
         break;
       default: return;
     }
@@ -320,6 +320,7 @@
           (d.fogPatch.add || []).forEach(function (op) { if (!ops.has(op.id)) ops.set(op.id, op); });
           fog = Object.assign({}, atual, { ops: Array.from(ops.values()),
             on: typeof d.fogPatch.on === 'boolean' ? d.fogPatch.on : atual.on });
+          if (Array.isArray(d.fogPatch.regions)) fog.regions = d.fogPatch.regions;
         }
         if (!fog) return;
         state = Object.assign({}, state, { fog: fog,
@@ -360,6 +361,7 @@
         if (d.message && d.message.id && !chat.some(function (m) { return m.id === d.message.id; }))
           chat = chat.concat([d.message]);
         state = Object.assign({}, state, { tokens: tokens, chat: chat,
+          vfxPins: Array.isArray(d.vfxPins) ? d.vfxPins : state.vfxPins,
           history: d.history || state.history || [],
           revision: d.revision != null ? d.revision : state.revision });
         (d.revealedIds || []).forEach(function (id) {
@@ -520,6 +522,9 @@
         var patch = { worldMap: d.worldMap,
           revision: d.revision != null ? d.revision : state.revision };
         if ('map' in d) patch.map = d.map;
+        if ('fog' in d) patch.fog = d.fog;
+        if ('fogScene' in d) patch.fogScene = d.fogScene;
+        if (Array.isArray(d.vfxPins)) patch.vfxPins = d.vfxPins;
         if (Array.isArray(d.handouts)) patch.handouts = d.handouts;
         state = Object.assign({}, state, patch);
         listeners.slice().forEach(function (fn) { try { fn(state, 'worldmap'); } catch (e) {} });
@@ -677,6 +682,13 @@
         if (d && d.effect) window.dispatchEvent(new CustomEvent('frontiers:effect', { detail: d.effect }));
       } catch (e) {}
     });
+    es.addEventListener('vfx.pins', function (ev) {
+      try {
+        var d=JSON.parse(ev.data);
+        if (!state || !d || !Array.isArray(d.vfxPins) || d.revision < state.revision) return;
+        setState(Object.assign({}, state,{vfxPins:d.vfxPins,revision:d.revision}), 'vfx.pins');
+      } catch (e) {}
+    });
     es.addEventListener('vfx', function (ev) {
       try {
         var d = JSON.parse(ev.data);
@@ -712,6 +724,9 @@
         var d = JSON.parse(ev.data);
         if (!state || !d || !('map' in d)) return;
         state = Object.assign({}, state, { map: d.map,
+          ...(d.fog ? { fog: d.fog } : {}),
+          ...('fogScene' in d ? { fogScene: d.fogScene } : {}),
+          vfxPins: Array.isArray(d.vfxPins) ? d.vfxPins : state.vfxPins,
           revision: d.revision != null ? d.revision : state.revision });
         listeners.slice().forEach(function (fn) { try { fn(state, 'map'); } catch (e) {} });
       } catch (e) {}
@@ -740,6 +755,7 @@
             sheets = Object.assign({}, sheets); sheets[d.ownerId] = d.sheet;
           }
           state = Object.assign({}, state, { tokens: tokens, sheets: sheets,
+            vfxPins: Array.isArray(d.vfxPins) ? d.vfxPins : state.vfxPins,
             initiative: d.initiative || state.initiative,
             moveLimit: 'moveLimit' in d ? d.moveLimit : state.moveLimit,
             revision: d.revision != null ? d.revision : state.revision });

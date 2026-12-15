@@ -50,6 +50,7 @@
   var fogShape = 'brush', fogPreview = false, fogManualCanvas = null, fogPaintBase = null, fogPaintKey = null;
   var fogQueue = [], fogAck = [], fogSaving = false, fogRetry = null, fogRoomKey = '', fogBackoff = 500;
   var fogRedraw = null, fogOpacity = 55;
+  var fogPrepareName = '', fogRegionBusy = false, fogRegionSig = '';
   try { var alphaFog = parseInt(localStorage.getItem('fvtt:fog-opacity'), 10);
     if (Number.isFinite(alphaFog)) fogOpacity = Math.max(5, Math.min(95, alphaFog)); } catch (_) {}
 
@@ -250,13 +251,36 @@
     var el = tokenEls[t.id];
     return el && el._pos ? el._pos : { x: t.x, y: t.y };
   }
-  var cameraTimer = 0;
+  var cameraTimer = 0, lastMasterCamera = null;
+  function fitScale(r) { return Math.min(r.width / world.w, r.height / world.h) * .98; }
+  function shareCamera() {
+    clearTimeout(cameraTimer);
+    if (!isMaster()) return Promise.resolve();
+    var r = $('#stage').getBoundingClientRect(), base = fitScale(r);
+    if (!base) return Promise.resolve();
+    return App.api('camera.share', { x: view.x, y: view.y, scale: view.scale,
+      centerX: (r.width / 2 - view.x) / view.scale,
+      centerY: (r.height / 2 - view.y) / view.scale,
+      relativeZoom: view.scale / base });
+  }
+  function applyMasterCamera(cam) {
+    if (!cam || !followMaster || isMaster() || dragging || propDragging ||
+        areaDrag || drawDraft || measureDraft || textDrag) return;
+    var r = $('#stage').getBoundingClientRect(), base = fitScale(r);
+    if (!base) return;
+    if ([cam.centerX, cam.centerY, cam.relativeZoom].every(Number.isFinite)) {
+      view.scale = Math.max(.06, Math.min(3.5, base * cam.relativeZoom));
+      view.x = r.width / 2 - cam.centerX * view.scale;
+      view.y = r.height / 2 - cam.centerY * view.scale;
+    } else {
+      view.x = cam.x; view.y = cam.y; view.scale = cam.scale;
+    }
+    scheduleView();
+  }
   function applyView() {
     if (isMaster() && App && App.api) {
       clearTimeout(cameraTimer);
-      cameraTimer = setTimeout(function () {
-        App.api('camera.share', { x: view.x, y: view.y, scale: view.scale }).catch(function () {});
-      }, 350);
+      cameraTimer = setTimeout(function () { shareCamera().catch(function () {}); }, 350);
     }
     $('#world').style.transform =
       'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.scale + ')';
@@ -268,7 +292,7 @@
     if (viewRAF) { cancelAnimationFrame(viewRAF); viewRAF = null; }
     var stage = $('#stage'), r = stage.getBoundingClientRect();
     if (!r.width) return;
-    view.scale = Math.min(r.width / world.w, r.height / world.h) * 0.98;
+    view.scale = fitScale(r);
     view.x = (r.width - world.w * view.scale) / 2;
     view.y = (r.height - world.h * view.scale) / 2;
     applyView();
@@ -465,7 +489,7 @@
     var savedIds = new Set((fog.ops || []).map(function (op) { return op.id; }));
     var local = showDraft ? fogAck.concat(fogQueue).flatMap(function (batch) { return batch.ops; })
       .filter(function (op) { return !savedIds.has(op.id); }) : [];
-    if (showDraft && fogDraft && fogDraft.points.length) local.push(fogDraft);
+    if (showDraft && fogDraft && fogDraft.points.length && !fogPrepareName) local.push(fogDraft);
     if (!fog.on && !local.some(function (op) { return op.mode === 'reveal'; })) return;
     if (!fogPaintBase) fogPaintBase = document.createElement('canvas');
     var key = [fog, view.x, view.y, view.scale, grid().size, dpr, r.width, r.height];
@@ -501,6 +525,63 @@
     ctx.drawImage(pixels, 0, 0, r.width, r.height);
     ctx.restore();
   }
+  function mudarFormaNevoa(kind) {
+    fogShape = kind;
+    var shape = $('#fog-shape'); if (shape) shape.value = kind;
+    cancelarRascunhoNevoa();
+  }
+  function refreshRegioesNevoa() {
+    var box = $('#fog-region-list'), panel = $('#fog-regions'); if (!box || !panel) return;
+    var visible = isMaster() && fogOn && !fogPreview;
+    var btn = $('#fog-regions-btn'); btn.disabled = !visible;
+    if (!visible) { panel.hidden = true; btn.setAttribute('aria-expanded', 'false'); }
+    $('#fog-region-armed').hidden = !fogPrepareName;
+    if (fogPrepareName) $('#fog-region-armed-name').textContent = 'Desenhando: ' + fogPrepareName;
+    if (panel.hidden) return;
+    var fog = nevoaManual(), regions = fog.regions || [], modes = new Map((fog.ops || [])
+      .filter(function (op) { return op.id.indexOf('fog-region-') === 0; })
+      .map(function (op) { return [op.id.slice(11), op.mode]; }));
+    var busy = fogRegionBusy || fogSaving || fogQueue.length > 0;
+    var sig = JSON.stringify([regions, Array.from(modes), fog.on, busy]);
+    if (sig === fogRegionSig) return;
+    fogRegionSig = sig;
+    var focus = box.contains(document.activeElement) && document.activeElement.dataset.regionKey;
+    box.replaceChildren();
+    if (!regions.length) {
+      var empty = document.createElement('p'); empty.className = 'muted'; empty.textContent = 'Nenhuma área preparada.';
+      box.append(empty);
+    }
+    var create = function (li, region, action, label, title, disabled) {
+      var b = document.createElement('button');
+      b.className = 'btn'; b.type = 'button'; b.textContent = label; b.title = title;
+      b.dataset.regionId = region.id; b.dataset.regionAction = action;
+      b.dataset.regionKey = region.id + ':' + action;
+      b.setAttribute('aria-label', title + ' ' + region.name);
+      if (disabled) b.disabled = true;
+      li.append(b);
+      if (focus === b.dataset.regionKey && !disabled) b.focus({ preventScroll: true });
+    };
+    regions.forEach(function (r) {
+      var li = document.createElement('li'), name = document.createElement('span'), status = document.createElement('small');
+      var mode = fog.on ? modes.get(r.id) : null;
+      name.className = 'fog-region-title'; name.textContent = r.name;
+      status.textContent = mode === 'reveal' ? 'Revelada' : mode === 'hide' ? 'Coberta' : 'Preparada';
+      name.append(status); li.append(name); box.append(li);
+      create(li, r, mode === 'reveal' ? 'hide' : 'reveal', mode === 'reveal' ? 'Cobrir' : 'Revelar',
+        mode === 'reveal' ? 'Cobrir' : 'Revelar', busy);
+      create(li, r, 'rename', '✎', 'Renomear', busy);
+      create(li, r, 'remove', '×', 'Excluir', busy);
+    });
+  }
+  function atuarRegiaoNevoa(type, payload, done) {
+    if (!isMaster() || fogPreview || fogRegionBusy || fogSaving || fogQueue.length) return;
+    fogRegionBusy = true; refreshFogTools();
+    App.api('fog.region.' + type, Object.assign({ sceneKey: S().fogScene }, payload)).then(function () {
+      if (done) done();
+      return App.refresh().catch(function () {});
+    }).catch(function (e) { App.toast(e.message || 'A região não foi salva.'); })
+      .finally(function () { fogRegionBusy = false; refreshFogTools(); });
+  }
   function refreshFogTools() {
     var finish = $('#fog-finish'); if (finish) finish.disabled = !(fogDraft && !fogPreview && fogDraft.kind === 'polygon' && fogDraft.points.length >= 3);
     var shape = $('#fog-shape'), size = $('#fog-size'), sizeBox = $('#fog-size-box');
@@ -513,8 +594,10 @@
       var btn = $(s); if (btn) btn.disabled = fogPreview || fogSaving || n > 0;
     });
     $$('[data-fog-mode]').forEach(function (b) { b.disabled = fogPreview; });
+    refreshRegioesNevoa();
     var status = $('#fog-hint');
     if (status) status.textContent = fogPreview ? 'Prévia local. Saia da prévia para editar.' :
+      fogPrepareName ? ('Delimite «' + fogPrepareName + '». Salvar a região não revela nada.') :
       fogShape === 'polygon' ? 'Marque 3 ou mais pontos e finalize (Enter).' :
       fogShape === 'rect' ? 'Arraste entre os cantos da área.' :
       fogShape === 'circle' ? 'Arraste do centro até a borda.' : 'Pincel livre · [ e ] mudam o tamanho · Alt inverte';
@@ -526,12 +609,15 @@
       toggle.setAttribute('aria-pressed', nevoaManual().on);
     }
   }
-  function identidadeFilaNevoa() { return (App.roomCode() || '') + ':' + (App.memberId() || ''); }
+  function identidadeFilaNevoa() {
+    var scene = S().fogScene;
+    return (App.roomCode() || '') + ':' + (App.memberId() || '') + (scene ? ':' + scene : '');
+  }
   function restaurarFilaNevoa() {
     var key = identidadeFilaNevoa();
     if (key === fogRoomKey) return;
     clearTimeout(fogRetry); fogRetry = null; fogAck = []; fogQueue = []; fogSaving = false;
-    fogRoomKey = key; fogDraft = null; fogCursor = null;
+    fogRoomKey = key; fogDraft = null; fogCursor = null; fogPrepareName = '';
     try { fogQueue = JSON.parse(localStorage.getItem('fvtt:fog-queue:' + key) || '[]'); }
     catch (_) { fogQueue = []; }
     if (!Array.isArray(fogQueue)) fogQueue = [];
@@ -549,23 +635,23 @@
   }
   function enviarFilaNevoa() {
     if (fogSaving || fogRetry || !fogQueue.length || !isMaster()) return;
-    var key = fogRoomKey, batch = fogQueue[0];
+    var key = fogRoomKey, batch = fogQueue[0], sceneKey = S().fogScene;
     fogSaving = true; refreshFogTools();
-    App.api('fog.edit', { ops: batch.ops }).then(function () {
+    App.api('fog.edit', { ops: batch.ops, sceneKey: sceneKey }).then(function () {
       if (fogRoomKey !== key) return;
       fogQueue.shift(); fogAck.push(batch); guardarFilaNevoa(); nevoaConfirmada();
       fogBackoff = 500;
       var ids = batch.ops.map(function (op) { return op.id; });
       registrarDesfazer(batch.ops[0].mode === 'hide' ? 'cobrir área' : 'revelar área', function () {
         if (identidadeFilaNevoa() !== key) return Promise.reject(new Error('Outra mesa.'));
-        return App.api('fog.undo', { ids: ids }).then(function () {
+        return App.api('fog.undo', { ids: ids, sceneKey: sceneKey }).then(function () {
           fogAck = fogAck.filter(function (item) { return item !== batch; });
           return App.refresh();
         });
       });
     }).catch(function (e) {
       if (fogRoomKey !== key) return;
-      if (e.status >= 400 && e.status < 500 && e.status !== 429) {
+      if (e.status >= 400 && e.status < 500 && e.status !== 429 && e.status !== 409) {
         fogQueue.shift(); guardarFilaNevoa(); App.toast(e.message || 'O servidor rejeitou o traço.');
       } else {
         fogRetry = setTimeout(function () { fogRetry = null; enviarFilaNevoa(); }, fogBackoff);
@@ -622,6 +708,17 @@
     if ((op.kind === 'polygon' && op.points.length < 3) ||
         ((op.kind === 'rect' || op.kind === 'circle') &&
           (op.points.length < 2 || op.points[0].join(',') === op.points[1].join(',')))) { drawFog(); return; }
+    if (fogPrepareName && op.kind !== 'brush') {
+      var name = fogPrepareName;
+      var id = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() :
+        'room-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+      if (fogRegionBusy || fogSaving || fogQueue.length) {
+        App.toast('Aguarde salvar os traços e desenhe a região novamente.'); drawFog(); return;
+      }
+      atuarRegiaoNevoa('add', { region: { id: id, name: name, kind: op.kind, points: op.points } },
+        function () { fogPrepareName = ''; $('#fog-region-name').value = ''; App.toast('Região preparada.'); });
+      drawFog(); return;
+    }
     if (op.mode === 'hide' && !nevoaManual().on &&
         !fogQueue.concat(fogAck).some(function (batch) { return batch.ops.some(function (edit) { return edit.mode === 'reveal'; }); })) {
       App.toast('Cubra a mesa com névoa primeiro.'); drawFog(); return;
@@ -651,6 +748,13 @@
       ctx.strokeStyle = (op ? op.mode === 'hide' : (fogMode === 'hide') !== fogCursor.invert)
         ? '#ff9da8' : '#90efdd';
       ctx.lineWidth = 1.3; ctx.stroke();
+    } else if (op && fogPrepareName && op.points.length > 1 && (op.kind === 'rect' || op.kind === 'circle')) {
+      var corners = op.points.map(function (p) { return [view.x + p[0] * view.scale, view.y + p[1] * view.scale]; });
+      var a = corners[0], b = corners[1];
+      ctx.strokeStyle = '#90efdd'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]); ctx.beginPath();
+      if (op.kind === 'rect') ctx.rect(a[0], a[1], b[0] - a[0], b[1] - a[1]);
+      else ctx.arc(a[0], a[1], Math.hypot(b[0] - a[0], b[1] - a[1]), 0, Math.PI * 2);
+      ctx.stroke();
     } else if (op && op.kind === 'polygon' && op.points.length) {
       ctx.strokeStyle = op.mode === 'hide' ? '#ff9da8' : '#90efdd'; ctx.fillStyle = ctx.strokeStyle; ctx.lineWidth = 2;
       ctx.beginPath();
@@ -670,7 +774,7 @@
     fogOn = !!on && isMaster();
     if (mode && mode !== fogMode) { fogMode = mode; fogDraft = null; }
     if (fogOn) { if (measureOn) setMeasure(false); if (pingOn) setPing(false); if (drawOn) setDraw(false); }
-    if (!fogOn) { fogDraft = null; fogCursor = null; fogPreview = false; }
+    if (!fogOn) { fogDraft = null; fogCursor = null; fogPreview = false; fogPrepareName = ''; }
     var tools = $('#fog-tools'); if (tools) tools.hidden = !fogOn;
     var btn = $('#fog-btn');
     if (btn) { btn.classList.toggle('active', fogOn); btn.setAttribute('aria-pressed', fogOn); }
@@ -3832,6 +3936,106 @@
         return '<option value="' + x[0] + '"' + (x[0]===Math.round(v.angle/45)*45%360?' selected':'') + '>' + x[1] + '</option>';
       }).join('') + '</select></label></div><p id="vfx-layout-help" class="muted">' + esc(caption) + '</p></div>';
   }
+  var vfxPinEls = Object.create(null), vfxPinExpiry = null;
+  var pinSeconds = 0, pinPrivate = false;
+  function vfxPinsVivos() {
+    if (!pluginOn('vfx') || (S().curtain && !isMaster())) return [];
+    var now=Date.now();
+    return (S().vfxPins || []).filter(function(p){
+      return !!p && vfxCatalog[p.vfxId] && (p.expiresAt == null || p.expiresAt > now) &&
+        (!p.tokenId || !!currentToken(p.tokenId));
+    });
+  }
+  function renderVfxPins() {
+    clearTimeout(vfxPinExpiry);vfxPinExpiry=null;
+    var live=vfxPinsVivos(), worldNode=$('#world'), layer=$('#vfx-pin-layer');
+    var used=Object.create(null), counts=Object.create(null), expiry=Infinity;
+    if(!layer && worldNode && live.some(function(p){return !p.tokenId;})) {
+      layer=document.createElement('div');layer.id='vfx-pin-layer';
+      layer.setAttribute('aria-hidden','true');worldNode.appendChild(layer);
+    }
+    live.forEach(function(p){
+      var parent=p.tokenId ? tokenEls[p.tokenId] : layer;
+      if(!parent)return;
+      if(p.expiresAt!=null)expiry=Math.min(expiry,p.expiresAt);
+      used[p.id]=true;
+      var mark=vfxPinEls[p.id], fx=vfxById(p.vfxId), style=p.style||{};
+      if(!mark){
+        mark=document.createElement('i');mark.dataset.vfxFixed=p.id;
+        mark.setAttribute('aria-hidden','true');
+        mark.appendChild(document.createElement('span'));vfxPinEls[p.id]=mark;
+      }
+      mark.className='vfx-pin-marker vfx-pin-'+(style.layout||'aura')+(vfxQualidade==='reduzida'?' vfx-pin-calm':'');
+      var tints={rubra:'#fb8e7d',glacial:'#a1eaff',esmeralda:'#a0f4b8',violeta:'#dab0f9',dourada:'#ffe6a1'};
+      mark.style.setProperty('--pin-color',tints[style.tint]||fx.color);
+      mark.firstChild.textContent=fx.icon;
+      if(p.tokenId){
+        var slot=counts[p.tokenId]||0;counts[p.tokenId]=slot+1;
+        mark.style.left='50%';mark.style.top='50%';
+        mark.style.width=(112+slot*18)+'%';mark.style.height=(112+slot*18)+'%';
+        mark.style.setProperty('--pin-label-angle',(slot*60)+'deg');
+      }else{
+        var diameter=80*(style.scale||1);
+        mark.style.left=p.x+'px';mark.style.top=p.y+'px';
+        mark.style.width=diameter+'px';mark.style.height=diameter+'px';
+      }
+      if(mark.parentNode!==parent)parent.appendChild(mark);
+    });
+    Object.keys(vfxPinEls).forEach(function(id){
+      if(!used[id]){vfxPinEls[id].remove();delete vfxPinEls[id];}
+    });
+    if(Number.isFinite(expiry))vfxPinExpiry=setTimeout(function(){
+      renderVfxPins();var drawer=$('#drawer-more');if(drawer&&!drawer.hidden)syncVfxPinList();
+    },Math.max(15,expiry-Date.now()+5));
+  }
+  function vfxPinListHtml() {
+    var pins=vfxPinsVivos();
+    return pins.length ? pins.map(function(p){
+      var fx=vfxById(p.vfxId), token=p.tokenId&&currentToken(p.tokenId);
+      var anchor=token ? (token.name||'Token') : 'Ponto no mapa';
+      return '<li><div><strong>'+fx.icon+' '+esc(fx.name)+'</strong><small>'+esc(anchor)+
+        ' · '+(p.expiresAt==null?'até remover':'temporário')+(p.private?' · só o mestre':'')+'</small></div>'+
+        (isMaster()?'<button class="btn ghost" type="button" data-vfx-unpin="'+esc(p.id)+
+          '" aria-label="Remover '+esc(fx.name)+' de '+esc(anchor)+'">Remover</button>':'')+'</li>';
+    }).join(''):'<li class="muted">Nenhum efeito persistente visível.</li>';
+  }
+  function syncVfxPinList() {
+    var list=$('#vfx-pin-list'); if(!list)return;
+    var html=vfxPinListHtml();if(list._vfxMarkup!==html){list._vfxMarkup=html;list.innerHTML=html;}
+  }
+  function vfxPinsHtml() {
+    var t=selectedId&&currentToken(selectedId);
+    return '<details class="vfx-pins" open><summary>Efeitos persistentes</summary>'+
+      '<p class="muted vfx-intro">'+(isMaster()
+        ? 'Marcadores visuais que acompanham o token ou ficam em um ponto do mapa. Até três por token.'
+        : 'Você vê os efeitos que o mestre compartilha. Só o mestre fixa ou remove marcadores.')+'</p>'+
+      (isMaster()?'<div class="vfx-pin-options"><label>Duração<select id="vfx-pin-seconds">'+
+        [[0,'Até remover'],[15,'15 segundos'],[60,'1 minuto'],[180,'3 minutos'],[600,'10 minutos']].map(function(x){
+          return '<option value="'+x[0]+'"'+(x[0]===pinSeconds?' selected':'')+'>'+x[1]+'</option>';
+        }).join('')+'</select></label><label class="check"><input type="checkbox" id="vfx-pin-private"'+
+        (pinPrivate?' checked':'')+'> Só para o mestre</label></div>'+
+        '<div class="hub-row"><button type="button" class="btn" id="hub-vfx-pin-token"'+
+        (t?'':' disabled')+'>Fixar no token</button><button type="button" class="btn" id="hub-vfx-pin-map">Fixar no mapa</button></div>':'')+
+      '<ul id="vfx-pin-list" class="vfx-pin-list" aria-label="Efeitos persistentes ativos">'+vfxPinListHtml()+'</ul></details>';
+  }
+  function fixarVfx(id, target, style, cfg) {
+    if (!isMaster() || !pluginOn('vfx')) return;
+    var point=target.tokenId ? {tokenId:target.tokenId} : {x:target.x,y:target.y};
+    return App.act('vfx.pin.add',Object.assign(point,{vfxId:id,style:style||{},seconds:cfg.seconds,private:cfg.private}),
+      'Não consegui fixar o efeito.').then(function(){App.toast('Efeito fixado.');}).catch(function(){});
+  }
+
+  function vfxFavoritosRapidos(sel) {
+    var favs=vfxFavs.filter(function(id){return !!vfxCatalog[id];}).slice(-4).reverse();
+    if(!favs.length)return '';
+    return '<div class="vfx-fast-favs" role="group" aria-label="Favoritos rápidos">'+
+      favs.map(function(id){
+        var fx=vfxById(id);
+        return '<button class="btn vfx-fast-btn" type="button" data-vfx-fast="'+esc(id)+'" aria-pressed="'+
+          (id===sel.id)+'" title="'+esc(fx.name)+'"><span aria-hidden="true">'+fx.icon+
+          '</span><span>'+esc(fx.name)+'</span></button>';
+      }).join('')+'</div>';
+  }
   function vfxSectionHtml() {
     if (!pluginOn('vfx') || isSpectator()) return '';
     var sel = vfxById(selectedVfxId), lista = vfxList();
@@ -3849,7 +4053,8 @@
       }).join('') + '</select></label></div>' +
       '<div class="hub-row vfx-actions"><button type="button" class="btn" id="hub-vfx-preview">Prévia privada</button>' +
       '<button type="button" class="btn primary" id="hub-vfx-play">Lançar na mesa</button>' +
-      '<button type="button" class="btn" id="hub-vfx-aim">Mirar no mapa</button></div></div>' +
+      '<button type="button" class="btn" id="hub-vfx-aim">Mirar no mapa</button></div>' +
+      vfxFavoritosRapidos(sel) + '</div>' +
       '<p class="muted vfx-intro">32 bases × 8 moldes = 256 combinações. ' + VFX_LIBRARY.length + ' efeitos em ' + VFX_FAMILIES.length +
       ' famílias. Efeitos são visuais; não mudam a iluminação nem revelam áreas escondidas.</p>' +
       '<div class="vfx-filters"><label>Categoria<select id="vfx-group">' +
@@ -3871,7 +4076,7 @@
         '</p>') + '</div>' +
       '<div class="hub-row"><button type="button" class="btn" id="hub-vfx-fav" aria-pressed="' + (vfxFavs.indexOf(sel.id) >= 0) + '">' +
       (vfxFavs.indexOf(sel.id) >= 0 ? '⭐ Favorito' : '☆ Favoritar') + '</button></div>' +
-      vfxWorkshopHtml() + '<canvas id="vfx-preview-canvas" aria-hidden="true"></canvas>' +
+      vfxWorkshopHtml() + '<canvas id="vfx-preview-canvas" aria-hidden="true"></canvas>' + vfxPinsHtml() +
       '<p class="muted vfx-intro">Lançar usa o token selecionado ou o centro. Em moldes direcionais, arraste da origem até o destino exato. A prévia não aparece para os outros.</p>' +
       '<div class="hub-row"><button type="button" class="btn ghost" id="hub-vfx-quality" aria-pressed="' +
       (vfxQualidade === 'reduzida') + '">Qualidade reduzida' + (vfxQualidade === 'reduzida' ? ': ligada' : ': desligada') +
@@ -3920,6 +4125,15 @@
     if (focus) focus.focus({ preventScroll: true });
   }
   function wireVfx() {
+    $$('[data-vfx-fast]').forEach(function(btn){
+      btn.addEventListener('click',function(){
+        var id=btn.getAttribute('data-vfx-fast');
+        if(!vfxCatalog[id])return;
+        selectedVfxId=id;vfxRecipe='';
+        try {localStorage.setItem('fvtt:vfx',id);}catch(e){}
+        vfxRebuild('[data-vfx-fast="'+id+'"]',true);
+      });
+    });
     $$('[data-vfx-pick]').forEach(function (b) {
       b.addEventListener('click', function (ev) {
         selectedVfxId = b.getAttribute('data-vfx-pick');vfxRecipe='';
@@ -3958,6 +4172,7 @@
     on('hub-vfx-quality', 'click', function () {
       vfxQualidade = vfxQualidade === 'reduzida' ? 'normal' : 'reduzida';
       try { localStorage.setItem('fvtt:vfx-q', vfxQualidade); } catch (e) {}
+      renderVfxPins();
       vfxRebuild('#hub-vfx-quality', true);
     });
     on('vfx-recipe','change',function(ev){
@@ -3983,8 +4198,22 @@
         previewSelectedVfx(false);
       });
     });
+    on('vfx-pin-seconds','change',function(ev){pinSeconds=Number(ev.target.value);});
+    on('vfx-pin-private','change',function(ev){pinPrivate=ev.target.checked;});
+    on('hub-vfx-pin-token','click',function(){
+      var target=vfxAtSelection();if(target.tokenId)
+        fixarVfx(selectedVfxId,target,vfxStyle(),{seconds:pinSeconds,private:pinPrivate});
+    });
+    on('hub-vfx-pin-map','click',function(){armVfxAim({seconds:pinSeconds,private:pinPrivate});});
+    on('vfx-pin-list','click',function(ev){
+      var button=ev.target.closest('[data-vfx-unpin]');
+      if(!button||!isMaster())return;
+      button.disabled=true;
+      App.act('vfx.pin.remove',{id:button.getAttribute('data-vfx-unpin')},'Não consegui remover o efeito.')
+        .catch(function(){button.disabled=false;});
+    });
     on('hub-vfx-play', 'click', function () { soltarVfx(selectedVfxId,vfxAtSelection(),vfxStyle()); });
-    on('hub-vfx-aim','click',armVfxAim);
+    on('hub-vfx-aim','click',function(){armVfxAim(null);});
   }
   function soltarVfx(id,target,style,destination) {
     var payload=target.tokenId ? {vfxId:id,tokenId:target.tokenId} : {vfxId:id,x:target.x,y:target.y};
@@ -3995,7 +4224,8 @@
       try { localStorage.setItem('fvtt:vfx-recentes',JSON.stringify(vfxRecentes)); } catch(e) {}
     }).catch(function(e){App.toast(e.message || 'Não consegui soltar o VFX.');});
   }
-  function armVfxAim() {
+  function armVfxAim(pin) {
+    if (pin && !isMaster()) return;
     if (isSpectator() || !pluginOn('vfx') || !window.FrontiersVfxMoldes) return;
     if(measureOn)setMeasure(false);
     if(drawOn)setDraw(false);
@@ -4003,10 +4233,10 @@
     if(pingOn)setPing(false);
     cancelarMiraVfx();
     openDrawer(null);
-    vfxAim={style:vfxStyle(),id:selectedVfxId,start:null,end:null,pointer:null};
+    vfxAim={style:vfxStyle(),id:selectedVfxId,start:null,end:null,pointer:null,pin:pin||null};
     $('#stage').classList.add('vfx-aiming');
     var help=$('#vfx-aim-help'), message=help.querySelector('[role="status"]');
-    if(message)message.textContent=moldeComDestino(vfxAim.style)
+    if(message)message.textContent=pin ? 'Toque no ponto em que quer fixar o efeito.' : moldeComDestino(vfxAim.style)
       ? 'Arraste da origem ao destino. Um toque usa a direção do molde.'
       : 'Toque onde o efeito vai aparecer.';
     help.hidden=false;
@@ -4025,7 +4255,8 @@
     var destination=moldeComDestino(aim.style) && Math.hypot(dx,dy)*view.scale>7 ? p : null;
     cancelarMiraVfx();
     var shortcut=$('#quick-fx');if(shortcut && !shortcut.hidden)shortcut.focus({preventScroll:true});
-    soltarVfx(aim.id,aim.start,aim.style,destination);
+    if(aim.pin)fixarVfx(aim.id,aim.start,aim.style,aim.pin);
+    else soltarVfx(aim.id,aim.start,aim.style,destination);
   }
   function wireVfxEvents() {
     window.addEventListener('frontiers:vfx', function (ev) {
@@ -5452,8 +5683,10 @@
         Math.round(ambienceVolume * 100) + '"></label>' +
       '<div class="hub-row"><button type="button" class="btn" id="hub-fit">⛶ Enquadrar mapa</button>' +
       '<button type="button" class="btn" id="hub-center-me">◎ Centralizar meu personagem</button></div>' +
-      '<div class="hub-row"><button type="button" class="btn" id="hub-follow">' +
-      (followMaster ? '👁 Seguindo o mestre (tocar p/ parar)' : '👁 Seguir mestre') + '</button>' +
+      '<div class="hub-row">' + (master
+        ? '<button type="button" class="btn" id="hub-share-camera">◎ Compartilhar visão</button>'
+        : '<button type="button" class="btn" id="hub-follow" aria-pressed="' + followMaster + '">' +
+          (followMaster ? '👁 Seguindo o mestre (tocar p/ parar)' : '👁 Seguir mestre') + '</button>') +
       '<button type="button" class="btn ghost" id="hub-resync">↻ Ressincronizar</button></div>' +
       '<div class="hub-row"><button type="button" class="btn" id="hub-copy-link">Copiar link da sala</button>' +
       '<button type="button" class="btn ghost" id="hub-copy-code">Copiar código</button></div>' +
@@ -5630,8 +5863,13 @@
       view.y = r.height / 2 - meu.y * view.scale;
       applyView();
     });
+    on('hub-share-camera', 'click', function () {
+      shareCamera().then(function () { App.toast('Visão enviada a quem segue a câmera do mestre.'); })
+        .catch(function () { App.toast('Não consegui compartilhar a visão agora.'); });
+    });
     on('hub-follow', 'click', function () {
       followMaster = !followMaster;
+      if (followMaster) applyMasterCamera(lastMasterCamera);
       App.toast(followMaster ? 'Seguindo a câmera do mestre.' : 'Parou de seguir.');
       buildHub(true);
     });
@@ -6561,7 +6799,10 @@
       pointers = {}; touchPoints = {}; multiTouch = false; pinch = panStart = tapStart = null;
       stage.classList.remove('panning');
     });
-    window.addEventListener('resize', function () { drawFog(); drawLight(); });
+    window.addEventListener('resize', function () {
+      if (lastMasterCamera && followMaster && !isMaster()) applyMasterCamera(lastMasterCamera);
+      drawFog(); drawLight();
+    });
   }
 
   /* ================= montagem ================= */
@@ -6614,6 +6855,7 @@
     drawMap();
     renderEmptyMap();
     renderTokens();
+    renderVfxPins();
     renderProps();
     renderAreas();
     renderDrawings();
@@ -6637,7 +6879,7 @@
     drawFog();
     drawLight();
     if (!fitted && (!mapImgSrc || mapImg) && (S().map || S().tokens)) { fitted = true; fitView(); }
-    if (!$('#drawer-more').hidden) buildHub(false);
+    if (!$('#drawer-more').hidden) {buildHub(false);syncVfxPinList();}
     if (!$('#drawer-initiative').hidden) renderInitiative(false);
     else { var ini = iniData();
       $('#ini-round').textContent = ini.entries.length ? '· Rodada ' + ini.round : ''; }
@@ -6697,25 +6939,53 @@
       clearTimeout(fogRetry); fogRetry = null; enviarFilaNevoa();
     });
     $('#fog-shape').addEventListener('change', function (ev) {
-      fogShape = ev.target.value; cancelarRascunhoNevoa();
+      if (ev.target.value === 'brush' && fogPrepareName) {
+        fogPrepareName = ''; App.toast('Preparação cancelada. Pincel livre ativo.');
+      }
+      mudarFormaNevoa(ev.target.value);
+    });
+    wireNavButton($('#fog-regions-btn'), function () {
+      if (!isMaster() || fogPreview) return;
+      var panel = $('#fog-regions'); panel.hidden = !panel.hidden;
+      $('#fog-regions-btn').setAttribute('aria-expanded', String(!panel.hidden));
+      refreshFogTools();
+    });
+    $('#fog-region-form').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      if (!isMaster() || fogPreview || fogRegionBusy || fogSaving || fogQueue.length) return;
+      var name = $('#fog-region-name').value.trim();
+      if (!name) { $('#fog-region-name').focus(); return; }
+      fogPrepareName = name;
+      mudarFormaNevoa(fogShape === 'brush' ? 'rect' : fogShape);
+    });
+    $('#fog-region-cancel').addEventListener('click', function () { fogPrepareName = ''; cancelarRascunhoNevoa(); });
+    $('#fog-region-list').addEventListener('click', function (ev) {
+      var button = ev.target.closest('[data-region-action]'); if (!button) return;
+      var id = button.dataset.regionId, action = button.dataset.regionAction;
+      if (action === 'reveal' || action === 'hide') atuarRegiaoNevoa('toggle', { id: id, reveal: action === 'reveal' });
+      else if (action === 'rename') {
+        var region = (nevoaManual().regions || []).find(function (r) { return r.id === id; });
+        var name = region && prompt('Novo nome da região', region.name);
+        if (name && name.trim() && name.trim() !== region.name) atuarRegiaoNevoa('rename', { id: id, name: name.trim() });
+      } else if (action === 'remove' && confirm('Excluir esta região e retirar seu recorte atual?')) atuarRegiaoNevoa('remove', { id: id });
     });
     wireNavButton($('#fog-finish'), concluirNevoa);
     wireNavButton($('#fog-preview'), function () {
       if (!isMaster()) return;
-      fogPreview = !fogPreview; fogDraft = null; setFog(true);
+      fogPreview = !fogPreview; fogDraft = null; fogPrepareName = ''; setFog(true);
     });
     wireNavButton($('#fog-toggle'), function () {
       if (!isMaster() || fogPreview || fogSaving || fogQueue.length) return;
       cancelarRascunhoNevoa();
-      App.act('fog.set', { on: !nevoaManual().on }, 'Não consegui mexer na névoa.')
+      App.act('fog.set', { on: !nevoaManual().on, sceneKey: S().fogScene }, 'Não consegui mexer na névoa.')
         .then(function () { App.toast(nevoaManual().on ? 'Névoa ligada.' : 'Névoa desligada.'); })
         .catch(function () {});
     });
     wireNavButton($('#fog-clear'), function () {
       if (!isMaster() || fogPreview || fogSaving || fogQueue.length) return;
       cancelarRascunhoNevoa();
-      if (!confirm('Apagar a névoa inteira e o explorado?')) return;
-      App.act('fog.clear', {}, 'Não consegui apagar a névoa.').catch(function () {});
+      if (!confirm('Limpar todos os recortes da névoa? As regiões preparadas serão mantidas.')) return;
+      App.act('fog.clear', { sceneKey: S().fogScene }, 'Não consegui apagar a névoa.').catch(function () {});
     });
     wireNavButton($('#fog-close'), function () { setFog(false); });
     wireNavButton($('#nav-chat'), function (ev) { toggleDrawer('chat', ev); });
@@ -6906,10 +7176,10 @@
     on('quick-token', 'click', abrirNovoToken);
     on('empty-import', 'change', importMap);
     window.addEventListener('fvtt:camera', function (ev) {
-      if (!followMaster || isMaster()) return;
+      if (isMaster()) return;
       var cam = ev.detail && ev.detail.camera; if (!cam) return;
-      view.x = cam.x; view.y = cam.y; view.scale = cam.scale;
-      applyView();
+      lastMasterCamera = cam;
+      applyMasterCamera(cam);
     });
     if (App.onAccount) App.onAccount(function () {
       if (!$('#drawer-more').hidden) buildHub(true);
