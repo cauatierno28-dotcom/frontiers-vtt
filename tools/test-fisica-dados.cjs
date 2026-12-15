@@ -8,7 +8,7 @@ let n=0;
 function run(a,id){
  const t=P.create(id,a);assert.ok(t);assert.equal(t(t.duracao,a,760,500),false);
  for(const die of a){const face=G.geometria(die.sides).faces.reduce((x,y)=>
- G.aplicarMatriz(die.fisicaMatriz,x.normal)[2]>G.aplicarMatriz(die.fisicaMatriz,y.normal)[2]?x:y);
+ (die.sides===4?-1:1)*(G.aplicarMatriz(die.fisicaMatriz,x.normal)[2]-G.aplicarMatriz(die.fisicaMatriz,y.normal)[2])>0?x:y);
  assert.equal(face.valor,G.faceAlvo(die));if(die.coberto)assert.equal(G.textoFace(die,face),'?');n++;}
  return t;
 }
@@ -36,3 +36,43 @@ for(const count of [20,30]){
 assert.equal(P.create('over-limit',Array.from({length:65},()=>({sides:6,valor:6}))),null);
 assert.equal(ta.duracao,tb.duracao); assert(ta.duracao>=1000 && ta.duracao<=P.maxDuration);
 console.log(n+' settled dice checked; deterministic across viewports; hidden labels remain masked');
+
+// Orthographic pose must match geometry/track; no offset lift or final snap.
+let flatter=0, near=0, measured=0, lowest=1;
+for(let i=0;i<50;i++){
+ const sides=[4,6,8,10,12,20], a=sides.map((d,j)=>({sides:d,valor:1+((i*7+j)%d),
+   skinId:['madeira-rustica','ferro-forjado','cristal-arcano','pedra-granito','frontiers','cobre-envelhecido'][j]}));
+ const plan=P.simulate('feltro-'+i,a), view=P.replay(plan);
+ assert.ok(plan);assert.ok(plan.contatos.length>0);
+ view(0,a,760,500);
+ for(let j=0;j<a.length;j++){
+   const f=plan.tracks[j].frames;
+   assert.ok(f[0]>plan.radius&&f[0]<7.6-plan.radius);
+   assert.ok(f[1]>plan.radius&&f[1]<5-plan.radius);
+   assert.ok(Math.abs(a[j].y-(5-f[1])*100)<1e-9);
+   assert.ok(a[j].alturaVisual>0);
+ }
+ view(view.duracao,a,760,500);
+ for(let j=0;j<a.length;j++){
+   const track=plan.tracks[j], k=plan.frames*7, [x,y,z,w]=track.frames.slice(k+3,k+7);
+   const raw=[[1-2*(y*y+z*z),2*(x*y-z*w),2*(x*z+y*w)],
+     [2*(x*y+z*w),1-2*(x*x+z*z),2*(y*z-x*w)],[2*(x*z-y*w),2*(y*z+x*w),1-2*(x*x+y*y)]];
+   const expected=G.multiplicarMatriz(raw,track.mapping);
+   assert.ok(a[j].fisicaMatriz.every((row,r)=>row.every((v,c)=>Math.abs(v-expected[r][c])<1e-7)));
+   const faces=G.geometria(a[j].sides).faces;
+   const sense=a[j].sides===4?-1:1;
+   const upper=faces.reduce((best,f)=>sense*(G.aplicarMatriz(a[j].fisicaMatriz,f.normal)[2] -
+      G.aplicarMatriz(a[j].fisicaMatriz,best.normal)[2]) > 0 ? f:best);
+   assert.equal(upper.valor,G.faceAlvo(a[j]));
+   const flat=sense*G.aplicarMatriz(a[j].fisicaMatriz,upper.normal)[2];
+   if(a[j].sides===4){
+     const apex=G.geometria(4).vertices.find(v=>!upper.verts.includes(v));
+     assert.equal(G.rotuloVertice4(apex,false),String(a[j].valor));
+     assert.equal(G.rotuloVertice4(apex,true),'?');
+   }
+   if(flat>.99)flatter++; if(flat>.95)near++;
+   lowest=Math.min(flat,lowest);measured++;
+ }
+}
+assert.ok(flatter/measured > .90 && near/measured > .97,'pousos apoiados: '+flatter+'/'+measured+' (mín. '+lowest.toFixed(3)+')');
+console.log(`PASS projeção, base do D4, lançamento e pouso sem correção; ${flatter}/${measured} abaixo de 8,1°, ${near}/${measured} abaixo de 18,2°.`);

@@ -1471,24 +1471,52 @@
    * laterais sombreadas, giro rotX/rotY com encurtamento de perspectiva,
    * brilho especular e sombra no feltro. Ao pousar rotX=rotY=angulo=0 e
    * a face de cima é o valor oficial do servidor. */
+  function desenharCorpoCima(corpo, skin) {
+    var G=global.FrontiersDados3D, m=corpo.fisicaMatriz, r=corpo.r;
+    ctx.save();ctx.translate(corpo.x,corpo.y);
+    if(corpo.dropped)ctx.globalAlpha=.38;
+    G.geometria(corpo.sides).faces.forEach(function(f){
+      var n=G.aplicarMatriz(m,f.normal);if(n[2]<.025)return;
+      var pts=f.verts.map(function(v){var p=G.aplicarMatriz(m,v);return [p[0]*r,-p[1]*r];});
+      caminhoPoligono(pts,1);
+      ctx.fillStyle=skin.base;ctx.fill();
+      ctx.fillStyle='rgba(0,0,0,'+(1-n[2])*.55+')';ctx.fill();
+      ctx.lineWidth=Math.max(.6,r*.018);ctx.strokeStyle=skin.sombra;ctx.stroke();
+      if(corpo.sides===4&&G.rotuloVertice4){
+        var centro=G.aplicarMatriz(m,f.centro);
+        ctx.font='800 '+Math.max(5,r*.22)+'px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
+        ctx.fillStyle=skin.numero;
+        pts.forEach(function(v,i){
+          ctx.fillText(G.rotuloVertice4(f.verts[i],corpo.coberto),v[0]*.64+centro[0]*r*.36,v[1]*.64-centro[1]*r*.36);
+        });return;
+      }
+      if(n[2]<.36)return;
+      var pos=G.aplicarMatriz(m,f.centro), label=G.textoFace(corpo,f);
+      var edge=pts.reduce(function(a,b,i){
+        var q=pts[(i+1)%pts.length];
+        return Math.min(a,Math.hypot(q[0]-b[0],q[1]-b[1]));
+      },Infinity);
+      var size=Math.min(r*.59,edge*.61)*Math.sqrt(n[2]);if(size<5)return;
+      ctx.save();ctx.translate(pos[0]*r,-pos[1]*r);
+      var top=G.aplicarMatriz(m,f.verts[0]);
+      ctx.rotate(Math.atan2(-(top[1]-pos[1]),top[0]-pos[0])+Math.PI/2);
+      ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='800 '+size+'px system-ui';
+      ctx.lineJoin='round';ctx.lineWidth=Math.max(.7,r*.032);ctx.strokeStyle=skin.sombra;
+      ctx.strokeText(label,0,0,edge*.85);ctx.fillStyle=skin.numero;ctx.fillText(label,0,0,edge*.85);
+      ctx.restore();
+    });ctx.restore();
+  }
   function desenharCorpo(corpo, agora) {
     var voando = corpo.fase !== 'pousado';
     var skin = skinPorId(corpo.skinId);
     if (corpo.coberto && (materiais ? materiais.tipo(skin) : skin.cristal)) skin = skinPorId('frontiers');
+    if(corpo.fisicaMatriz&&global.FrontiersDados3D){desenharCorpoCima(corpo,skin);return;}
     var escala = 1 + corpo.alturaVisual * 0.16;
     var r = corpo.r * escala;
     var rotX = corpo.rotX || 0, rotY = corpo.rotY || 0;
     var prof = r * (0.16 + corpo.alturaVisual * 0.10); // profundidade do volume
     var offX = Math.sin(rotY) * prof + prof * 0.35;
     var offY = Math.sin(rotX) * prof * 0.7 + prof * 0.55;
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.ellipse(corpo.x + 4 + corpo.alturaVisual * 10, corpo.y + r * 0.78 + corpo.alturaVisual * 8,
-      r * 0.9, r * 0.3, 0, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(0,0,0,' + (0.52 - corpo.alturaVisual * 0.22) + ')';
-    ctx.fill();
-    ctx.restore();
 
     ctx.save();
     ctx.translate(corpo.x, corpo.y);
@@ -1605,6 +1633,36 @@
     });
     ctxLocal.restore();
   }
+  function sombraNoFeltro(g, corpo, lote) {
+    var r=corpo.r, h=Math.min(2,Math.max(0,corpo.alturaVisual||0)), m=corpo.fisicaMatriz;
+    if(!(r>0)||!Number.isFinite(corpo.x)||!Number.isFinite(corpo.y))return;
+    // Same orthographic XY direction as the rendered mesh. Only light moves
+    // the cast shadow; the die itself never jumps upward on the screen.
+    var sx=corpo.x+r*(.055+.20*h), sy=corpo.y+r*(.07+.24*h);
+    if(!m||!global.FrontiersDados3D||lote>18){
+      g.beginPath(); g.ellipse(sx,sy,r*(.77+.18*h),r*(.73+.18*h),0,0,Math.PI*2);
+      g.fillStyle='rgba(0,0,0,'+(.54-.15*h)+')';g.fill();return;
+    }
+    var pts=FrontiersDados3D.geometria(corpo.sides).vertices.map(function(v){
+      var p=FrontiersDados3D.aplicarMatriz(m,v); return [p[0],-p[1]];
+    }).sort(function(a,b){return a[0]-b[0]||a[1]-b[1];});
+    function cross(a,b,c){return (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);}
+    function half(list){
+      var out=[]; list.forEach(function(p){
+        while(out.length>1&&cross(out[out.length-2],out[out.length-1],p)<=0)out.pop();out.push(p);
+      });out.pop();return out;
+    }
+    var hull=half(pts).concat(half(pts.slice().reverse()));
+    var glow=g.createRadialGradient(sx,sy,r*.29,sx,sy,r*(1.26+.21*h));
+    glow.addColorStop(0,'rgba(0,0,0,'+(.46-.13*h)+')');
+    glow.addColorStop(1,'rgba(0,0,0,0)');
+    g.fillStyle=glow;g.fillRect(sx-1.8*r,sy-1.8*r,3.6*r,3.6*r);
+    g.beginPath();hull.forEach(function(v,i){
+      var x=sx+v[0]*r*(1.03+.065*h),y=sy+v[1]*r*(1.03+.065*h);
+      if(i)g.lineTo(x,y);else g.moveTo(x,y);
+    });g.closePath();g.fillStyle='rgba(0,0,0,'+(.51-.19*h)+')';g.fill();
+  }
+
   function desenhar(agora) {
     if (!ctx || !largura) return;
     var mostrandoPrevia = estado.corpos.length > 0 && estado.corpos.every(function (d) { return d.previa; });
@@ -1616,15 +1674,8 @@
     fundo.addColorStop(1, '#0a0810');
     ctx.fillStyle = fundo;
     ctx.fillRect(0, 0, largura, altura);
-    /* sombras no feltro (2D), dados 3D por cima (WebGL) */
-    estado.corpos.forEach(function (c) {
-      var r = c.r * (1 + c.alturaVisual * 0.16);
-      ctx.beginPath();
-      ctx.ellipse(c.x + 5 + c.alturaVisual * 12, c.y + r * 0.82 + c.alturaVisual * 9,
-        r * 0.92, r * 0.3, 0, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(0,0,0,' + (0.52 - c.alturaVisual * 0.22) + ')';
-      ctx.fill();
-    });
+    /* Sombra de contato fica junto da silhueta no pouso. */
+    estado.corpos.forEach(function(c){sombraNoFeltro(ctx,c,estado.corpos.length);});
     var tempo = voo && !movimentoReduzido() ? Math.min(duracaoLancamento(voo.projetar), agora - voo.inicio) / 1000 : 0;
     if (materiais) materiais.aura(ctx, estado.corpos, tempo);
     var usouGl = false;
@@ -2067,6 +2118,7 @@
       var local = cv.getContext('2d');
       local.setTransform(ratio,0,0,ratio,0,0);
       local.clearRect(0,0,W,H);
+      corpos.forEach(function(c){sombraNoFeltro(local,c,corpos.length);});
       var tempo = reduzir || !movendo ? 0 : Math.min(duracaoLancamento(projetar), agora - inicio) / 1000;
       if (materiais) materiais.aura(local, corpos, tempo);
       var glOk = false;
@@ -2075,14 +2127,7 @@
       }
       catch (e) { glOk = false; }
       ov.gl.style.display = glOk ? '' : 'none';
-      if (glOk) {
-        local.fillStyle = 'rgba(0,0,0,.38)';
-        corpos.forEach(function (c) {
-          local.beginPath();
-          local.ellipse(c.x,c.y+c.r*.65,c.r*.86,c.r*.3,0,0,2*Math.PI);
-          local.fill();
-        });
-      } else {
+      if (!glOk) {
         var anterior = ctx;
         try { ctx = local; corpos.forEach(function (c) { desenharCorpo(c, agora); }); }
         finally { ctx = anterior; }

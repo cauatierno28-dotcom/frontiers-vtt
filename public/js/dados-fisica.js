@@ -48,10 +48,11 @@ function plane(world,x,y,z,ax,ay,angle,mat){
  b.quaternion.setFromAxisAngle(new C.Vec3(ax,ay,0),angle);world.addBody(b);
 }
 function top(geo,m){
- return geo.faces.reduce(function(a,b){return dotZ(m,b.normal)>dotZ(m,a.normal)?b:a;});
+ var sense=geo.sides===4?-1:1;
+ return geo.faces.reduce(function(a,b){return sense*dotZ(m,b.normal)>sense*dotZ(m,a.normal)?b:a;});
 }
 function dotZ(m,v){return m[2][0]*v[0]+m[2][1]*v[1]+m[2][2]*v[2];}
-function simulate(id,corpos){
+function simularLancamento(id,corpos){
  var n=corpos.length;
  if(!n||n>LIMIT||!corpos.every(function(c){return c&&c.sides;}))return null;
  var seed=2166136261;
@@ -79,7 +80,10 @@ function simulate(id,corpos){
  plane(world,W,0,0,0,1,-Math.PI/2,table);
  plane(world,0,0,0,1,0,-Math.PI/2,table);
  plane(world,0,H,0,1,0,Math.PI/2,table);
+ // Allow a shallow diagonal off either side; the seed is shared between viewers.
  var rows=Math.ceil(Math.sqrt(n)), contatos=[], frameAtual=0;
+ var direction=rnd()<.5?1:-1, bias=(rnd()-.5)*1.35;
+ var margin=r+.075, columns=Math.ceil(n/rows);
  var items=corpos.map(function(c,i){
    var geo=G.geometria(c.sides);
    var v=geo.vertices.map(function(p){return new C.Vec3(p[0]*r,p[1]*r,p[2]*r);});
@@ -90,10 +94,15 @@ function simulate(id,corpos){
    var b=new C.Body({mass:f0.massa,material:mats[material],linearDamping:.21,angularDamping:f0.giro,
      allowSleep:true,sleepSpeedLimit:.19,sleepTimeLimit:.32});
    b.addShape(new C.ConvexPolyhedron(v,f));
-   b.position.set(.84+Math.floor(i/rows)*r*2.06,(i%rows+.5)*H/rows,1.35+rnd()*.50);
-   b.velocity.set(5.4+rnd()*3.5,(rnd()-.5)*5.2,1+rnd()*1.4);
+   var column=Math.floor(i/rows), row=i%rows;
+   var fromEdge=margin+column*Math.min(r*2.08, (W/2-margin)/Math.max(1,columns-1));
+   var lane=(row+.5)*H/rows;
+   var jitter=(rnd()-.5)*Math.min(.40,Math.max(0,H/rows-2*r-.04));
+   var energy=.86+rnd()*.96;
+   b.position.set(direction===1?fromEdge:W-fromEdge,lane+jitter,r+.44+rnd()*.62);
+   b.velocity.set(direction*(4.05+energy*2.65),(rnd()-.5)*4.3+bias+(H/2-lane)*.31,.24+rnd()*1.32);
    b.quaternion.setFromEuler(rnd()*6.2,rnd()*6.2,rnd()*6.2);
-   b.angularVelocity.set(6+rnd()*13,(rnd()-.5)*29,(rnd()-.5)*23);
+   b.angularVelocity.set((rnd()-.5)*22,direction*(5.0+rnd()*13.5),(rnd()-.5)*17);
    b.addEventListener('collide',function(ev){
      if(contatos.length>=42 || (ev.body.mass>0 && b.id>ev.body.id))return;
      var velocidade=Math.abs(ev.contact.getImpactVelocityAlongNormal());
@@ -119,20 +128,34 @@ function simulate(id,corpos){
    if((step>=120 && quiet>=17)||step===MAX_FRAMES){ frames=step; break; }
    frameAtual=step;world.step(DT);
  }
+ var apoiados=0, alinhamento=0;
  for(var i=0;i<n;i++){
    var it=items[i], target=G.faceAlvo(corpos[i]), m=mat(it.body.quaternion), f=top(it.geo,m);
    it.mapping=symmetry(corpos[i].sides,f.valor,target);
-   // Finish settling a cocked die without changing its already mapped upper face.
+   var nivel=Math.abs(dotZ(m,f.normal));
+   if(nivel>.99)apoiados++;
+   alinhamento+=nivel;
+   // Respect the physically resting angle, including a die leaning on another.
+   // The winning label was mapped before playback; no last-frame alignment.
    if(!it.mapping||!it.frames.every(Number.isFinite))return null;
-   if(dotZ(m,f.normal)<.997){
-     var v=G.aplicarMatriz(m,f.normal);
-     it.correction=new C.Quaternion();
-     it.correction.setFromVectors(new C.Vec3(v[0],v[1],v[2]),new C.Vec3(0,0,1));
-   }
  }
- return {frames:frames, radius:r, contatos:contatos, tracks:items.map(function(it){
-   return {frames:it.frames,mapping:it.mapping,correction:it.correction||null};
+ return {frames:frames, radius:r, contatos:contatos, apoiados:apoiados, alinhamento:alinhamento, tracks:items.map(function(it){
+   return {frames:it.frames,mapping:it.mapping};
  })};
+}
+// Prefer an actual naturally settled pose instead of modifying the last
+// frames. Only small rolls explore extra trajectories; the server result,
+// labels, privacy and animation of the selected throw are all unchanged.
+function simulate(id,corpos){
+ var best=simularLancamento(id,corpos);
+ if(!best||best.apoiados===corpos.length||corpos.length>8)return best;
+ for(var i=1;i<=4;i++){
+   var p=simularLancamento(id+'-feltro-'+i,corpos);
+   if(!p)continue;
+   if(p.apoiados>best.apoiados || (p.apoiados===best.apoiados&&p.alinhamento>best.alinhamento))best=p;
+   if(best.apoiados===corpos.length)break;
+ }
+ return best;
 }
 function replay(plan){
  var frames=plan.frames,r=plan.radius,contatos=plan.contatos,items=plan.tracks;
@@ -146,19 +169,17 @@ function replay(plan){
      });
      var s=Math.hypot(f[3],f[4],f[5],f[6]);
      var raw=new C.Quaternion(f[3]/s,f[4]/s,f[5]/s,f[6]/s);
-     if(it.correction){
-       var k=Math.max(0,(t/frames-.84)/.16);k=k*k*(3-2*k);
-       var fix=new C.Quaternion(it.correction.x*k,it.correction.y*k,it.correction.z*k,1+(it.correction.w-1)*k);
-       fix.normalize(); raw=fix.mult(raw);
-     }
      c.fisicaMatriz=mul(mat(raw),it.mapping);
      // The no-WebGL fallback still receives an equivalent visual rotation.
      var relative=mul(c.fisicaMatriz,transpose(G.orientacaoAlvo(c.sides,G.faceAlvo(c))));
      c.rotY=Math.asin(Math.max(-1,Math.min(1,-relative[2][0])));
      c.rotX=Math.atan2(relative[2][1],relative[2][2]);c.angulo=Math.atan2(relative[1][0],relative[0][0]);
-     c.x=width/2+(f[0]-W/2)*scale;c.y=height/2+(f[1]-H/2)*scale;c.r=r*scale;
+     c.x=width/2+(f[0]-W/2)*scale;c.y=height/2-(f[1]-H/2)*scale;c.r=r*scale;
      c.fisicaAltura=f[2]*scale;
-     c.alturaVisual=Math.max(0,(f[2]-r*.73)*.77);
+     var floor=G.geometria(c.sides).vertices.reduce(function(z,v){
+       return Math.min(z,f[2]+dotZ(c.fisicaMatriz,v)*r);
+     },Infinity);
+     c.alturaVisual=Math.max(0,floor/r);
      c.fase=t>=frames?'pousado':'voando';
    });
    return t<frames;
@@ -166,13 +187,14 @@ function replay(plan){
  projetar.duracao=frames*DT*1000;projetar.contatos=contatos;return projetar;
 }
 function create(id,corpos){var p=simulate(id,corpos);return p&&replay(p);}
-// Large batches use a self-hosted worker so Cannon never monopolizes dragging,
+// Batches 5–8 may compare settle patterns; large ones can be costly alone.
+// Use a self-hosted worker for those so Cannon never monopolizes dragging,
 // map/initiative rendering or scrolling in the middle of a session.
 function workerLaunch(id,corpos){
- if(corpos.length<=18||!global.Worker)return create(id,corpos);
+ if(corpos.length<5||(corpos.length>8&&corpos.length<=18)||!global.Worker)return create(id,corpos);
  if(corpos.length>LIMIT)return null;
  var worker;
- try{worker=new Worker('/js/dados-fisica-worker.js?v=1');}
+ try{worker=new Worker('/js/dados-fisica-worker.js?v=2');}
  catch(_){return create(id,corpos);}
  var real=null, failed=false, start=null, ready=false, forced=false;
  var ttl=setTimeout(function(){ if(!ready) fail(); },12000);

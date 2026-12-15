@@ -205,7 +205,7 @@
     return [1,3,5].map(function (i) { return parseInt(s.slice(i,i+2),16)/255; });
   }
   /* ---------- textura da face (skin + número), gerada por código ---------- */
-  function texturaFace(skin, rotulo, sides) {
+  function texturaFace(skin, rotulo, sides, vertices4) {
     var c = document.createElement('canvas');
     c.width = c.height = 256;
     var ctx = c.getContext('2d');
@@ -259,6 +259,18 @@
         var mx = rnd() * 256; ctx.moveTo(mx, 0);
         ctx.bezierCurveTo(mx + 70, 80, mx - 70, 170, mx + 30, 256); ctx.stroke();
       }
+    }
+    // A tetrahedron lands on its base. Mark each corner with the value of
+    // the opposite face so the exposed apex reads the same from all sides.
+    if(vertices4){
+      ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='900 41px system-ui';
+      vertices4.forEach(function(v){
+        var x=128+v.x*.64,y=128+v.y*.64;
+        ctx.save();ctx.translate(x,y);ctx.rotate(Math.atan2(v.y,v.x)+Math.PI/2);
+        ctx.lineWidth=4;ctx.strokeStyle=skin.sombra;ctx.strokeText(v.label,0,0,48);
+        ctx.fillStyle=skin.numero;ctx.fillText(v.label,0,0,48);ctx.restore();
+      });
+      return c;
     }
     /* número gravado com sombra */
     var texto = String(rotulo);
@@ -404,7 +416,19 @@
     estado.buffers[chave] = saida;
     return saida;
   }
-  function texturaGL(estado, skin, rotulo, sides) {
+  function rotuloVertice4(v,coberto){
+    if(coberto)return '?';
+    return String(geometria(4).faces.find(function(face){return face.verts.indexOf(v)<0;}).valor);
+  }
+  function marcas4(face,coberto){
+    var axes=orientacaoAlvo(4,face.valor), vs=face.verts;
+    var raio=Math.max.apply(null,vs.map(function(v){return Math.hypot.apply(null,sub(v,face.centro));}));
+    return vs.map(function(v){
+      var rel=sub(v,face.centro);
+      return {x:117.76*dot(rel,axes[0])/raio,y:-117.76*dot(rel,axes[1])/raio,label:rotuloVertice4(v,coberto)};
+    });
+  }
+  function texturaGL(estado, skin, rotulo, sides, vertices4) {
     var chave = skin.id + ':' + sides + ':' + rotulo;
     var texturas = estado.texturas, gl = estado.gl;
     if (texturas.has(chave)) {
@@ -417,7 +441,7 @@
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, texturaFace(skin, rotulo, sides));
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, texturaFace(skin, rotulo, sides, vertices4));
     gl.generateMipmap(gl.TEXTURE_2D);
     texturas.set(chave, tex);
     if (texturas.size > 96) {
@@ -447,7 +471,7 @@
     if (corpo.fisicaMatriz) return corpo.fisicaMatriz;
     var alvo = orientacaoAlvo(corpo.sides, faceAlvo(corpo));
     var giro = matrizEuler(corpo.rotX || 0, corpo.rotY || 0, corpo.angulo || 0);
-    var tilt = corpo.previa ? .23 : .105;
+    var tilt = corpo.previa ? .23 : 0;
     return multiplicarMatriz(matrizEuler(tilt, -tilt * .72, 0), multiplicarMatriz(giro, alvo));
   }
   function render(canvas, corpos, W, H, skinsPorId, segundos) {
@@ -466,11 +490,11 @@
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(estado.prog);
-    /* projeção ortográfica com leve perspectiva pelo z no shader via escala */
+    /* Vista ortográfica perpendicular; Z só ordena profundidade. */
     var proj = new Float32Array([
       2 / W, 0, 0, 0,
       0, -2 / H, 0, 0,
-      0, 0, -0.002, 0,
+      0, 0, -0.5 / Math.max(W,H), 0,
       -1, 1, 0, 1
     ]);
     gl.uniformMatrix4fv(estado.loc.proj, false, proj);
@@ -494,7 +518,7 @@
       gl.uniformMatrix3fv(estado.loc.rot, false, rotGL);
       var real = corpo.fisicaMatriz;
       var escala = corpo.r * (real ? 1 : 1 + (corpo.alturaVisual || 0) * 0.18);
-      gl.uniform3f(estado.loc.centro, corpo.x, corpo.y - (real ? corpo.alturaVisual * corpo.r * .36 : 0), real ? corpo.fisicaAltura : 0);
+      gl.uniform3f(estado.loc.centro, corpo.x, corpo.y, real ? corpo.fisicaAltura : 0);
       gl.uniform1f(estado.loc.escala, escala);
       gl.uniform1f(estado.loc.alfa, corpo.dropped ? 0.38 : 1);
       var geo = geometria(corpo.sides);
@@ -504,7 +528,9 @@
         // O dado cego continua com o material antigo e todas as faces '?';
         // não mostra nenhuma pista visual ligada ao núcleo ou ao resultado.
         var pele = corpo.coberto && material ? skinsPorId('frontiers') : skin;
-        gl.bindTexture(gl.TEXTURE_2D, texturaGL(estado, pele, rotulo, corpo.sides));
+        var tetra=real&&corpo.sides===4;
+        gl.bindTexture(gl.TEXTURE_2D,texturaGL(estado,pele,tetra?'apex-'+face.valor+(corpo.coberto?'?':''):rotulo,
+          corpo.sides,tetra?marcas4(face,corpo.coberto):null));
         gl.uniform1i(estado.loc.textura, 0);
         var dados = bufferFace(estado, corpo.sides, face);
         gl.bindBuffer(gl.ARRAY_BUFFER, dados.buf);
@@ -521,7 +547,7 @@
   }
 
   var api = {
-    geometria: geometria, rotacao: rotacao, textoFace: textoFace, faceAlvo: faceAlvo,
+    geometria: geometria, rotacao: rotacao, textoFace: textoFace, rotuloVertice4: rotuloVertice4, faceAlvo: faceAlvo,
     orientacaoAlvo: orientacaoAlvo,
     matrizEuler: matrizEuler,
     multiplicarMatriz: multiplicarMatriz,
