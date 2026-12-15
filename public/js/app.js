@@ -92,10 +92,11 @@
   function isMaster() { var m = me(); return !!m && ['mestre', 'master', 'host', 'gm'].indexOf(m.role) >= 0; }
 
   /* ---------- API de ações ---------- */
-  async function api(type, payload) {
+  async function api(type, payload, opts) {
     if (!session || !session.code || !session.memberId) throw new Error('Você ainda não entrou numa sala.');
     return fetchJSON('/api/rooms/' + encodeURIComponent(session.code) + '/action', {
       method: 'POST',
+      signal: opts && opts.signal,
       body: JSON.stringify({ memberId: session.memberId, type: type, payload: payload || {}, clientId: uid() })
     });
   }
@@ -386,13 +387,14 @@
       } catch (e) {}
     });
     es.addEventListener('roll', function (ev) {
+      if(es!==stream)return;
       try {
         var d = JSON.parse(ev.data);
         if (!d || !d.roll) return;
         /* Dado sobre o mapa: evento já filtrado por sigilo no servidor;
          * quem não pode ver a rolagem nem recebe este evento. */
         if (window.Dados && Dados.receber) {
-          try { Dados.receber(d.roll); } catch (e) { console.warn('Prévia indisponível', e); }
+          try { Dados.receber(d.roll, d.requestId); } catch (e) { console.warn('Prévia indisponível', e); }
         }
         if (state) {
           var rolls = (state.rolls || []).filter(function (r) { return r.id !== d.roll.id; });

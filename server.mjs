@@ -2532,13 +2532,16 @@ function aplicarAcao(room, member, type, payload) {
     case "roll": {
       const roll = sortearRolagem(member, payload);
       const msg = registrarRolagem(room, member, roll);
+      const tag = payload.clientId;
+      const requestId = typeof tag === "string" && /^roll-[a-z0-9-]{1,80}$/.test(tag) ? tag : null;
       return {
         resposta: { roll: filtrarRolagem(member, roll), rollId: roll.id, messageId: msg.id },
         evento: "roll",
         montar: (m) => {
           const visivel = filtrarRolagem(m, roll);
           if (!visivel) return null; // terceiro/espectador: nenhum evento
-          return { roll: visivel, message: filtrarMensagem(m, room, msg) };
+          return { roll: visivel, message: filtrarMensagem(m, room, msg),
+            ...(requestId && m.id === member.id ? { requestId } : {}) };
         },
       };
     }

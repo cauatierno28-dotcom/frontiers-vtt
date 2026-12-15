@@ -1137,8 +1137,7 @@
     els.total.classList.remove('dados-total-critico');
     els.total.textContent = '—';
     els.aviso.hidden = true;
-    mostrarPrevia();
-    atualizarBarra();
+    try{mostrarPrevia();}catch(_){avisarFalhaVisual();}finally{atualizarBarra();}
   }
   function limpar() {
     if (estado.rolando) return;
@@ -1209,6 +1208,7 @@
       '<span class="dados-rolar-formula">' + formula + '</span>' +
       '<span class="dados-rolar-seta" aria-hidden="true">→</span>';
     els.rolar.disabled = estado.rolando || totalSelecionado() === 0;
+    els.rolar.setAttribute('aria-busy', String(estado.rolando));
     els.rolar.setAttribute('aria-label', 'Rolar ' + formula + ', rolagem ' + NOMES_MODO[estado.mode].toLowerCase());
     els.rerrolar.disabled = estado.rolando || !estado.ultimaRolagem;
     atualizarEstrela();
@@ -1339,7 +1339,7 @@
     if(!ctx||largura!==r.width||altura!==r.height||dpr!==escala){
       dpr=escala;largura=r.width;altura=r.height;fundoFeltro=null;
       els.canvas.width=Math.round(largura*dpr);els.canvas.height=Math.round(altura*dpr);
-      ctx=els.canvas.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);
+      ctx=els.canvas.getContext('2d');if(ctx)ctx.setTransform(dpr,0,0,dpr,0,0);
     }
     if (!voo && !arrasto && preservarPoses!==true && !estado.rolando) {
       if (pouso) pouso(duracaoLancamento(pouso), estado.corpos, largura, altura);
@@ -1740,7 +1740,16 @@
       g.fillStyle=sombra;g.fillRect(x-raio,y-raio,raio*2,raio*2);max--;
     }
   }
+  var avisoVisualDados=false;
+  function avisarFalhaVisual(){
+    if(avisoVisualDados)return;
+    avisoVisualDados=true;
+    toast('A animação falhou neste navegador; o resultado da mesa continua valendo.');
+  }
   function desenhar(agora) {
+    try{desenharFeltro(agora);}catch(_){avisarFalhaVisual();}
+  }
+  function desenharFeltro(agora) {
     if (!ctx || !largura) return;
     var corpos=arranque?arranque.lista:voo&&voo.projetar.pendente&&voo.espera.length?voo.espera:estado.corpos;
     var mostrandoPrevia = !estado.rolando && corpos.length > 0 && corpos.every(function (d) { return d.previa; });
@@ -1856,6 +1865,12 @@
   }
 
   function laco(agora) {
+    try{lacoFeltro(agora);}catch(_){
+      avisarFalhaVisual();voo=null;estado.raf=0;
+      if(aoPousarTudo){var cb=aoPousarTudo;aoPousarTudo=null;cb();}
+    }
+  }
+  function lacoFeltro(agora) {
     if (!estado.aberto) { estado.raf = 0; return; }
     var dt = Math.min(0.033, Math.max(0.001, (agora - estado.ultimoQuadro) / 1000 || 0.016));
     estado.ultimoQuadro = agora;
@@ -2004,6 +2019,41 @@
     executarRolagem(lance);
   }
 
+  var aguardandoRolagem=null;
+  function pedirRolagem(a,pedido){
+    return new Promise(function(resolve,reject){
+      var controller=typeof global.AbortController==='function'?new global.AbortController():null;
+      var encerrado=false, confirmada=null, prazoEvento, prazo;
+      var atual=aguardandoRolagem={id:pedido.clientId,canal:function(roll){
+        if(encerrado||confirmada)return;
+        confirmada={roll:roll};
+        prazoEvento=setTimeout(function(){concluir(null,confirmada,true);},900);
+      }};
+      function concluir(erro,resposta,abortar){
+        if(encerrado)return;
+        encerrado=true;clearTimeout(prazo);clearTimeout(prazoEvento);
+        if(aguardandoRolagem===atual)aguardandoRolagem=null;
+        if(abortar&&controller)controller.abort();
+        if(erro)reject(erro);else resolve(resposta);
+      }
+      prazo=setTimeout(function(){
+        if(confirmada){concluir(null,confirmada,true);return;}
+        var e=new Error('A mesa demorou para confirmar a rolagem. Confira as rolagens recentes antes de tentar de novo.');
+        e.semConfirmacao=true;concluir(e,null,true);
+      },6500);
+      Promise.resolve().then(function(){return a.api('roll',pedido,{signal:controller&&controller.signal||undefined});})
+        .then(function(resposta){
+          if(resposta&&((resposta.roll&&resposta.roll.id)||resposta.id)){concluir(null,resposta,false);return;}
+          if(confirmada){concluir(null,confirmada,false);return;}
+          // Um corpo HTTP incompleto ainda pode ser confirmado pelo evento da própria rolagem.
+        }).catch(function(erro){
+          if(confirmada){concluir(null,confirmada,false);return;}
+          // Erro de validação/permissão é definitivo; falha de rede pode perder só a resposta.
+          if(erro&&erro.status>=400&&erro.status<500)concluir(erro,null,false);
+        });
+    });
+  }
+
   function rolarInterno(selecao, opts) {
     prepararSomDados();
     construir();
@@ -2043,10 +2093,8 @@
     };
 
     recapturado=false;gestoNaFila=null;
-    mostrarArranque(opts.lance,pedido.mode,pedido);
-    return Promise.resolve()
-      .then(function () { return a.api('roll', pedido); })
-      .then(function (resposta) {
+    try{mostrarArranque(opts.lance,pedido.mode,pedido);}catch(_){encerrarArranque(false);avisarFalhaVisual();}
+    return pedirRolagem(a,pedido).then(function (resposta) {
         var roll = (resposta && resposta.roll) || resposta || {};
         if (roll.id) {
           estado.ultimaRolagem = { dice: selecao, modifier: pedido.modifier, mode: pedido.mode,
@@ -2103,17 +2151,29 @@
           recapturado=false;revelar(roll);
           return concluir();
         }
-        return new Promise(function (resolve) {
-          aoPousarTudo = function () {
-            revelar(roll);
-            resolve(concluir());
-          };
-          var arranqueFeito=encerrarArranque(true);
-          arremessar(corposDoRegistro(registroVisivel, selecao),roll.id,
-            arranqueFeito?arranqueFeito.lance:opts.lance,arranqueFeito?arranqueFeito.espera:null,arranqueFeito);
-          /* Reduced-motion / sem movimento: pousa na hora. */
-          if (!estado.corpos.some(function (c) { return c.fase !== 'pousado'; })) {
-            var cb = aoPousarTudo; aoPousarTudo = null; if (cb) cb();
+        return new Promise(function (resolve,reject) {
+          var limite=setTimeout(function(){
+            if(aoPousarTudo!==terminarBandeja)return;
+            avisarFalhaVisual();voo=null;
+            if(estado.raf){cancelAnimationFrame(estado.raf);estado.raf=0;}
+            aoPousarTudo=null;terminarBandeja();
+          },20000);
+          function terminarBandeja(){
+            clearTimeout(limite);
+            try{revelar(roll);}catch(_){avisarFalhaVisual();}
+            try{resolve(concluir());}catch(e){reject(e);}
+          }
+          aoPousarTudo = terminarBandeja;
+          try{
+            var arranqueFeito=encerrarArranque(true);
+            arremessar(corposDoRegistro(registroVisivel, selecao),roll.id,
+              arranqueFeito?arranqueFeito.lance:opts.lance,arranqueFeito?arranqueFeito.espera:null,arranqueFeito);
+            /* Reduced-motion / sem movimento: pousa na hora. */
+            if (!estado.corpos.some(function (c) { return c.fase !== 'pousado'; })) {
+              aoPousarTudo=null;terminarBandeja();
+            }
+          }catch(_){
+            avisarFalhaVisual();voo=null;aoPousarTudo=null;terminarBandeja();
           }
         });
       })
@@ -2121,9 +2181,9 @@
         encerrarArranque(false);
         estado.rolando = false;
         els.total.textContent = '—';
-        if (estado.aberto&&!arrasto) mostrarPrevia();
+        try{if(estado.aberto&&!arrasto)mostrarPrevia();}catch(_){avisarFalhaVisual();}
         atualizarBarra();
-        toast('Não rolou: ' + (erro && erro.message ? erro.message : 'erro de conexão') + '. Tente de novo.');
+        toast(erro&&erro.semConfirmacao?erro.message:'Não rolou: '+(erro&&erro.message?erro.message:'erro de conexão')+'.');
         throw erro;
       });
   }
@@ -2250,6 +2310,11 @@
       resolver();
     }
     function quadro(agora) {
+      if(atual!==cena)return;
+      try{desenharQuadro(agora);}catch(_){avisarFalhaVisual();terminar();clearTimeout(cena.timer);
+        cena.timer=setTimeout(function(){if(atual===cena){esconderMapa();avancarMapa();}},2200);}
+    }
+    function desenharQuadro(agora) {
       if (atual !== cena) return;
       cancelAnimationFrame(cena.raf);
       var mini = cena.mini;
@@ -2304,10 +2369,11 @@
     return pronto;
   }
 
-  // A resposta HTTP anima a bandeja do autor. O evento SSE é a prévia dos demais.
-  function receber(roll) {
+  // O evento da própria rolagem confirma também se a resposta HTTP se perder.
+  function receber(roll,requestId) {
     if (!roll || !roll.id || vistos.has(roll.id)) return;
     var proprio = app() && app().memberId && roll.authorId === app().memberId();
+    if(proprio&&aguardandoRolagem&&requestId===aguardandoRolagem.id)aguardandoRolagem.canal(roll);
     if (proprio && estado.rolando) {
       marcarAnimando(roll);
       // Se a resposta HTTP se perder após o evento, o histórico ainda precisa liberar o total.
