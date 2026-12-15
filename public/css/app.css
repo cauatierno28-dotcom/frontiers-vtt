@@ -804,3 +804,14 @@ body.live-mode #table-top,body.live-mode #nav,body.live-mode .drawer,body.live-m
  #combat-bar .combat-current{font-size:.8rem}
  #combat-bar .combat-next{grid-column:2;border:0;padding:0;text-align:left;font-size:.69rem}
 }
+
+/* Controles compactos do fluxo de combate. */
+.hp-fast{display:grid;gap:4px;margin:.35rem 0}
+.hp-fast label,.macro-review-field small{color:var(--muted);font-size:.78rem}
+.hp-fast-controls{display:flex;align-items:center;gap:6px}
+.hp-fast-controls input{width:5.3rem;min-width:0;flex:1}
+.macro-review{flex:1 1 100%;display:grid;gap:5px;margin-top:5px}
+.macro-pending{flex-wrap:wrap}
+.macro-review .muted{margin:0}
+.macro-review-field{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.macro-review-field input{width:5.5rem;flex:none}

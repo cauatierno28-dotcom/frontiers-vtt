@@ -1559,19 +1559,26 @@
   }
 
   /* ================= barra de vida no token ================= */
+  var hpRapidoRascunho = { tokenId: '', value: '' };
+  function ajusteHP(h) {
+    return h && h.max > 0 ? { current: h.current, max: h.max, visible: h.visible !== false } : null;
+  }
   function ajustarVida(payload, rotulo) {
     var t = currentToken(selectedId);
-    if (!t || !canHp(t)) return;
-    var antes = hpOf(t); // null = sem barra
-    App.act('token.hp', Object.assign({ tokenId: t.id }, payload),
-      'Não consegui mexer na vida.').then(function () {
-        registrarDesfazer(rotulo + ' de ' + (t.name || 'token'), function () {
-          return App.api('token.hp', antes
-            ? { tokenId: t.id, current: antes.current, max: antes.max,
-                visible: antes.visible }
-            : { tokenId: t.id, remove: true });
-        });
-      }).catch(function () {});
+    if (!t || !canHp(t)) return Promise.resolve(null);
+    var antesNaTela = hpOf(t);
+    return App.act('token.hp', Object.assign({ tokenId: t.id }, payload),
+      'Não consegui mexer na vida.').then(function (r) {
+        var antes = Object.hasOwn(r, 'hpBefore') ? ajusteHP(r.hpBefore) : antesNaTela;
+        var depois = ajusteHP(r.hp);
+        if (JSON.stringify(antes) !== JSON.stringify(depois)) {
+          registrarDesfazer(rotulo + ' de ' + (t.name || 'token'), function () {
+            return App.api('token.hp', Object.assign({ tokenId: t.id, expected: depois },
+              antes || { remove: true }));
+          });
+        }
+        return r;
+      }).catch(function () { return null; });
   }
   function renderHpPanel() {
     var panel = $('#hp-panel'); if (!panel) return;
@@ -1598,6 +1605,11 @@
         '<span class="hp-num">♥ ' + hp.current + '<small>/' + hp.max + '</small></span>' +
         '<button type="button" class="hp-btn" id="hp-plus" aria-label="Aumentar vida" data-label="+1 vida">+</button>' +
         '</div>' +
+        '<div class="hp-fast" role="group" aria-label="Aplicar dano ou cura">' +
+        '<label for="hp-fast-amount">Dano ou cura</label><div class="hp-fast-controls">' +
+        '<input id="hp-fast-amount" type="number" inputmode="numeric" min="1" max="9999" step="1" placeholder="PV">' +
+        '<button type="button" class="btn small danger" data-hp-fast="damage">Dano</button>' +
+        '<button type="button" class="btn small primary" data-hp-fast="heal">Cura</button></div></div>' +
         '<form class="hp-form" id="hp-max-form">' +
         '<label>Máximo<input id="hp-max-input" type="number" min="1" max="9999" value="' + hp.max + '"></label>' +
         '<button type="submit" class="btn">Definir máximo</button></form>' +
@@ -1627,6 +1639,31 @@
     if (mais) mais.addEventListener('click', function () {
       ajustarVida({ delta: 1 }, 'aumentar vida');
     });
+    var amount = $('#hp-fast-amount');
+    if (amount) {
+      if (hpRapidoRascunho.tokenId === t.id) amount.value = hpRapidoRascunho.value;
+      amount.addEventListener('input', function () { hpRapidoRascunho = { tokenId: t.id, value: amount.value }; });
+      $$('[data-hp-fast]', panel).forEach(function (action) {
+        action.addEventListener('click', function () {
+          var atual = currentToken(selectedId);
+          if (!atual || atual.id !== t.id || !canHp(atual) || !hpOf(atual)) return;
+          var value = amount.valueAsNumber;
+          if (!Number.isInteger(value) || value < 1 || value > 9999) {
+            App.toast('Informe um valor inteiro entre 1 e 9999 PV.'); amount.focus(); return;
+          }
+          var heal = action.dataset.hpFast === 'heal';
+          $$('[data-hp-fast]', panel).forEach(function (b) { b.disabled = true; });
+          ajustarVida({ delta: heal ? value : -value }, heal ? 'curar' : 'aplicar dano').then(function (r) {
+            $$('[data-hp-fast]', panel).forEach(function (b) { b.disabled = false; });
+            if (!r || !r.hp) return;
+            var anterior = r.hpBefore || hpOf(atual);
+            var real = Math.abs(r.hp.current - anterior.current);
+            App.toast(real ? (heal ? 'Cura: +' : 'Dano: −') + real + ' PV (' + r.hp.current + '/' + r.hp.max + ').'
+              : 'A vida não mudou: o token já estava no limite.');
+          });
+        });
+      });
+    }
     var maxForm = $('#hp-max-form');
     if (maxForm) maxForm.addEventListener('submit', function (ev) {
       ev.preventDefault();
@@ -2397,6 +2434,24 @@
     }
     return html + '</section>';
   }
+  var macroReviewDrafts = new Map();
+  function chaveRevisaoMacro(useId, tokenId) {
+    return (App.roomCode() || '') + ':' + useId + ':' + tokenId;
+  }
+  function revisaoMacroHtml(uso) {
+    var targets = Array.isArray(uso.targets) ? uso.targets : [];
+    return targets.filter(function (alvo) { return alvo.hit; }).map(function (alvo) {
+      var key = chaveRevisaoMacro(uso.id, alvo.tokenId);
+      var amount = macroReviewDrafts.has(key) ? macroReviewDrafts.get(key) : Math.max(0, Math.min(9999, Number(alvo.amount) || 0));
+      var kind = uso.kind === 'cura' ? 'Cura' : 'Dano';
+      return '<label class="macro-review-field"><span>' + esc(alvo.targetName || 'Alvo') +
+        ' <small>· Rolado: ' + esc(alvo.amount) + '</small></span>' +
+        '<input aria-label="' + esc(kind + ' a aplicar em ' + (alvo.targetName || 'alvo')) +
+        '" data-macro-review-use="' + esc(uso.id) + '" data-macro-review-target="' + esc(alvo.tokenId) +
+        '" data-macro-suggested="' + esc(Number(alvo.amount) || 0) +
+        '" type="number" min="0" max="9999" step="1" inputmode="numeric" required value="' + esc(amount) + '"></label>';
+    }).join('');
+  }
   function macrosSectionHtml() {
     var master = isMaster(), spec = isSpectator();
     var macros = S().macros || [], usos = S().macroUses || [];
@@ -2413,6 +2468,7 @@
               (a.hit ? ' · ' + (u.kind === 'cura' ? 'cura ' : 'dano ') + a.amount : ' · escapou');
           }).join(' · ')
         : 'ataque ' + u.attackTotal + ' · dano ' + u.damage;
+      var revisao = master ? revisaoMacroHtml(u) : '';
       html += '<div class="ini-row macro-pending"><span class="ini-total" title="Aguardando confirmação">' +
         esc(u.damage) + '</span><span class="who"><b>' + esc(u.name) + '</b>' +
         '<span>' + esc(detalhe) + ' · ' +
@@ -2420,13 +2476,20 @@
         (master
           ? '<button type="button" class="btn small primary" data-macro-confirm="' + esc(u.id) + '">Confirmar</button>' +
             '<button type="button" class="btn small danger" data-macro-reject="' + esc(u.id) + '">Recusar</button>'
-          : '') + '</div>';
+          : '') + (revisao ? '<div class="macro-review" aria-label="Ajustar antes de confirmar">' +
+            '<p class="muted">Ajuste os PV antes de confirmar. Use 0 para não aplicar naquele alvo.</p>' +
+            revisao + '</div>' : '') + '</div>';
     });
     var resolvidos = usos.filter(function (u) { return u.status !== 'pending'; }).slice(-3);
     resolvidos.forEach(function (u) {
+      var alvos = Array.isArray(u.targets) ? u.targets : [];
+      var resultado = alvos.length ? alvos.map(function (t) {
+        return (t.targetName || 'Alvo') + (Number.isInteger(t.appliedAmount)
+          ? ': ' + (u.kind === 'cura' ? '+' : '−') + t.appliedAmount + ' PV' : ': confirmado');
+      }).join(' · ') : (u.targetName || 'Alvo');
       html += '<p class="muted" style="margin:.25rem 0">' +
-        (u.status === 'confirmed' ? '✅ ' : '✖ ') + esc(u.name) + ' em ' + esc(u.targetName) +
-        ': ' + (u.status === 'confirmed' ? u.damage + ' de dano aplicado' : 'recusado, sem dano') + '.</p>';
+        (u.status === 'confirmed' ? '✅ ' : '✖ ') + esc(u.name) +
+        ': ' + esc(u.status === 'confirmed' ? resultado : 'recusado, sem alterar PV') + '.</p>';
     });
     if (spec) return html + '<p class="muted">Espectador só assiste às rolagens públicas.</p></section>';
     if (minhas.length) {
@@ -2684,20 +2747,46 @@
           'Não consegui apagar a macro.').catch(function () {});
       });
     });
+    $$('[data-macro-review-target]').forEach(function (input) {
+      input.addEventListener('input', function () {
+        if (macroReviewDrafts.size >= 400) macroReviewDrafts.delete(macroReviewDrafts.keys().next().value);
+        macroReviewDrafts.set(chaveRevisaoMacro(input.dataset.macroReviewUse, input.dataset.macroReviewTarget), input.value);
+      });
+    });
     $$('[data-macro-confirm]').forEach(function (b) {
       b.addEventListener('click', function () {
-        App.act('macro.confirm', { useId: b.getAttribute('data-macro-confirm') },
-          'Não consegui confirmar o dano.')
-          .then(function () { App.toast('✅ Aplicado na vida de quem acertou.'); })
-          .catch(function () {});
+        var row = b.closest('.macro-pending'), inputs = $$('[data-macro-review-target]', row);
+        var useId = b.getAttribute('data-macro-confirm'), ajustes = [];
+        for (var i = 0; i < inputs.length; i++) {
+          var input = inputs[i], value = input.valueAsNumber;
+          if (!Number.isInteger(value) || value < 0 || value > 9999) {
+            App.toast('Use um valor inteiro de 0 a 9999 PV.'); input.focus(); return;
+          }
+          var base = Number(input.getAttribute('data-macro-suggested'));
+          if (value !== base) ajustes.push({ tokenId: input.dataset.macroReviewTarget, amount: value });
+        }
+        b.disabled = true;
+        App.api('macro.confirm', { useId: useId, adjustments: ajustes })
+          .then(function () {
+            inputs.forEach(function (input) {
+              macroReviewDrafts.delete(chaveRevisaoMacro(useId, input.dataset.macroReviewTarget));
+            });
+            App.toast('Confirmado pelo mestre.');
+          }).catch(function (e) { App.toast(e.message || 'Não consegui confirmar a ação.'); })
+          .finally(function () { b.disabled = false; });
       });
     });
     $$('[data-macro-reject]').forEach(function (b) {
       b.addEventListener('click', function () {
-        App.act('macro.reject', { useId: b.getAttribute('data-macro-reject') },
-          'Não consegui recusar.')
-          .then(function () { App.toast('✖ Recusado: nenhum dano aplicado.'); })
-          .catch(function () {});
+        var useId = b.getAttribute('data-macro-reject');
+        var inputs = $$('[data-macro-review-target]', b.closest('.macro-pending'));
+        App.act('macro.reject', { useId: useId }, 'Não consegui recusar.')
+          .then(function () {
+            inputs.forEach(function (input) {
+              macroReviewDrafts.delete(chaveRevisaoMacro(useId, input.dataset.macroReviewTarget));
+            });
+            App.toast('Recusado: nenhum PV alterado.');
+          }).catch(function () {});
       });
     });
     on('clock-add', 'click', function () {
