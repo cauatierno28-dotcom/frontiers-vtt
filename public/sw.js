@@ -2,26 +2,28 @@
    Regra (lição do cache velho): versão nova assume na hora (skipWaiting +
    clients.claim), caches antigos são apagados, /api/ NUNCA é guardado e
    navegação/HTML é rede-primeiro. Cache só como reserva offline do shell. */
-var VERSION = 'fvtt-v66p9';
+var VERSION = 'fvtt-v67';
 var SHELL = [
   '/',
   '/css/app.css?v=66p5',
-  '/css/fog-tools.css?v=1',
-  '/css/vfx-moldes.css?v=1',
+  '/css/fog-tools.css?v=2',
+  '/css/vfx-moldes.css?v=2',
   '/css/ficha.css?v=2',
-  '/css/dados.css?v=5p4',
-  '/js/app.js?v=66p5',
+  '/css/dados.css?v=6',
+  '/js/app.js?v=66p5-fogvec',
   '/js/assets.js?v=3',
   '/js/qr.js?v=1',
   '/js/efeitos-visuais.js?v=3',
-  '/js/vfx-moldes.js?v=1',
-  '/js/mesa.js?v=66p5-vfx3',
+  '/js/vfx-moldes.js?v=2',
+  '/js/mesa.js?v=67',
   '/js/ficha.js?v=5',
   '/js/dados-classicos.js?v=1',
   '/js/dados-especiais.js?v=1',
   '/js/dados-materiais.js?v=1',
-  '/js/dados3d.js?v=2p4',
-  '/js/dados.js?v=7p5',
+  '/vendor/cannon.js?v=0.6.2',
+  '/js/dados3d.js?v=3',
+  '/js/dados-fisica.js?v=1',
+  '/js/dados.js?v=8',
   '/manifest.webmanifest'
 ];
 

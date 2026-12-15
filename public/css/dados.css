@@ -516,3 +516,17 @@ body.dados-aberto { overflow: hidden; }
  min-height:44px;border-radius:10px;padding:.15rem .65rem;cursor:pointer;font:700 .82rem system-ui;white-space:nowrap}
 .dados-chip-remover:hover,.dados-chip-remover:focus-visible{background:#433061;border-color:#a88ee4}
 .dados-chip-remover:disabled{opacity:.58;cursor:default}
+
+/* Em paisagem o seletor vai para uma fileira: nenhum formato fica escondido. */
+@media (orientation: landscape) and (max-height: 510px) {
+  .dados-bandeja {width:min(760px,100%);height:100dvh}
+  .dados-corpo {flex-direction:column;min-height:142px}
+  .dados-coluna {flex:none;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;
+    padding:2px max(4px,env(safe-area-inset-left));border:0;border-bottom:1px solid #52446e;overflow:visible}
+  .dados-dado-btn {height:44px;min-height:44px;width:100%;min-width:0;border-radius:9px}
+  .dados-dado-btn svg {width:23px;height:23px}
+  .dados-feltro {min-height:90px}
+  .dados-topo {min-height:46px}
+}
+.dados-volume{min-height:40px;display:grid;grid-template-columns:auto minmax(55px,1fr);align-items:center;gap:10px;color:#d8c8f5;font-size:.86rem}
+.dados-volume input{width:100%;accent-color:#ae87ee}

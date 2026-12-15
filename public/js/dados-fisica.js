@@ -1,0 +1,162 @@
+/* Physics controls appearance only. The authoritative outcome was already supplied
+ * by the server. Physical poses are precomputed and a solid's rigid symmetry
+ * maps the naturally uppermost face to that outcome before any frame is drawn. */
+(function(global){
+'use strict';
+var C=global.CANNON, G=global.FrontiersDados3D;
+if(!C||!G)return;
+var W=7.6,H=5,DT=1/120,MAX_FRAMES=510,LIMIT=18;
+var sym=Object.create(null);
+var perfis={
+  resina:{massa:1,atrito:.49,rebote:.32,giro:.38},
+  madeira:{massa:.62,atrito:.67,rebote:.26,giro:.44},
+  vidro:{massa:1.68,atrito:.29,rebote:.40,giro:.32},
+  pedra:{massa:1.89,atrito:.57,rebote:.18,giro:.49},
+  ferro:{massa:3.28,atrito:.46,rebote:.15,giro:.45},
+  cobre:{massa:3.56,atrito:.42,rebote:.12,giro:.43}
+};
+function perfil(id){
+  if(id==='madeira-rustica')return 'madeira';
+  if(id==='pedra-granito')return 'pedra';
+  if(id==='ferro-forjado')return 'ferro';
+  if(id==='cobre-envelhecido')return 'cobre';
+  if(/^(vidro|cristal|esmeralda-translucida|ambar-transparente|transparente)/.test(id||''))return 'vidro';
+  return 'resina';
+}
+function mul(a,b){return G.multiplicarMatriz(a,b);}
+function transpose(a){return a[0].map(function(_,i){return [a[0][i],a[1][i],a[2][i]];});}
+function mat(q){
+ var x=q.x,y=q.y,z=q.z,w=q.w;
+ return [[1-2*(y*y+z*z),2*(x*y-z*w),2*(x*z+y*w)],
+ [2*(x*y+z*w),1-2*(x*x+z*z),2*(y*z-x*w)],
+ [2*(x*z-y*w),2*(y*z+x*w),1-2*(x*x+y*y)]];
+}
+function symmetry(sides, from, to){
+ var key=[sides,from,to].join(':'); if(sym[key])return sym[key];
+ var geo=G.geometria(sides), face=geo.faces.find(function(f){return f.valor===from;});
+ var src=G.orientacaoAlvo(sides,from), dst=G.orientacaoAlvo(sides,to);
+ for(var i=0;i<face.verts.length;i++){
+   var r=mul(transpose(src),mul(G.matrizEuler(0,0,i*2*Math.PI/face.verts.length),dst));
+   if(geo.vertices.every(function(v){var p=G.aplicarMatriz(r,v);return geo.vertices.some(function(g){
+     return Math.hypot(p[0]-g[0],p[1]-g[1],p[2]-g[2])<1e-5;
+   });}))return (sym[key]=r);
+ }
+ return null;
+}
+function plane(world,x,y,z,ax,ay,angle,mat){
+ var b=new C.Body({mass:0,material:mat});b.addShape(new C.Plane());b.position.set(x,y,z);
+ b.quaternion.setFromAxisAngle(new C.Vec3(ax,ay,0),angle);world.addBody(b);
+}
+function top(geo,m){
+ return geo.faces.reduce(function(a,b){return dotZ(m,b.normal)>dotZ(m,a.normal)?b:a;});
+}
+function dotZ(m,v){return m[2][0]*v[0]+m[2][1]*v[1]+m[2][2]*v[2];}
+function create(id,corpos){
+ var n=corpos.length;
+ if(!n||n>LIMIT||!corpos.every(function(c){return c&&c.sides;}))return null;
+ var seed=2166136261;
+ for(var si=0;si<id.length;si++)seed=Math.imul(seed^id.charCodeAt(si),16777619);
+ function rnd(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;}
+ var r=Math.min(n===1?.96:.72,1.90/Math.sqrt(n));
+ var world=new C.World();world.gravity.set(0,0,-17.8);world.allowSleep=true;
+ world.solver.iterations=11;world.solver.tolerance=.0007;
+ var table=new C.Material('felt'), mats={};
+ var kinds=Object.keys(perfis);
+ kinds.forEach(function(k){
+   mats[k]=new C.Material(k);
+   var f=perfis[k];
+   world.addContactMaterial(new C.ContactMaterial(table,mats[k],{friction:f.atrito,restitution:f.rebote}));
+ });
+ kinds.forEach(function(a,i){kinds.slice(i).forEach(function(b){
+   world.addContactMaterial(new C.ContactMaterial(mats[a],mats[b],{
+     friction:Math.sqrt(perfis[a].atrito*perfis[b].atrito)*.65,
+     restitution:Math.min(perfis[a].rebote,perfis[b].rebote)
+   }));
+ });});
+ plane(world,0,0,0,1,0,0,table);
+ plane(world,0,0,0,0,1,Math.PI/2,table);
+ plane(world,W,0,0,0,1,-Math.PI/2,table);
+ plane(world,0,0,0,1,0,-Math.PI/2,table);
+ plane(world,0,H,0,1,0,Math.PI/2,table);
+ var rows=Math.ceil(Math.sqrt(n)), contatos=[], frameAtual=0;
+ var items=corpos.map(function(c,i){
+   var geo=G.geometria(c.sides);
+   var v=geo.vertices.map(function(p){return new C.Vec3(p[0]*r,p[1]*r,p[2]*r);});
+   var f=geo.faces.map(function(face){return face.verts.map(function(p){
+     return geo.vertices.findIndex(function(q){return Math.hypot(q[0]-p[0],q[1]-p[1],q[2]-p[2])<1e-8;});
+   });});
+   var material=perfil(c.coberto?'frontiers':c.skinId), f0=perfis[material];
+   var b=new C.Body({mass:f0.massa,material:mats[material],linearDamping:.21,angularDamping:f0.giro,
+     allowSleep:true,sleepSpeedLimit:.19,sleepTimeLimit:.32});
+   b.addShape(new C.ConvexPolyhedron(v,f));
+   b.position.set(.84+Math.floor(i/rows)*r*2.06,(i%rows+.5)*H/rows,1.35+rnd()*.50);
+   b.velocity.set(5.4+rnd()*3.5,(rnd()-.5)*5.2,1+rnd()*1.4);
+   b.quaternion.setFromEuler(rnd()*6.2,rnd()*6.2,rnd()*6.2);
+   b.angularVelocity.set(6+rnd()*13,(rnd()-.5)*29,(rnd()-.5)*23);
+   b.addEventListener('collide',function(ev){
+     if(contatos.length>=42 || (ev.body.mass>0 && b.id>ev.body.id))return;
+     var velocidade=Math.abs(ev.contact.getImpactVelocityAlongNormal());
+     if(!Number.isFinite(velocidade) || velocidade<.52)return;
+     var energia=Math.min(1, Math.sqrt(f0.massa)*velocidade*.13), anterior=contatos[contatos.length-1];
+     var item={ms:(frameAtual+1)*DT*1000,energia:energia,material:material};
+     if(anterior && item.ms-anterior.ms<46){
+       if(item.energia>anterior.energia)contatos[contatos.length-1]=item;
+     }else contatos.push(item);
+   });
+   world.addBody(b);return {body:b,geo:geo,frames:[]};
+ });
+ var frames=MAX_FRAMES, quiet=0;
+ for(var step=0;step<=MAX_FRAMES;step++){
+   items.forEach(function(it){var b=it.body,p=b.position,q=b.quaternion;
+     it.frames.push([p.x,p.y,p.z,q.x,q.y,q.z,q.w]);});
+   var stable=items.every(function(it){
+     return it.body.sleepState===C.Body.SLEEPING ||
+       (it.body.velocity.norm2()<.012 && it.body.angularVelocity.norm2()<.021);
+   });
+   quiet=stable?quiet+1:0;
+   if((step>=120 && quiet>=17)||step===MAX_FRAMES){ frames=step; break; }
+   frameAtual=step;world.step(DT);
+ }
+ for(var i=0;i<n;i++){
+   var it=items[i], target=G.faceAlvo(corpos[i]), m=mat(it.body.quaternion), f=top(it.geo,m);
+   it.mapping=symmetry(corpos[i].sides,f.valor,target);
+   // Finish settling a cocked die without changing its already mapped upper face.
+   if(!it.mapping||!it.frames.every(function(frame){return frame.every(Number.isFinite);}))return null;
+   if(dotZ(m,f.normal)<.997){
+     var v=G.aplicarMatriz(m,f.normal);
+     it.correction=new C.Quaternion();
+     it.correction.setFromVectors(new C.Vec3(v[0],v[1],v[2]),new C.Vec3(0,0,1));
+   }
+ }
+ function projetar(ms,cs,width,height){
+   var t=ms>=projetar.duracao ? frames : Math.max(0,Math.min(frames,ms/1000/DT)), at=Math.floor(t), mix=t-at;
+   var scale=Math.min(width/W,height/H);
+   items.forEach(function(it,i){
+     var c=cs[i],p=it.frames[at],q=it.frames[Math.min(frames,at+1)];
+     var sign=p[3]*q[3]+p[4]*q[4]+p[5]*q[5]+p[6]*q[6]<0?-1:1, f=q.map(function(x,j){
+       return p[j]+(x*(j>=3?sign:1)-p[j])*mix;
+     });
+     var s=Math.hypot(f[3],f[4],f[5],f[6]);
+     var raw=new C.Quaternion(f[3]/s,f[4]/s,f[5]/s,f[6]/s);
+     if(it.correction){
+       var k=Math.max(0,(t/frames-.84)/.16);k=k*k*(3-2*k);
+       var fix=new C.Quaternion(it.correction.x*k,it.correction.y*k,it.correction.z*k,1+(it.correction.w-1)*k);
+       fix.normalize(); raw=fix.mult(raw);
+     }
+     c.fisicaMatriz=mul(mat(raw),it.mapping);
+     // The no-WebGL fallback still receives an equivalent visual rotation.
+     var relative=mul(c.fisicaMatriz,transpose(G.orientacaoAlvo(c.sides,G.faceAlvo(c))));
+     c.rotY=Math.asin(Math.max(-1,Math.min(1,-relative[2][0])));
+     c.rotX=Math.atan2(relative[2][1],relative[2][2]);c.angulo=Math.atan2(relative[1][0],relative[0][0]);
+     c.x=width/2+(f[0]-W/2)*scale;c.y=height/2+(f[1]-H/2)*scale;c.r=r*scale;
+     c.fisicaAltura=f[2]*scale;
+     c.alturaVisual=Math.max(0,(f[2]-r*.73)*.77);
+     c.fase=t>=frames?'pousado':'voando';
+   });
+   return t<frames;
+ }
+ projetar.duracao=frames*DT*1000;projetar.contatos=contatos;return projetar;
+}
+global.FrontiersDadosFisica={create:create,symmetry:symmetry,limit:LIMIT,maxDuration:MAX_FRAMES*DT*1000};
+})(typeof window!=='undefined'?window:globalThis);
+

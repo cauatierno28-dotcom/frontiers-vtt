@@ -46,8 +46,13 @@
   var lightRAF = null;                          // tremular da chama (só com luz ativa)
   var pingOn = false, pingDrag = false, pingLast = 0; // pointer efêmero
   var drawOn = false, drawMode = 'pencil', drawColor = null; // desenho/texto
-  var fogOn = false, fogMode = 'reveal', fogBrush = 1, fogDraft = null;
-  var fogShape = 'brush', fogPreview = false, fogSaving = false, fogManualCanvas = null; // névoa manual (mestre)
+  var fogOn = false, fogMode = 'reveal', fogBrush = 38, fogDraft = null, fogCursor = null;
+  var fogShape = 'brush', fogPreview = false, fogManualCanvas = null, fogPaintBase = null, fogPaintKey = null;
+  var fogQueue = [], fogAck = [], fogSaving = false, fogRetry = null, fogRoomKey = '', fogBackoff = 500;
+  var fogRedraw = null, fogOpacity = 55;
+  try { var alphaFog = parseInt(localStorage.getItem('fvtt:fog-opacity'), 10);
+    if (Number.isFinite(alphaFog)) fogOpacity = Math.max(5, Math.min(95, alphaFog)); } catch (_) {}
+
   var drawDraft = null, textDrag = null, erasing = false, textPoint = null;
   var pingEls = {};                             // authorId -> marcador
   try { snap = localStorage.getItem('fvtt:snap') === '1'; } catch (e) {}
@@ -415,97 +420,104 @@
     });
   }
   function nevoaManual() { return S().fog || { on: false, cells: [] }; }
-  function desenharNevoaManual(ctx, r) {
-    var fog = nevoaManual();
-    var draftCells = fogDraft && !fogPreview ? (fogDraft.cells || []) : [];
-    if (!fog.on && !draftCells.length) return;
-    // A névoa manual é um recorte nítido: sem halos vazando para a sala ao lado.
-    var g = grid(), step = g.size * view.scale, half = step / 2;
-    var dpr = ctx.getTransform().a || 1;
-    function addRect(cell) {
-      var x = view.x + cell[0] * view.scale, y = view.y + cell[1] * view.scale;
-      if (x + half < 0 || x - half > r.width || y + half < 0 || y - half > r.height) return;
-      var l = Math.round((x - half) * dpr) / dpr, t = Math.round((y - half) * dpr) / dpr;
-      var right = Math.round((x + half) * dpr) / dpr, bottom = Math.round((y + half) * dpr) / dpr;
-      ctx.rect(l, t, right - l, bottom - t);
-    }
-    var mestre = isMaster() && !fogPreview;
-    ctx.fillStyle = mestre ? 'rgba(16,8,36,.55)' : 'rgb(7,4,18)';
-    ctx.fillRect(0, 0, r.width, r.height);
-    ctx.globalCompositeOperation = 'destination-out';
-    ctx.fillStyle = '#000';
+  function mascaraNevoaCanvas(canvas, r, dpr) {
+    var w = Math.round(r.width * dpr), h = Math.round(r.height * dpr);
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    var ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    return ctx;
+  }
+  function pintarTraçoVetorial(ctx, op) {
+    var p = op.points;
+    if (!p.length) return;
+    var x = function (a) { return view.x + a[0] * view.scale; };
+    var y = function (a) { return view.y + a[1] * view.scale; };
+    ctx.globalCompositeOperation = op.mode === 'hide' ? 'source-over' : 'destination-out';
+    ctx.fillStyle = 'rgb(7,4,18)'; ctx.strokeStyle = ctx.fillStyle;
     ctx.beginPath();
-    (fog.cells || []).forEach(addRect);
-    ctx.fill();
-    if (draftCells.length && fogDraft.mode === 'reveal') {
-      ctx.fillStyle = 'rgba(0,0,0,.78)';
-      ctx.beginPath();
-      draftCells.forEach(addRect);
-      ctx.fill();
+    if (op.kind === 'brush') {
+      var raio = op.radius * view.scale;
+      if (p.length === 1) { ctx.arc(x(p[0]), y(p[0]), raio, 0, Math.PI * 2); ctx.fill(); }
+      else {
+        ctx.lineWidth = raio * 2; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        ctx.moveTo(x(p[0]), y(p[0]));
+        for (var i = 1; i < p.length; i++) ctx.lineTo(x(p[i]), y(p[i]));
+        ctx.stroke();
+      }
+    } else if (p.length > 1) {
+      if (op.kind === 'rect') ctx.rect(x(p[0]), y(p[0]), x(p[1]) - x(p[0]), y(p[1]) - y(p[0]));
+      else if (op.kind === 'circle') {
+        var r = Math.hypot(x(p[1]) - x(p[0]), y(p[1]) - y(p[0]));
+        if (r > 0) ctx.arc(x(p[0]), y(p[0]), r, 0, Math.PI * 2);
+      } else if (op.kind === 'polygon' && p.length >= 3) {
+        ctx.moveTo(x(p[0]), y(p[0]));
+        for (var j = 1; j < p.length; j++) ctx.lineTo(x(p[j]), y(p[j]));
+        ctx.closePath();
+      }
+      ctx.fill('evenodd');
     }
     ctx.globalCompositeOperation = 'source-over';
-    if (draftCells.length && fogDraft.mode === 'hide') {
-      ctx.fillStyle = 'rgba(32,14,56,.65)';
-      ctx.beginPath();
-      draftCells.forEach(addRect);
-      ctx.fill();
-    }
   }
-  function celulasDoPincel(p) {
-    var g = grid(), cells = [], vistos = {};
-    var cx = Math.round((p.x - g.offsetX) / g.size), cy = Math.round((p.y - g.offsetY) / g.size);
-    for (var dx = -fogBrush; dx <= fogBrush; dx++) {
-      for (var dy = -fogBrush; dy <= fogBrush; dy++) {
-        if (Math.hypot(dx, dy) > fogBrush + .35) continue;
-        var cell = [g.offsetX + (cx + dx) * g.size, g.offsetY + (cy + dy) * g.size];
-        var chave = cell[0] + ',' + cell[1];
-        if (!vistos[chave]) { vistos[chave] = 1; cells.push(cell); }
-      }
+  function desenharNevoaManual(ctx, r) {
+    var fog = nevoaManual(), dpr = ctx.getTransform().a || 1;
+    var showDraft = isMaster() && !fogPreview && fogOn;
+    var savedIds = new Set((fog.ops || []).map(function (op) { return op.id; }));
+    var local = showDraft ? fogAck.concat(fogQueue).flatMap(function (batch) { return batch.ops; })
+      .filter(function (op) { return !savedIds.has(op.id); }) : [];
+    if (showDraft && fogDraft && fogDraft.points.length) local.push(fogDraft);
+    if (!fog.on && !local.some(function (op) { return op.mode === 'reveal'; })) return;
+    if (!fogPaintBase) fogPaintBase = document.createElement('canvas');
+    var key = [fog, view.x, view.y, view.scale, grid().size, dpr, r.width, r.height];
+    if (!fogPaintKey || key.some(function (v, i) { return v !== fogPaintKey[i]; })) {
+      var base = mascaraNevoaCanvas(fogPaintBase, r, dpr);
+      base.clearRect(0, 0, r.width, r.height);
+      base.fillStyle = 'rgb(7,4,18)'; base.fillRect(0, 0, r.width, r.height);
+      // Campanhas antigas preservam exatamente as casas descobertas.
+      var step = grid().size * view.scale, half = step / 2;
+      base.globalCompositeOperation = 'destination-out'; base.fillStyle = '#000';
+      base.beginPath();
+      (fog.cells || []).forEach(function (cell) {
+        var x = view.x + cell[0] * view.scale, y = view.y + cell[1] * view.scale;
+        if (x + half < 0 || x - half > r.width || y + half < 0 || y - half > r.height) return;
+        var l = Math.round((x - half) * dpr) / dpr, t = Math.round((y - half) * dpr) / dpr;
+        base.rect(l, t, Math.round((x + half) * dpr) / dpr - l, Math.round((y + half) * dpr) / dpr - t);
+      });
+      base.fill(); base.globalCompositeOperation = 'source-over';
+      (fog.ops || []).forEach(function (op) { pintarTraçoVetorial(base, op); });
+      fogPaintKey = key;
     }
-    return cells;
-  }
-  function adicionarCelulaNevoa(cell) {
-    // Same, rounded world coordinate key as server. Do not send an oversized edit.
-    var x = Math.round(cell[0] * 10) / 10, y = Math.round(cell[1] * 10) / 10;
-    var chave = x + ',' + y;
-    if (x < -20000 || x > 40000 || y < -20000 || y > 40000 || fogDraft.vistos.has(chave)) return;
-    if (fogDraft.cells.length >= 2000) { fogDraft.tooLarge = true; return; }
-    fogDraft.vistos.add(chave); fogDraft.cells.push([x, y]);
-  }
-  function dentroDoPoligono(x, y, pontos) {
-    var dentro = false;
-    for (var i = 0, j = pontos.length - 1; i < pontos.length; j = i++) {
-      var a = pontos[i], b = pontos[j];
-      if ((a.y > y) !== (b.y > y) && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) dentro = !dentro;
+    var pixels = fogPaintBase;
+    if (local.length) {
+      if (!fogManualCanvas) fogManualCanvas = document.createElement('canvas');
+      var preview = mascaraNevoaCanvas(fogManualCanvas, r, dpr);
+      preview.clearRect(0, 0, r.width, r.height);
+      preview.drawImage(fogPaintBase, 0, 0, r.width, r.height);
+      local.forEach(function (op) { pintarTraçoVetorial(preview, op); });
+      pixels = fogManualCanvas;
     }
-    return dentro;
-  }
-  function preencherFormaNevoa(pontos, poligono) {
-    var g = grid(), xs = pontos.map(function (p) { return p.x; }), ys = pontos.map(function (p) { return p.y; });
-    var gx = function (x) { return Math.round((x - g.offsetX) / g.size); };
-    var gy = function (y) { return Math.round((y - g.offsetY) / g.size); };
-    var x0 = gx(Math.min.apply(null, xs)), x1 = gx(Math.max.apply(null, xs));
-    var y0 = gy(Math.min.apply(null, ys)), y1 = gy(Math.max.apply(null, ys));
-    fogDraft.cells = []; fogDraft.vistos.clear();
-    fogDraft.tooLarge = (x1 - x0 + 1) * (y1 - y0 + 1) > (poligono ? 8000 : 2000);
-    if (fogDraft.tooLarge) return;
-    for (var y = y0; y <= y1 && !fogDraft.tooLarge; y++) for (var x = x0; x <= x1 && !fogDraft.tooLarge; x++) {
-      var wx = g.offsetX + x * g.size, wy = g.offsetY + y * g.size;
-      if (!poligono || dentroDoPoligono(wx, wy, pontos)) adicionarCelulaNevoa([wx, wy]);
-    }
+    ctx.save();
+    ctx.globalAlpha = isMaster() && !fogPreview ? fogOpacity / 100 : 1;
+    ctx.drawImage(pixels, 0, 0, r.width, r.height);
+    ctx.restore();
   }
   function refreshFogTools() {
-    var finish = $('#fog-finish'); if (finish) finish.disabled = !(fogDraft && !fogPreview && fogDraft.shape === 'polygon' && fogDraft.points.length >= 3);
-    var shape = $('#fog-shape'), size = $('#fog-size');
+    var finish = $('#fog-finish'); if (finish) finish.disabled = !(fogDraft && !fogPreview && fogDraft.kind === 'polygon' && fogDraft.points.length >= 3);
+    var shape = $('#fog-shape'), size = $('#fog-size'), sizeBox = $('#fog-size-box');
     if (shape) shape.disabled = fogPreview;
-    if (size) { size.hidden = fogShape !== 'brush'; size.disabled = fogPreview; }
-    ['#fog-toggle', '#fog-clear', '[data-fog-mode="reveal"]', '[data-fog-mode="hide"]'].forEach(function (selector) {
-      var btn = $(selector); if (btn) btn.disabled = fogPreview || fogSaving;
+    if (sizeBox) sizeBox.hidden = fogShape !== 'brush';
+    if (size) size.disabled = fogPreview;
+    var sync = $('#fog-sync'), n = fogQueue.length;
+    if (sync) sync.textContent = n ? (fogRetry ? 'Sem conexão · ' : 'Salvando · ') + n : '';
+    ['#fog-toggle', '#fog-clear'].forEach(function (s) {
+      var btn = $(s); if (btn) btn.disabled = fogPreview || fogSaving || n > 0;
     });
+    $$('[data-fog-mode]').forEach(function (b) { b.disabled = fogPreview; });
     var status = $('#fog-hint');
-    if (status) status.textContent = fogPreview ? 'Prévia da névoa só nesta tela. Saia da prévia para editar.' :
+    if (status) status.textContent = fogPreview ? 'Prévia local. Saia da prévia para editar.' :
       fogShape === 'polygon' ? 'Marque 3 ou mais pontos e finalize (Enter).' :
-      fogShape === 'rect' ? 'Arraste entre os cantos da área.' : 'Passe o pincel na área do mapa.';
+      fogShape === 'rect' ? 'Arraste entre os cantos da área.' :
+      fogShape === 'circle' ? 'Arraste do centro até a borda.' : 'Pincel livre · [ e ] mudam o tamanho · Alt inverte';
     var preview = $('#fog-preview');
     if (preview) { preview.classList.toggle('active', fogPreview); preview.setAttribute('aria-pressed', fogPreview); }
     var toggle = $('#fog-toggle');
@@ -514,71 +526,151 @@
       toggle.setAttribute('aria-pressed', nevoaManual().on);
     }
   }
-  function cancelarRascunhoNevoa() { fogDraft = null; refreshFogTools(); drawFog(); }
-  function pintarNevoa(p, comecar) {
-    if (!isMaster() || !fogOn || fogPreview || fogSaving) return;
-    if (!fogDraft) {
-      if (!comecar) return;
-      fogDraft = { mode: fogMode, shape: fogShape, cells: [], vistos: new Set(), start: p, last: p, points: [] };
-    }
-    if (fogDraft.shape === 'polygon') {
-      if (!comecar || fogDraft.points.length >= 48) return;
-      fogDraft.points.push(p);
-      if (fogDraft.points.length >= 3) preencherFormaNevoa(fogDraft.points, true);
-    } else if (fogDraft.shape === 'rect') preencherFormaNevoa([fogDraft.start, p], false);
-    else {
-      var old = fogDraft.last, step = Math.max(1, grid().size * .45);
-      var n = Math.min(2000, Math.max(1, Math.ceil(Math.hypot(p.x - old.x, p.y - old.y) / step)));
-      for (var i = 1; i <= n && !fogDraft.tooLarge; i++) {
-        celulasDoPincel({ x: old.x + (p.x - old.x) * i / n, y: old.y + (p.y - old.y) * i / n })
-          .forEach(adicionarCelulaNevoa);
-      }
-      fogDraft.last = p;
-    }
-    refreshFogTools(); drawFog();
+  function identidadeFilaNevoa() { return (App.roomCode() || '') + ':' + (App.memberId() || ''); }
+  function restaurarFilaNevoa() {
+    var key = identidadeFilaNevoa();
+    if (key === fogRoomKey) return;
+    clearTimeout(fogRetry); fogRetry = null; fogAck = []; fogQueue = []; fogSaving = false;
+    fogRoomKey = key; fogDraft = null; fogCursor = null;
+    try { fogQueue = JSON.parse(localStorage.getItem('fvtt:fog-queue:' + key) || '[]'); }
+    catch (_) { fogQueue = []; }
+    if (!Array.isArray(fogQueue)) fogQueue = [];
+    if (isMaster()) enviarFilaNevoa();
   }
-  function concluirNevoa() {
-    if (!fogDraft || !isMaster() || fogPreview || fogSaving) return;
-    if (fogDraft.tooLarge) { cancelarRascunhoNevoa(); App.toast('Área grande demais; divida em partes menores.'); return; }
-    var antes = nevoaManual(), erase = fogDraft.mode === 'hide';
-    var existentes = new Set((antes.cells || []).map(function (c) { return c.join(','); }));
-    var cells = fogDraft.cells.filter(function (c) { return existentes.has(c.join(',')) === erase; });
-    cancelarRascunhoNevoa();
-    if (!cells.length) return;
-    if (erase && !antes.on) { App.toast('Cubra a mesa com névoa primeiro.'); return; }
-    fogSaving = true;
-    App.api('fog.paint', { cells: cells, erase: erase }).then(function () {
-      registrarDesfazer(erase ? 'esconder área' : 'revelar área', function () {
-        return App.api('fog.paint', { cells: cells, erase: !erase }).then(function () {
-          if (!antes.on && nevoaManual().on) return App.api('fog.set', { on: false });
+  function guardarFilaNevoa() {
+    try {
+      if (fogQueue.length) localStorage.setItem('fvtt:fog-queue:' + fogRoomKey, JSON.stringify(fogQueue));
+      else localStorage.removeItem('fvtt:fog-queue:' + fogRoomKey);
+    } catch (_) { /* fila continua disponível em memória */ }
+  }
+  function nevoaConfirmada() {
+    var ids = new Set((nevoaManual().ops || []).map(function (op) { return op.id; }));
+    fogAck = fogAck.filter(function (batch) { return !batch.ops.every(function (op) { return ids.has(op.id); }); });
+  }
+  function enviarFilaNevoa() {
+    if (fogSaving || fogRetry || !fogQueue.length || !isMaster()) return;
+    var key = fogRoomKey, batch = fogQueue[0];
+    fogSaving = true; refreshFogTools();
+    App.api('fog.edit', { ops: batch.ops }).then(function () {
+      if (fogRoomKey !== key) return;
+      fogQueue.shift(); fogAck.push(batch); guardarFilaNevoa(); nevoaConfirmada();
+      fogBackoff = 500;
+      var ids = batch.ops.map(function (op) { return op.id; });
+      registrarDesfazer(batch.ops[0].mode === 'hide' ? 'cobrir área' : 'revelar área', function () {
+        if (identidadeFilaNevoa() !== key) return Promise.reject(new Error('Outra mesa.'));
+        return App.api('fog.undo', { ids: ids }).then(function () {
+          fogAck = fogAck.filter(function (item) { return item !== batch; });
+          return App.refresh();
         });
       });
-    }).catch(function () { App.toast('Não consegui pintar a névoa.'); }).finally(function () {
+    }).catch(function (e) {
+      if (fogRoomKey !== key) return;
+      if (e.status >= 400 && e.status < 500 && e.status !== 429) {
+        fogQueue.shift(); guardarFilaNevoa(); App.toast(e.message || 'O servidor rejeitou o traço.');
+      } else {
+        fogRetry = setTimeout(function () { fogRetry = null; enviarFilaNevoa(); }, fogBackoff);
+        fogBackoff = Math.min(12000, fogBackoff * 2);
+      }
+    }).finally(function () {
+      if (fogRoomKey !== key) return;
       fogSaving = false; refreshFogTools(); drawFog();
+      if (fogQueue.length) enviarFilaNevoa();
+      else if (fogAck.length) App.refresh().catch(function () {});
     });
   }
+  function ajustarPincelNevoa(value) {
+    fogBrush = Math.max(2, Math.min(512, value));
+    $('#fog-size').value = fogBrush;
+    $('#fog-radius').textContent = fogBrush + ' px';
+    agendarNevoa();
+  }
+  function agendarNevoa() {
+    if (fogRedraw !== null) return;
+    fogRedraw = requestAnimationFrame(function () { fogRedraw = null; drawFog(); });
+  }
+  function cancelarRascunhoNevoa() { fogDraft = null; refreshFogTools(); drawFog(); }
+  function pontoNevoa(p) {
+    return [Math.round(Math.max(-20000, Math.min(40000, p.x)) * 10) / 10,
+      Math.round(Math.max(-20000, Math.min(40000, p.y)) * 10) / 10];
+  }
+  function pintarNevoa(p, comecar, inverter) {
+    if (!isMaster() || !fogOn || fogPreview) return;
+    var point = pontoNevoa(p);
+    if (!fogDraft) {
+      if (!comecar) return;
+      fogDraft = { mode: inverter ? (fogMode === 'hide' ? 'reveal' : 'hide') : fogMode,
+        kind: fogShape, radius: fogBrush, points: [] };
+    }
+    var op = fogDraft;
+    if (op.kind === 'polygon') {
+      if (!comecar || op.points.length >= 256) return;
+      op.points.push(point); refreshFogTools();
+    } else if (op.kind === 'rect' || op.kind === 'circle') {
+      if (!op.points.length) op.points.push(point);
+      else op.points[1] = point;
+    } else {
+      var old = op.points[op.points.length - 1];
+      if (!old || (op.points.length < 61441 && Math.hypot(point[0] - old[0], point[1] - old[1]) >= .3))
+        op.points.push(point);
+      else if (op.points.length >= 61441) op.points[op.points.length - 1] = point;
+    }
+    agendarNevoa();
+  }
+  function concluirNevoa() {
+    if (!fogDraft || !isMaster() || fogPreview) return;
+    var op = fogDraft; fogDraft = null; refreshFogTools();
+    if ((op.kind === 'polygon' && op.points.length < 3) ||
+        ((op.kind === 'rect' || op.kind === 'circle') &&
+          (op.points.length < 2 || op.points[0].join(',') === op.points[1].join(',')))) { drawFog(); return; }
+    if (op.mode === 'hide' && !nevoaManual().on &&
+        !fogQueue.concat(fogAck).some(function (batch) { return batch.ops.some(function (edit) { return edit.mode === 'reveal'; }); })) {
+      App.toast('Cubra a mesa com névoa primeiro.'); drawFog(); return;
+    }
+    var ops = [], uuid = function () {
+      return (window.crypto && crypto.randomUUID) ? crypto.randomUUID() :
+        'fog-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+    };
+    // Compartilhar o último ponto entre trechos mantém uma pincelada longa contínua.
+    for (var i = 0; i < op.points.length; i += 4095) {
+      ops.push(Object.assign({}, op, { id: uuid(), points: op.points.slice(i, i + 4096) }));
+      if (i + 4096 >= op.points.length) break;
+    }
+    fogQueue.push({ ops: ops }); guardarFilaNevoa();
+    drawFog(); enviarFilaNevoa();
+  }
   function desenharGuiaNevoa(ctx) {
-    if (!fogDraft || fogPreview || fogDraft.shape !== 'polygon' || !fogDraft.points.length) return;
+    if (!fogOn || fogPreview || !isMaster()) return;
+    var op = fogDraft;
     ctx.save();
-    ctx.strokeStyle = fogDraft.mode === 'hide' ? '#ff9da8' : '#90efdd';
-    ctx.fillStyle = ctx.strokeStyle; ctx.lineWidth = 2;
-    ctx.beginPath();
-    fogDraft.points.forEach(function (p, i) {
-      var x = view.x + p.x * view.scale, y = view.y + p.y * view.scale;
-      if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
-    });
-    if (fogDraft.points.length >= 3) { ctx.closePath(); ctx.setLineDash([6, 4]); }
-    ctx.stroke();
-    fogDraft.points.forEach(function (p) {
-      ctx.beginPath(); ctx.arc(view.x + p.x * view.scale, view.y + p.y * view.scale, 3, 0, Math.PI * 2); ctx.fill();
-    });
+    if (fogShape === 'brush' && fogCursor) {
+      var centro = fogCursor.point;
+      ctx.beginPath();
+      ctx.arc(view.x + centro.x * view.scale, view.y + centro.y * view.scale,
+        (op ? op.radius : fogBrush) * view.scale, 0, Math.PI * 2);
+      ctx.strokeStyle = '#100b1b'; ctx.lineWidth = 3; ctx.stroke();
+      ctx.strokeStyle = (op ? op.mode === 'hide' : (fogMode === 'hide') !== fogCursor.invert)
+        ? '#ff9da8' : '#90efdd';
+      ctx.lineWidth = 1.3; ctx.stroke();
+    } else if (op && op.kind === 'polygon' && op.points.length) {
+      ctx.strokeStyle = op.mode === 'hide' ? '#ff9da8' : '#90efdd'; ctx.fillStyle = ctx.strokeStyle; ctx.lineWidth = 2;
+      ctx.beginPath();
+      op.points.forEach(function (p, i) {
+        var x = view.x + p[0] * view.scale, y = view.y + p[1] * view.scale;
+        if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+      });
+      if (op.points.length >= 3) { ctx.closePath(); ctx.setLineDash([6, 4]); }
+      ctx.stroke();
+      op.points.forEach(function (p) {
+        ctx.beginPath(); ctx.arc(view.x + p[0] * view.scale, view.y + p[1] * view.scale, 3, 0, Math.PI * 2); ctx.fill();
+      });
+    }
     ctx.restore();
   }
   function setFog(on, mode) {
     fogOn = !!on && isMaster();
     if (mode && mode !== fogMode) { fogMode = mode; fogDraft = null; }
     if (fogOn) { if (measureOn) setMeasure(false); if (pingOn) setPing(false); if (drawOn) setDraw(false); }
-    if (!fogOn) { fogDraft = null; fogPreview = false; }
+    if (!fogOn) { fogDraft = null; fogCursor = null; fogPreview = false; }
     var tools = $('#fog-tools'); if (tools) tools.hidden = !fogOn;
     var btn = $('#fog-btn');
     if (btn) { btn.classList.toggle('active', fogOn); btn.setAttribute('aria-pressed', fogOn); }
@@ -600,27 +692,14 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, r.width, r.height);
     if (S().curtain && !isMaster()) return;
+    // A visão dinâmica não pode apagar os setores cobertos manualmente.
     var fog = nevoaManual();
-    var vision = visionOn() && !S().curtain;
-    // Sem visão dinâmica não há camadas para isolar. Uma cobertura completa
-    // para jogador/prévia também pode ocupar direto o canvas que está na tela.
-    if (!vision || (fog.on && !(fog.cells || []).length && !fogDraft && (!isMaster() || fogPreview))) {
+    var fechado = fog.on && !(fog.cells || []).length && !(fog.ops || []).length;
+    if (fechado && !(isMaster() && (fogQueue.length || fogAck.length || fogDraft || !fogPreview))) {
+      ctx.fillStyle = 'rgb(7,4,18)'; ctx.fillRect(0, 0, r.width, r.height);
+    } else {
+      if (visionOn() && !S().curtain) desenharVisaoDinamica(ctx, r);
       desenharNevoaManual(ctx, r);
-      desenharGuiaNevoa(ctx);
-      return;
-    }
-    // A visão dinâmica não pode recortar a névoa manual já aplicada.
-    desenharVisaoDinamica(ctx, r);
-    if (fog.on || fogDraft) {
-      if (!fogManualCanvas) fogManualCanvas = document.createElement('canvas');
-      if (fogManualCanvas.width !== c.width || fogManualCanvas.height !== c.height) {
-        fogManualCanvas.width = c.width; fogManualCanvas.height = c.height;
-      }
-      var manual = fogManualCanvas.getContext('2d');
-      manual.setTransform(dpr, 0, 0, dpr, 0, 0);
-      manual.clearRect(0, 0, r.width, r.height);
-      desenharNevoaManual(manual, r);
-      ctx.drawImage(fogManualCanvas, 0, 0, r.width, r.height);
     }
     desenharGuiaNevoa(ctx);
   }
@@ -3644,11 +3723,14 @@
   var vfxAtivos = [], vfxRAF = null, vfxAim = null, vfxConfig = {}, vfxRecipe = '';
   try { vfxConfig = JSON.parse(localStorage.getItem('fvtt:vfx-layout') || '{}'); } catch (e) {}
   function vfxStyle() { return window.FrontiersVfxMoldes ? window.FrontiersVfxMoldes.valid(vfxConfig) : null; }
-  function pintarVfx(ctx,v,x,y,size,t,options,style) {
-    if (window.FrontiersVfxMoldes) window.FrontiersVfxMoldes.render(ctx,v,x,y,size,t,options,style);
+  function pintarVfx(ctx,v,x,y,size,t,options,style,destination) {
+    if (window.FrontiersVfxMoldes) window.FrontiersVfxMoldes.render(ctx,v,x,y,size,t,options,style,destination);
     else if (window.FrontiersVfx) window.FrontiersVfx.paint(ctx,v,x,y,size,t,options);
   }
-  function tocarVfx(vfxId, x, y, id, style) {
+  function moldeComDestino(style) {
+    return !!style && ['disparo','feixe','cone','barreira','varredura'].indexOf(style.layout)>=0;
+  }
+  function tocarVfx(vfxId, x, y, id, style, destination) {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
     var v = vfxById(vfxId), seed = Math.random() * 1000;
     if (typeof id === 'string' && id) {
@@ -3656,7 +3738,9 @@
       for (var i = 0; i < id.length; i++) hash = Math.imul(hash ^ id.charCodeAt(i), 16777619);
       seed = (hash >>> 0) / 4294967.296;
     }
-    vfxAtivos.push({ v: v, x: x, y: y, start: performance.now(), seed: seed, style: style || null });
+    var end=moldeComDestino(style) && destination && Number.isFinite(destination.x) && Number.isFinite(destination.y)
+      ? {x:destination.x,y:destination.y} : null;
+    vfxAtivos.push({ v: v, x: x, y: y, start: performance.now(), seed: seed, style: style || null, end:end });
     if (vfxAtivos.length > 12) vfxAtivos.splice(0, vfxAtivos.length - 12);
     if (!vfxRAF) vfxRAF = requestAnimationFrame(desenharVfx);
   }
@@ -3682,11 +3766,14 @@
       if (elapsed >= duration) return false;
       var x = view.x + effect.x * view.scale, y = view.y + effect.y * view.scale;
       var size = Math.min(150, Math.max(23, 63 * view.scale) * Math.sqrt(effect.v.power));
-      var margin = size * (effect.style ? 6.4 : 2.5);
-      if (x < -margin || x > rect.width + margin || y < -margin || y > rect.height + margin) return true;
+      var end=effect.end && {x:view.x+effect.end.x*view.scale,y:view.y+effect.end.y*view.scale};
+      var margin = size * (effect.style ? 6.4 : 2.5), xx=end?end.x:x, yy=end?end.y:y;
+      // Uma origem fora da tela não esconde um disparo que cruza a câmera.
+      if (Math.max(x,xx)<-margin || Math.min(x,xx)>rect.width+margin ||
+          Math.max(y,yy)<-margin || Math.min(y,yy)>rect.height+margin) return true;
       if (renderer) {
         pintarVfx(ctx, effect.v, x, y, size, elapsed / duration,
-          { seed: effect.seed, reducedMotion: motion, reducedQuality: quality },effect.style);
+          { seed: effect.seed, reducedMotion: motion, reducedQuality: quality },effect.style,end);
       } else {
         ctx.save();
         ctx.globalAlpha = 1 - elapsed / duration;
@@ -3749,7 +3836,20 @@
     if (!pluginOn('vfx') || isSpectator()) return '';
     var sel = vfxById(selectedVfxId), lista = vfxList();
     var grupos = [['', 'Todas'], ['novos', 'Novos']].concat(VFX_GROUPS, [['favoritos', 'Favoritos'], ['recentes','Recentes']]);
+    var chosenStyle=vfxStyle(), definitions=window.FrontiersVfxMoldes;
+    var moldLabel=chosenStyle && definitions ? definitions.modes.find(function(m){return m.id===chosenStyle.layout;}).label : 'Impacto';
     return '<section class="hub-section vfx-library"><h3>🎆 Biblioteca de VFX</h3>' +
+      '<div class="vfx-cast-dock" role="group" aria-label="Controles de lançamento de VFX">' +
+      '<div class="vfx-current"><div><small class="muted">' + esc(moldLabel) + '</small><strong>' +
+      sel.icon + ' ' + esc(sel.name) + '</strong></div>' +
+      '<label class="vfx-variant">Variante<select id="vfx-variant">' +
+      VFX_VARIANTS.map(function(row,i) {
+        var id=sel.family+'-'+(i+1);
+        return '<option value="' + id + '"' + (id===sel.id?' selected':'') + '>' + esc(row[0]) + '</option>';
+      }).join('') + '</select></label></div>' +
+      '<div class="hub-row vfx-actions"><button type="button" class="btn" id="hub-vfx-preview">Prévia privada</button>' +
+      '<button type="button" class="btn primary" id="hub-vfx-play">Lançar na mesa</button>' +
+      '<button type="button" class="btn" id="hub-vfx-aim">Mirar no mapa</button></div></div>' +
       '<p class="muted vfx-intro">32 bases × 8 moldes = 256 combinações. ' + VFX_LIBRARY.length + ' efeitos em ' + VFX_FAMILIES.length +
       ' famílias. Efeitos são visuais; não mudam a iluminação nem revelam áreas escondidas.</p>' +
       '<div class="vfx-filters"><label>Categoria<select id="vfx-group">' +
@@ -3769,15 +3869,10 @@
       }).join('') : '<p class="muted vfx-empty">' +
         (vfxGroup === 'favoritos' && !vfxBusca ? 'Marque um efeito como favorito para encontrá-lo aqui.' : 'Nenhum efeito corresponde. Tente outra busca ou categoria.') +
         '</p>') + '</div>' +
-      '<div class="vfx-current"><div><small class="muted">Efeito selecionado</small><strong>' +
-      sel.icon + ' ' + esc(sel.name) + '</strong></div>' +
-      '<button type="button" class="btn" id="hub-vfx-fav" aria-pressed="' + (vfxFavs.indexOf(sel.id) >= 0) + '">' +
+      '<div class="hub-row"><button type="button" class="btn" id="hub-vfx-fav" aria-pressed="' + (vfxFavs.indexOf(sel.id) >= 0) + '">' +
       (vfxFavs.indexOf(sel.id) >= 0 ? '⭐ Favorito' : '☆ Favoritar') + '</button></div>' +
       vfxWorkshopHtml() + '<canvas id="vfx-preview-canvas" aria-hidden="true"></canvas>' +
-      '<div class="hub-row vfx-actions"><button type="button" class="btn" id="hub-vfx-preview">👁 Prévia só para mim</button>' +
-      '<button type="button" class="btn primary" id="hub-vfx-play">Lançar na mesa</button>' +
-      '<button type="button" class="btn" id="hub-vfx-aim">Mirar no mapa</button></div>' +
-      '<p class="muted vfx-intro">Lançar usa o token selecionado ou o centro da visão. Mirar permite tocar o ponto ou arrastar para dar direção.</p>' +
+      '<p class="muted vfx-intro">Lançar usa o token selecionado ou o centro. Em moldes direcionais, arraste da origem até o destino exato. A prévia não aparece para os outros.</p>' +
       '<div class="hub-row"><button type="button" class="btn ghost" id="hub-vfx-quality" aria-pressed="' +
       (vfxQualidade === 'reduzida') + '">Qualidade reduzida' + (vfxQualidade === 'reduzida' ? ': ligada' : ': desligada') +
       '</button></div></section>';
@@ -3844,7 +3939,16 @@
       vfxGroup = ev.target.value;
       vfxRebuild('#vfx-group', false);
     });
-    on('hub-vfx-preview', 'click', function () { previewSelectedVfx(true); });
+    on('vfx-variant','change',function(ev){
+      if(!vfxCatalog[ev.target.value]) return;
+      selectedVfxId=ev.target.value;vfxRecipe='';
+      try {localStorage.setItem('fvtt:vfx',selectedVfxId);}catch(e){}
+      vfxRebuild('#vfx-variant',true);previewSelectedVfx(false);
+    });
+    on('hub-vfx-preview', 'click', function () {
+      var c=$('#vfx-preview-canvas');if(c)c.scrollIntoView({block:'nearest'});
+      previewSelectedVfx(true);
+    });
     on('hub-vfx-fav', 'click', function () {
       var i = vfxFavs.indexOf(selectedVfxId);
       if (i >= 0) vfxFavs.splice(i, 1); else vfxFavs.push(selectedVfxId);
@@ -3872,17 +3976,20 @@
         vfxRecipe='';var recipeSelect=$('#vfx-recipe');if(recipeSelect)recipeSelect.value='';
         try { localStorage.setItem('fvtt:vfx-layout',JSON.stringify(state)); } catch (e) {}
         var tip=$('#vfx-layout-help'), defs=window.FrontiersVfxMoldes;
-        if (tip && defs) tip.textContent=defs.modes.find(function(m){return m.id===state.layout;}).help;
+        if (tip && defs) {
+          var mold=defs.modes.find(function(m){return m.id===state.layout;});
+          if(mold){tip.textContent=mold.help;var label=$('.vfx-cast-dock .vfx-current small');if(label)label.textContent=mold.label;}
+        }
         previewSelectedVfx(false);
       });
     });
     on('hub-vfx-play', 'click', function () { soltarVfx(selectedVfxId,vfxAtSelection(),vfxStyle()); });
     on('hub-vfx-aim','click',armVfxAim);
   }
-  function soltarVfx(id,target,style) {
-    var payload=target.tokenId ? {vfxId:id,tokenId:target.tokenId} :
-      {vfxId:id,x:Math.round(target.x),y:Math.round(target.y)};
+  function soltarVfx(id,target,style,destination) {
+    var payload=target.tokenId ? {vfxId:id,tokenId:target.tokenId} : {vfxId:id,x:target.x,y:target.y};
     if(style)payload.style=style;
+    if(destination && moldeComDestino(style))payload.destination=destination;
     return App.api('vfx.play',payload).then(function(){
       vfxRecentes=[id].concat(vfxRecentes.filter(function(old){return old!==id;})).slice(0,16);
       try { localStorage.setItem('fvtt:vfx-recentes',JSON.stringify(vfxRecentes)); } catch(e) {}
@@ -3898,7 +4005,11 @@
     openDrawer(null);
     vfxAim={style:vfxStyle(),id:selectedVfxId,start:null,end:null,pointer:null};
     $('#stage').classList.add('vfx-aiming');
-    $('#vfx-aim-help').hidden=false;
+    var help=$('#vfx-aim-help'), message=help.querySelector('[role="status"]');
+    if(message)message.textContent=moldeComDestino(vfxAim.style)
+      ? 'Arraste da origem ao destino. Um toque usa a direção do molde.'
+      : 'Toque onde o efeito vai aparecer.';
+    help.hidden=false;
     $('#vfx-aim-cancel').focus({preventScroll:true});
   }
   function cancelarMiraVfx() {
@@ -3911,18 +4022,15 @@
     var aim=vfxAim;if(!aim||aim.pointer!==ev.pointerId)return;
     if (ev.type!=='pointerup') {cancelarMiraVfx();return;}
     var p=screenToWorld(ev.clientX,ev.clientY), dx=p.x-aim.start.x,dy=p.y-aim.start.y;
-    if(Math.hypot(dx,dy)>7/view.scale){
-      aim.style.angle=(Math.atan2(dy,dx)*180/Math.PI+360)%360;
-      var base=Math.min(150,Math.max(23,63*view.scale)*Math.sqrt(vfxById(aim.id).power));
-      aim.style.reach=Math.max(.8,Math.min(4,Math.hypot(dx,dy)*view.scale/base));
-    }
+    var destination=moldeComDestino(aim.style) && Math.hypot(dx,dy)*view.scale>7 ? p : null;
     cancelarMiraVfx();
-    soltarVfx(aim.id,aim.start,aim.style);
+    var shortcut=$('#quick-fx');if(shortcut && !shortcut.hidden)shortcut.focus({preventScroll:true});
+    soltarVfx(aim.id,aim.start,aim.style,destination);
   }
   function wireVfxEvents() {
     window.addEventListener('frontiers:vfx', function (ev) {
       var d = ev.detail || {};
-      if (d.vfxId) tocarVfx(d.vfxId, +d.x || 0, +d.y || 0, d.id, d.style);
+      if (d.vfxId) tocarVfx(d.vfxId, +d.x || 0, +d.y || 0, d.id, d.style, d.destination);
     });
   }
 
@@ -6229,7 +6337,7 @@
       if (fogOn && !fogPreview && pts.length === 1) {
         ev.preventDefault(); // não deixe o navegador iniciar seleção/arraste nativo
         panStart = null; tapStart = null;
-        pintarNevoa(screenToWorld(ev.clientX, ev.clientY), true);
+        pintarNevoa(screenToWorld(ev.clientX, ev.clientY), true, ev.altKey);
       } else if (pingOn && pts.length === 1) {
         pingDrag = true; panStart = null; tapStart = null;
         enviarPing(screenToWorld(ev.clientX, ev.clientY));
@@ -6280,8 +6388,17 @@
         if (ambienceSrc && $('#ambience-audio').paused) $('#ambience-audio').play().catch(function () {});
       }
     });
+    stage.addEventListener('pointerleave', function () {
+      if (fogCursor) { fogCursor = null; agendarNevoa(); }
+    });
     stage.addEventListener('pointermove', function (ev) {
-      if (fogDraft && fogDraft.shape !== 'polygon' && pointers[ev.pointerId]) {
+      if (fogOn && !fogPreview && fogShape === 'brush') {
+        fogCursor = { point: screenToWorld(ev.clientX, ev.clientY), invert: ev.altKey };
+        agendarNevoa();
+      }
+      if (fogDraft && fogDraft.kind !== 'polygon' && pointers[ev.pointerId]) {
+        var coalesced = fogDraft.kind === 'brush' && ev.getCoalescedEvents ? ev.getCoalescedEvents() : [];
+        coalesced.forEach(function (e) { pintarNevoa(screenToWorld(e.clientX, e.clientY), false); });
         pintarNevoa(screenToWorld(ev.clientX, ev.clientY), false);
       }
       if (pingDrag && pointers[ev.pointerId]) {
@@ -6343,8 +6460,10 @@
       }
       if (fogOn && !fogPreview && pointers[ev.pointerId]) {
         delete pointers[ev.pointerId];
-        if (fogDraft && fogDraft.shape !== 'polygon') {
-          if (ev.type === 'pointerup') concluirNevoa(); else cancelarRascunhoNevoa();
+        if (ev.pointerType === 'touch') fogCursor = null;
+        if (fogDraft && fogDraft.kind !== 'polygon') {
+          if (ev.type === 'pointerup') { pintarNevoa(screenToWorld(ev.clientX, ev.clientY), false); concluirNevoa(); }
+          else cancelarRascunhoNevoa();
         }
         return;
       }
@@ -6413,7 +6532,10 @@
           String(ev.key).toLowerCase() === 'z') { // Ctrl+Z / Cmd+Z
         ev.preventDefault(); voltar(); return;
       }
-      if (!digitando && ev.key === 'Enter' && fogDraft && fogDraft.shape === 'polygon' &&
+      if (!digitando && fogOn && !fogPreview && fogShape === 'brush' && (ev.key === '[' || ev.key === ']')) {
+        ev.preventDefault(); ajustarPincelNevoa(fogBrush + (ev.key === '[' ? -4 : 4)); return;
+      }
+      if (!digitando && ev.key === 'Enter' && fogDraft && fogDraft.kind === 'polygon' &&
           fogDraft.points.length >= 3 && !(alvo && alvo.closest && alvo.closest('button'))) {
         ev.preventDefault(); concluirNevoa(); return;
       }
@@ -6448,6 +6570,7 @@
     // Reocultar é urgente tanto em uma atualização isolada de névoa como
     // em um snapshot de reconexão. O mapa inteiro ainda pode esperar o RAF.
     if (state && !$('#table').hidden) {
+      if (isMaster()) { restaurarFilaNevoa(); nevoaConfirmada(); }
       var mascara = [state.code, state.fog, state.map, state.curtain, state.walls, state.doors, state.vision];
       if (reason === 'fog' || !ultimaMascara || mascara.some(function (value, i) { return value !== ultimaMascara[i]; })) {
         drawFog();
@@ -6563,10 +6686,15 @@
     $$('[data-fog-mode]').forEach(function (b) {
       wireNavButton(b, function () { setFog(true, b.getAttribute('data-fog-mode')); });
     });
-    wireNavButton($('#fog-size'), function () {
-      fogBrush = fogBrush >= 3 ? 0 : fogBrush + 1;
-      $('#fog-size').textContent = ['•', '●', '⬤', '⬢'][fogBrush];
-      App.toast('Pincel da névoa: ' + ['pequeno', 'médio', 'grande', 'enorme'][fogBrush] + '.');
+    $('#fog-size').addEventListener('input', function (ev) { ajustarPincelNevoa(+ev.target.value); });
+    $('#fog-opacity').value = fogOpacity;
+    $('#fog-opacity').addEventListener('input', function (ev) {
+      fogOpacity = +ev.target.value;
+      try { localStorage.setItem('fvtt:fog-opacity', fogOpacity); } catch (_) {}
+      drawFog();
+    });
+    window.addEventListener('online', function () {
+      clearTimeout(fogRetry); fogRetry = null; enviarFilaNevoa();
     });
     $('#fog-shape').addEventListener('change', function (ev) {
       fogShape = ev.target.value; cancelarRascunhoNevoa();
@@ -6577,14 +6705,14 @@
       fogPreview = !fogPreview; fogDraft = null; setFog(true);
     });
     wireNavButton($('#fog-toggle'), function () {
-      if (!isMaster() || fogPreview || fogSaving) return;
+      if (!isMaster() || fogPreview || fogSaving || fogQueue.length) return;
       cancelarRascunhoNevoa();
       App.act('fog.set', { on: !nevoaManual().on }, 'Não consegui mexer na névoa.')
         .then(function () { App.toast(nevoaManual().on ? 'Névoa ligada.' : 'Névoa desligada.'); })
         .catch(function () {});
     });
     wireNavButton($('#fog-clear'), function () {
-      if (!isMaster() || fogPreview || fogSaving) return;
+      if (!isMaster() || fogPreview || fogSaving || fogQueue.length) return;
       cancelarRascunhoNevoa();
       if (!confirm('Apagar a névoa inteira e o explorado?')) return;
       App.act('fog.clear', {}, 'Não consegui apagar a névoa.').catch(function () {});

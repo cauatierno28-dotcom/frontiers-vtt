@@ -25,20 +25,31 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = process.env.PUBLIC_DIR
   ? path.resolve(process.env.PUBLIC_DIR)
   : path.join(ROOT, "public");
-// Persistência: DATA_DIR explícito vence; sem ele, volume da Railway
-// montado em /data é usado automaticamente (sala NÃO pode sumir em
-// deploy/reinício); por último, ./data local.
-const DATA_DIR = process.env.DATA_DIR
-  ? path.resolve(process.env.DATA_DIR)
-  : fs.existsSync("/data")
-    ? "/data"
-    : path.join(ROOT, "data");
+// Por compatibilidade, um banco legado já presente continua sendo aberto.
+// Não mudar de diretório silenciosamente só porque um novo volume foi anexado.
+const LOCAL_DATA_DIR = path.join(ROOT, "data");
+const RAILWAY_MOUNT = process.env.RAILWAY_VOLUME_MOUNT_PATH &&
+  path.isAbsolute(process.env.RAILWAY_VOLUME_MOUNT_PATH)
+  ? path.resolve(process.env.RAILWAY_VOLUME_MOUNT_PATH) : null;
+function arquivoDados(dir) { return path.join(dir, "frontiers-v2.json"); }
+const OLD_MOUNT = "/data";
+const legacyDir = [OLD_MOUNT, LOCAL_DATA_DIR].find((dir) => fs.existsSync(arquivoDados(dir)));
+const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR)
+  : legacyDir ?? RAILWAY_MOUNT ?? (fs.existsSync(OLD_MOUNT) ? OLD_MOUNT : LOCAL_DATA_DIR);
 const DATA_DIR_ORIGEM = process.env.DATA_DIR ? "env"
-  : DATA_DIR === "/data" ? "volume /data" : "local ./data";
-let loadError = null;   // diagnóstico: arquivo ilegível vira backup, nunca some
+  : RAILWAY_MOUNT === DATA_DIR ? "volume Railway"
+    : DATA_DIR === OLD_MOUNT ? "volume /data" : "local ./data";
+function dentroDoVolume(dir, mount) {
+  if (!mount) return false;
+  const rel = path.relative(mount, dir);
+  return rel === "" || (!path.isAbsolute(rel) && rel !== ".." && !rel.startsWith(".." + path.sep));
+}
+let loadError = null;
+let storageBlocked = process.env.FRONTIERS_REQUIRE_PERSISTENT === "1" &&
+  (!dentroDoVolume(DATA_DIR, RAILWAY_MOUNT) || !fs.existsSync(RAILWAY_MOUNT));
 let roomsLoaded = 0;
 let lastSavedAt = null;
-const DATA_FILE = path.join(DATA_DIR, "frontiers-v2.json");
+const DATA_FILE = arquivoDados(DATA_DIR);
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
 const VERSION = "1.0.0";
@@ -174,16 +185,22 @@ function persistir() {
       rooms: [...rooms.values()],
       accounts: [...accounts.values()],
     });
+    if (storageBlocked) throw new Error("persistência protegida");
     await fsp.mkdir(DATA_DIR, { recursive: true });
     const tmp = `${DATA_FILE}.tmp-${process.pid}-${crypto.randomBytes(4).toString("hex")}`;
-    const fh = await fsp.open(tmp, "w");
     try {
-      await fh.writeFile(dados);
-      await fh.sync();
-    } finally {
-      await fh.close();
+      const fh = await fsp.open(tmp, "wx", 0o600);
+      try {
+        await fh.writeFile(dados);
+        await fh.sync();
+      } finally {
+        await fh.close();
+      }
+      await fsp.rename(tmp, DATA_FILE);
+    } catch (err) {
+      await fsp.unlink(tmp).catch(() => {});
+      throw err;
     }
-    await fsp.rename(tmp, DATA_FILE);
     // fsync do diretório (best effort: nem todo FS aceita)
     try {
       const dh = await fsp.open(DATA_DIR, "r");
@@ -215,13 +232,25 @@ function carregar() {
   let bruto;
   try {
     bruto = fs.readFileSync(DATA_FILE, "utf8");
-  } catch {
-    return; // sem arquivo: começa limpo
+  } catch (err) {
+    if (err.code !== "ENOENT") {
+      storageBlocked = true;
+      loadError = "arquivo_inacessivel";
+      console.error("[frontiers] armazenamento bloqueado: não conseguiu ler o banco.");
+    }
+    return;
   }
   try {
     const dados = JSON.parse(bruto);
     if (!isObj(dados) || dados.format !== FORMAT || !Array.isArray(dados.rooms)) {
       throw new Error("formato desconhecido");
+    }
+    const codigos = new Set();
+    for (const entry of dados.rooms) {
+      if (!isObj(entry) || !str(entry.code, 32) || !str(entry.hostKey, 128) ||
+          !Array.isArray(entry.members) || codigos.has(entry.code))
+        throw new Error("registro de sala inválido ou repetido");
+      codigos.add(entry.code);
     }
     for (const conta of Array.isArray(dados.accounts) ? dados.accounts : []) {
       const normalizada = normalizarConta(conta);
@@ -270,16 +299,13 @@ function carregar() {
     }
     roomsLoaded = rooms.size;
   } catch (err) {
-    // NUNCA sobrescrever arquivo ilegível: guarda backup com carimbo e
-    // avisa no health/log. Sala salva não some em silêncio.
-    loadError = String(err && err.message || err);
-    try {
-      const backup = `${DATA_FILE}.bak-${Date.now()}`;
-      fs.renameSync(DATA_FILE, backup);
-      console.error(`[frontiers] dados ilegíveis (${loadError}); backup em ${backup}`);
-    } catch (e2) {
-      console.error(`[frontiers] dados ilegíveis (${loadError}) e backup falhou: ${e2.message}`);
-    }
+    // Não renomeia nem sobrescreve um banco não reconhecido. Nenhum POST
+    // pode converter uma falha de leitura em um banco novo e vazio.
+    accounts.clear();
+    rooms.clear();
+    storageBlocked = true;
+    loadError = "arquivo_invalido";
+    console.error("[frontiers] armazenamento bloqueado: " + (err?.message || "banco inválido"));
   }
 }
 
@@ -885,6 +911,30 @@ function propsPara(member, room) {
     .filter((prop) => propVisivel(member, room, prop)).map(clone);
 }
 
+const FOG_MAX_OPS = 1024;
+const FOG_MAX_POINTS = 100000;
+function normalizarTraçoNevoa(raw) {
+  const id = raw?.id;
+  if (typeof id !== "string" || !/^[a-zA-Z0-9_-]{8,80}$/.test(id) ||
+      !["reveal", "hide"].includes(raw?.mode)) return null;
+  const kind = raw.kind;
+  if (!["brush", "rect", "circle", "polygon"].includes(kind) || !Array.isArray(raw.points)) return null;
+  const min = kind === "brush" ? 1 : kind === "polygon" ? 3 : 2;
+  const max = kind === "brush" ? 4096 : kind === "polygon" ? 256 : 2;
+  if (raw.points.length < min || raw.points.length > max) return null;
+  const points = [];
+  for (const p of raw.points) {
+    if (!Array.isArray(p) || p.length !== 2 || p.some((n) => typeof n !== "number")) return null;
+    const x = coordenadaMapa(p[0]), y = coordenadaMapa(p[1]);
+    if (x === null || y === null) return null;
+    points.push([x, y]);
+  }
+  const radius = raw.radius;
+  if (kind === "brush" && (typeof radius !== "number" || !Number.isFinite(radius) || radius < 2 || radius > 512)) return null;
+  return { id, mode: raw.mode, kind, points,
+    ...(kind === "brush" ? { radius: Math.round(radius * 10) / 10 } : {}) };
+}
+
 function normalizarNevoa(bruto) {
   if (!isObj(bruto)) return { on: false, cells: [] };
   const vistas = new Set(); const cells = [];
@@ -897,7 +947,15 @@ function normalizarNevoa(bruto) {
     vistas.add(chave); cells.push([x, y]);
     if (cells.length >= 20000) break;
   }
-  return { on: !!bruto.on, cells };
+  const ops = [], ids = new Set();
+  let total = 0;
+  for (const raw of Array.isArray(bruto.ops) ? bruto.ops : []) {
+    const op = normalizarTraçoNevoa(raw);
+    if (!op || ids.has(op.id)) continue;
+    if (ops.length >= FOG_MAX_OPS || total + op.points.length > FOG_MAX_POINTS) break;
+    ids.add(op.id); ops.push(op); total += op.points.length;
+  }
+  return { on: !!bruto.on, cells, ...(ops.length ? { ops } : {}) };
 }
 
 // Diário duplo: resumo do mestre é da mesa; nota pessoal é só do autor —
@@ -2029,7 +2087,7 @@ const ACOES_MESTRE = new Set([
   "handout.remove", "secret.add", "secret.reveal", "secret.remove",
   "weather", "music", "ambience", "calendar", "journal.summary", "public", "kick",
   "initiative.next", "initiative.clear", "initiative.call", "initiative.rollNpcs", "initiative.timer",
-  "groupRoll.call", "groupRoll.rollNpcs", "groupRoll.close", "groupRoll.clear", "fog.set", "fog.paint", "fog.clear", "clock.add", "clock.set", "clock.remove",
+  "groupRoll.call", "groupRoll.rollNpcs", "groupRoll.close", "groupRoll.clear", "fog.set", "fog.paint", "fog.edit", "fog.undo", "fog.clear", "clock.add", "clock.set", "clock.remove",
   "macro.confirm", "macro.reject", "shop.add", "shop.remove", "plugin.set", "plugin.enableAll", "ability.confirm", "ability.reject", "ambush.reveal", "bestiary.add", "bestiary.remove", "bestiary.spawn", "worldmap.set", "worldmap.region.add", "worldmap.region.remove", "worldmap.region.open", "campaign.export", "campaign.import",
 ]);
 
@@ -3436,6 +3494,44 @@ function aplicarAcao(room, member, type, payload) {
       return { resposta: { fog: clone(room.fog) }, evento: "fog",
         montar: (m) => cortinaPara(m) ? pingCortina() : { fog: clone(room.fog) } };
     }
+    case "fog.edit":
+    case "fog.undo": { // operações vetoriais ordenadas e atômicas; só mestre
+      const fog = normalizarNevoa(room.fog);
+      const ops = fog.ops || [];
+      let patch;
+      if (type === "fog.undo") {
+        const ids = payload.ids;
+        if (!Array.isArray(ids) || !ids.length || ids.length > 16 ||
+            ids.some((id) => typeof id !== "string" || !/^[a-zA-Z0-9_-]{8,80}$/.test(id)))
+          throw bad("Traço da névoa inválido.");
+        const removidos = new Set(ids);
+        fog.ops = ops.filter((op) => !removidos.has(op.id));
+        patch = { remove: ids };
+      } else {
+        const bruto = payload.ops;
+        if (!Array.isArray(bruto) || !bruto.length || bruto.length > 16) throw bad("Envie de 1 a 16 traços.");
+        const byId = new Map(ops.map((op) => [op.id, op]));
+        const add = [];
+        for (const item of bruto) {
+          const op = normalizarTraçoNevoa(item);
+          if (!op) throw bad("Traço da névoa inválido.");
+          const existing = byId.get(op.id);
+          if (existing) {
+            if (JSON.stringify(existing) !== JSON.stringify(op)) throw bad("Identificador de névoa já usado.");
+            continue;
+          }
+          byId.set(op.id, op); add.push(op);
+        }
+        fog.ops = ops.concat(add);
+        if (fog.ops.length > FOG_MAX_OPS || fog.ops.reduce((n, op) => n + op.points.length, 0) > FOG_MAX_POINTS)
+          throw bad("Esta mesa chegou ao limite de edição vetorial da névoa. Limpe a máscara para começar outra.");
+        if (add.some((op) => op.mode === "reveal")) fog.on = true;
+        patch = { add, on: fog.on };
+      }
+      room.fog = fog;
+      return { resposta: {}, evento: "fog",
+        montar: (m) => cortinaPara(m) ? pingCortina() : { fogPatch: patch } };
+    }
     case "fog.clear": { // só mestre
       room.fog = { on: false, cells: [] };
       return { resposta: { fog: clone(room.fog) }, evento: "fog",
@@ -4795,9 +4891,19 @@ function aplicarAcao(room, member, type, payload) {
             !Number.isFinite(o.reach) || o.reach < .8 || o.reach > 4) throw bad("Molde visual inválido.");
         style = {layout:o.layout,tint:o.tint,scale:o.scale,angle:o.angle,reach:o.reach};
       }
+      let destination;
+      if (payload.destination !== undefined) {
+        const d = payload.destination;
+        if (!style || !["disparo","feixe","cone","barreira","varredura"].includes(style.layout) ||
+            !isObj(d) || !Number.isFinite(d.x) || !Number.isFinite(d.y) ||
+            d.x < -20000 || d.x > 40000 || d.y < -20000 || d.y > 40000 ||
+            Math.hypot(d.x - x, d.y - y) < .01) throw bad("Destino visual inválido.");
+        destination = { x: d.x, y: d.y };
+      }
       ultimoVfx.set(chaveVfx, agoraVfx);
       const vfx = { id: uid(), vfxId, x, y, tokenId: tokenId || null,
-        authorId: member.id, authorName: member.name, secret: secreto, createdAt: now(), ...(style ? { style } : {}) };
+        authorId: member.id, authorName: member.name, secret: secreto, createdAt: now(),
+        ...(style ? { style } : {}), ...(destination ? { destination } : {}) };
       return { resposta: { vfx }, evento: "vfx",
         montar: (m) => (secreto && !ehMestre(m)) || cortinaPara(m) ? null : { vfx } };
     }
@@ -4929,6 +5035,9 @@ function vagas(room) {
 }
 
 async function rotaApi(req, res, url, partes) {
+  if (req.method === "POST" && storageBlocked) {
+    throw new HttpError(503, "Salvamento indisponível. Avise o responsável pelo Frontiers; nenhum dado foi substituído.", "storage_blocked");
+  }
   // GET /api/health
   if (partes.length === 2 && partes[1] === "health" && req.method === "GET") {
     return responderJson(res, 200, {
@@ -4937,6 +5046,7 @@ async function rotaApi(req, res, url, partes) {
         dataDir: DATA_DIR, origin: DATA_DIR_ORIGEM,
         fileExists: fs.existsSync(DATA_FILE),
         roomsLoaded, loadError, lastSavedAt, dirty,
+        writeProtected: storageBlocked, usingDeclaredVolume: dentroDoVolume(DATA_DIR, RAILWAY_MOUNT),
       },
     });
   }

@@ -342,7 +342,11 @@
 
   // Espaço normalizado. Apenas o ID oficial alimenta o movimento, nunca o resultado.
   // Todos usam os mesmos passos de 1/90 s, inclusive na prévia e com FPS diferentes.
-  function lancamento(id, quantidade) {
+  function duracaoLancamento(projetar) { return projetar.duracao || 1900; }
+  function lancamento(id, quantidade, corposFisicos) {
+    if (corposFisicos && global.FrontiersDadosFisica) {
+      try { var real = global.FrontiersDadosFisica.create(id, corposFisicos); if (real) return real; } catch (_) {}
+    }
     var seed = 2166136261;
     for (var i = 0; i < id.length; i++) seed = Math.imul(seed ^ id.charCodeAt(i), 16777619);
     function random() {
@@ -560,6 +564,62 @@
   var SVG_FECHAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
   var SVG_LIXEIRA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>';
 
+  var volumeImpacto = 28, audioDados = null, ultimoContato = 0;
+  try {
+    var salvoVolume = localStorage.getItem('fvtt:dice-impact');
+    if (salvoVolume !== null && /^\d{1,3}$/.test(salvoVolume)) volumeImpacto = Math.min(100, Number(salvoVolume));
+  } catch (_) {}
+  function prepararSomDados() {
+    if (!volumeImpacto) return;
+    var Audio = global.AudioContext || global.webkitAudioContext;
+    if (!Audio) return;
+    try {
+      if (!audioDados) audioDados = new Audio();
+      if (audioDados.state === 'suspended') audioDados.resume().catch(function () {});
+    } catch (_) {}
+  }
+  function tocarContato(info) {
+    var ctxAudio = audioDados;
+    if (!ctxAudio || ctxAudio.state !== 'running' || !volumeImpacto) return;
+    var t=ctxAudio.currentTime;
+    if (t-ultimoContato < .046) return;
+    ultimoContato=t;
+    var perfil={ madeira:[145,.065], resina:[235,.05], vidro:[670,.095], pedra:[113,.061],
+      ferro:[361,.105], cobre:[478,.082] }[info.material] || [226,.058];
+    var f=perfil[0]*(.88+Math.min(1,info.energia)*.29);
+    try {
+      var osc=ctxAudio.createOscillator(), vol=ctxAudio.createGain(), filtro=ctxAudio.createBiquadFilter();
+      filtro.type='lowpass'; filtro.frequency.value=perfil[0]*4.1;
+      osc.type=(info.material==='vidro'||info.material==='cobre')?'triangle':'sine';
+      osc.frequency.setValueAtTime(f,t);osc.frequency.exponentialRampToValueAtTime(f*.43,t+perfil[1]);
+      vol.gain.setValueAtTime(.001,t);
+      vol.gain.exponentialRampToValueAtTime(Math.max(.002,volumeImpacto/100*info.energia*.38),t+.006);
+      vol.gain.exponentialRampToValueAtTime(.001,t+perfil[1]);
+      osc.connect(filtro);filtro.connect(vol);vol.connect(ctxAudio.destination);
+      osc.start(t);osc.stop(t+perfil[1]+.008);
+      osc.onended=function(){osc.disconnect();filtro.disconnect();vol.disconnect();};
+    }catch(_){}
+  }
+  function contatosDoQuadro(projetar, cursor, elapsed) {
+    var lista=projetar.contatos || [], ultimo;
+    while (cursor.indice < lista.length && lista[cursor.indice].ms<=elapsed) {
+      var item=lista[cursor.indice++];
+      if(elapsed-item.ms<90 && (!ultimo||item.energia>ultimo.energia))ultimo=item;
+    }
+    if(ultimo)tocarContato(ultimo);
+  }
+  var selecoesAnteriores=[], dadosOrdem=[];
+  function guardarSelecao() {
+    selecoesAnteriores.push({selecao:Object.assign({},estado.selecao),modifier:estado.modifier,
+      advantage:estado.advantage,label:estado.label,exploding:estado.exploding,ordem:dadosOrdem.slice()});
+    if(selecoesAnteriores.length>20)selecoesAnteriores.shift();
+  }
+  function desfazerSelecao() {
+    var a=selecoesAnteriores.pop();if(!a)return;
+    estado.selecao=a.selecao;estado.modifier=a.modifier;estado.advantage=a.advantage;
+    estado.label=a.label;estado.exploding=a.exploding;dadosOrdem=a.ordem;aoMudarSelecao();
+  }
+
   var els = {};
   var construido = false;
 
@@ -709,10 +769,12 @@
     els.skins.hidden = true;
     els.skins.setAttribute('role', 'group');
     els.skins.setAttribute('aria-label', 'Skins dos dados');
-    els.skins.innerHTML = '<p class="dados-popup-nota" style="margin:0 0 10px">Prévia de cores, não de resultados. O tema muda só a aparência dos dados.</p>' +
+    els.skins.innerHTML = '<p class="dados-popup-nota" style="margin:0 0 10px">Prévia de materiais, não de resultados. Aparência, peso visual e som não mudam as chances.</p>' +
       '<div class="dados-modo-linha">' +
         '<button type="button" class="dados-modo-opcao" data-modo="bandeja">🎲 Bandeja</button>' +
         '<button type="button" class="dados-modo-opcao" data-modo="mapa">🗺️ Sobre o mapa</button></div>' +
+      '<label class="dados-volume">Volume dos impactos <input class="dados-volume-controle" type="range" min="0" max="100" step="1" value="' +
+      volumeImpacto + '"></label>' +
       '<div class="dados-colecao-filtros" role="group" aria-label="Categoria de dados">' +
       [['todos','Todos'],['classicos','Clássicos'],['especiais','Especiais'],['originais','Originais']].map(function (cat) {
         return '<button type="button" data-colecao="' + cat[0] + '" aria-pressed="' + (cat[0] === 'todos') + '">' + cat[1] + '</button>';
@@ -722,6 +784,11 @@
           sk.luz + ',' + sk.base + ' 58%,' + sk.sombra + ');border-color:' + sk.borda +
           ';color:' + sk.numero + '">◇</span><span>' + sk.nome + '</span></button>';
       }).join('') + '</div>';
+    els.skins.querySelector('.dados-volume-controle').addEventListener('input',function(e){
+      volumeImpacto=Number(e.target.value);
+      try{localStorage.setItem('fvtt:dice-impact',String(volumeImpacto));}catch(_){}
+      prepararSomDados();
+    });
     var linha = el('form', 'dados-expressao');
     var campo = el('input');
     campo.type = 'text';
@@ -822,7 +889,15 @@
     els.modMenos.addEventListener('click', function () { definirModificador(estado.modifier - 1); });
     els.modMais.addEventListener('click', function () { definirModificador(estado.modifier + 1); });
     document.addEventListener('keydown', function (e) {
-      if (!estado.aberto) return;
+      if (!estado.aberto || e.defaultPrevented || e.isComposing) return;
+      var target=e.target;
+      if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+      if (!estado.rolando && !e.repeat && !e.altKey && !e.shiftKey && e.key==='Backspace' && !e.ctrlKey && !e.metaKey) {
+        var lados=dadoMaisRecente();if(lados){e.preventDefault();removerDado(lados);}return;
+      }
+      if(!estado.rolando && !e.repeat && !e.altKey && !e.shiftKey && (e.ctrlKey||e.metaKey) && String(e.key).toLowerCase()==='z'){
+        e.preventDefault();e.stopImmediatePropagation();desfazerSelecao();return;
+      }
       if (e.key === 'Escape') {
         if (!els.popup.hidden) els.popup.hidden = true; else fechar();
       }
@@ -890,6 +965,7 @@
       }
       if (!corpo || corpo.amostra) return;
       pouso = null;
+      corpo.fisicaMatriz = null; corpo.fisicaAltura = null;
       arrasto = { corpo: corpo, pointer: e.pointerId, dx: corpo.x - x, dy: corpo.y - y,
         ultimoX: x, ultimoY: y, ultimoT: performance.now(), vx: 0, vy: 0 };
       corpo.fase = 'arrastando';
@@ -963,15 +1039,21 @@
   function adicionarDado(sides) {
     if (estado.rolando) return;
     if (totalSelecionado() >= MAX_DADOS) { toast('Máximo de ' + MAX_DADOS + ' dados por rolagem.'); return; }
+    guardarSelecao();dadosOrdem.push(sides);
     estado.selecao[sides] = (estado.selecao[sides] || 0) + 1;
     aoMudarSelecao();
   }
   function removerDado(sides) {
     if (estado.rolando || !estado.selecao[sides]) return;
+    guardarSelecao();var pos=dadosOrdem.lastIndexOf(sides);if(pos>=0)dadosOrdem.splice(pos,1);
     estado.selecao[sides] -= 1;
     if (!estado.selecao[sides]) delete estado.selecao[sides];
     if (!estado.selecao[20]) estado.advantage = null;
     aoMudarSelecao();
+  }
+  function dadoMaisRecente() {
+    for(var i=dadosOrdem.length-1;i>=0;i--)if(estado.selecao[dadosOrdem[i]])return dadosOrdem[i];
+    var resto=selecaoAtual();return resto.length?resto[resto.length-1].sides:null;
   }
   function aoMudarSelecao() {
     els.detalhe.textContent = '';
@@ -983,6 +1065,7 @@
   }
   function limpar() {
     if (estado.rolando) return;
+    guardarSelecao();dadosOrdem=[];
     estado.selecao = {};
     estado.modifier = 0;
     estado.advantage = null;
@@ -1182,7 +1265,7 @@
     ctx = els.canvas.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (!voo && !arrasto) {
-      if (pouso) pouso(2000, estado.corpos, largura, altura);
+      if (pouso) pouso(duracaoLancamento(pouso), estado.corpos, largura, altura);
       else distribuir(estado.corpos, largura, altura);
     }
     desenhar(performance.now());
@@ -1484,6 +1567,24 @@
     ctx.restore();
   }
 
+  function desenharParesPercentuais(ctxLocal, corpos, larguraLocal, alturaLocal) {
+    if(corpos.length>18)return;
+    var grupos=new Map();
+    corpos.forEach(function(c){if(c.par&&!c.coberto&&!grupos.has(c.par))grupos.set(c.par,grupos.size+1);});
+    if(!grupos.size)return;
+    ctxLocal.save();
+    ctxLocal.textAlign='center';ctxLocal.textBaseline='middle';
+    corpos.forEach(function(c){
+      if(!c.par||c.coberto||c.fase!=='pousado')return;
+      var x=Math.max(28,Math.min(larguraLocal-28,c.x)), y=c.y+c.r*.80+14;
+      if(y>alturaLocal-12)y=Math.max(12,c.y-c.r*.77-14);
+      var txt='P'+grupos.get(c.par)+(c.parte==='dezenas'?' · 10×':' · 1×');
+      ctxLocal.font='700 10px system-ui';var w=ctxLocal.measureText(txt).width+10;
+      ctxLocal.fillStyle=c.parte==='dezenas'?'#302448':'#1d3a36';
+      ctxLocal.fillRect(x-w/2,y-8,w,16);ctxLocal.fillStyle='#f5edfc';ctxLocal.fillText(txt,x,y+.5);
+    });
+    ctxLocal.restore();
+  }
   function desenhar(agora) {
     if (!ctx || !largura) return;
     var mostrandoPrevia = estado.corpos.length > 0 && estado.corpos.every(function (d) { return d.previa; });
@@ -1504,7 +1605,7 @@
       ctx.fillStyle = 'rgba(0,0,0,' + (0.52 - c.alturaVisual * 0.22) + ')';
       ctx.fill();
     });
-    var tempo = voo && !movimentoReduzido() ? Math.min(1.65, (agora - voo.inicio) / 1000) : 0;
+    var tempo = voo && !movimentoReduzido() ? Math.min(duracaoLancamento(voo.projetar), agora - voo.inicio) / 1000 : 0;
     if (materiais) materiais.aura(ctx, estado.corpos, tempo);
     var usouGl = false;
     if (global.FrontiersDados3D && els.canvasGl) {
@@ -1514,6 +1615,7 @@
     }
     if (els.canvasGl) els.canvasGl.style.display = usouGl ? '' : 'none';
     if (!usouGl) estado.corpos.forEach(function (c) { desenharCorpo(c, agora); });
+    desenharParesPercentuais(ctx,estado.corpos,largura,altura);
 
   }
 
@@ -1604,6 +1706,7 @@
     var dt = Math.min(0.033, Math.max(0.001, (agora - estado.ultimoQuadro) / 1000 || 0.016));
     estado.ultimoQuadro = agora;
     var movendo = voo ? voo.projetar(agora - voo.inicio, estado.corpos, largura, altura) : passoFisica(dt, agora);
+    if(voo)contatosDoQuadro(voo.projetar,voo.contato,agora-voo.inicio);
     if (!movendo) voo = null;
     desenhar(agora);
     if (movendo) {
@@ -1626,10 +1729,10 @@
   }
   function arremessar(corpos, id) {
     estado.corpos = corpos;
-    pouso = lancamento(String(id), corpos.length);
+    pouso = lancamento(String(id), corpos.length, corpos);
     var animar = estado.aberto && !movimentoReduzido() && corpos.length <= 62;
-    voo = animar ? { inicio: performance.now(), projetar: pouso } : null;
-    pouso(animar ? 0 : 2000, corpos, largura, altura);
+    voo = animar ? { inicio: performance.now(), projetar: pouso, contato:{indice:0} } : null;
+    pouso(animar ? 0 : duracaoLancamento(pouso), corpos, largura, altura);
     desenhar(performance.now());
     if (animar) iniciarLaco();
   }
@@ -1643,8 +1746,9 @@
       planos.forEach(function (d) {
         var o = orientacaoFinal(d.sides, d.value);
         if (d.sides === 100) {
+          var par = corpos.length + 1;
           o.corpos.forEach(function (parte) {
-            corpos.push({ sides: 10, rotulo: parte.rotulo, parte: parte.tipo, valor: d.value,
+            corpos.push({ sides: 10, rotulo: parte.rotulo, parte: parte.tipo, par: par, valor: d.value,
               dropped: !!d.dropped, critico: o.critico, falha: o.falha });
           });
         } else {
@@ -1685,6 +1789,7 @@
   }
 
   function rolarInterno(selecao, opts) {
+    prepararSomDados();
     construir();
     minhaSkin();
     var noMapa = estado.modo === 'mapa';
@@ -1766,9 +1871,9 @@
         if (noMapa) {
           return mostrarNoMapa(registroVisivel, selecao).then(function () {
             estado.corpos = corposDoRegistro(registroVisivel, selecao);
-            pouso = lancamento(String(roll.id), estado.corpos.length);
+            pouso = lancamento(String(roll.id), estado.corpos.length, estado.corpos);
             if (largura && altura) {
-              pouso(2000, estado.corpos, largura, altura);
+              pouso(duracaoLancamento(pouso), estado.corpos, largura, altura);
               if (estado.aberto) desenhar(performance.now());
             }
             return concluir();
@@ -1820,7 +1925,7 @@
     els.popup.hidden = true;
     document.body.classList.remove('dados-aberto');
     if (estado.raf) { cancelAnimationFrame(estado.raf); estado.raf = 0; }
-    if (voo) voo.projetar(2000, estado.corpos, largura, altura);
+    if (voo) voo.projetar(duracaoLancamento(voo.projetar), estado.corpos, largura, altura);
     voo = arrasto = null;
     /* Fechar no meio do voo não cancela a rolagem oficial já pedida:
      * ao reabrir, os dados aparecem pousados no valor do servidor. */
@@ -1834,6 +1939,7 @@
    * Mesmo corpo 3D e mesma regra: face de cima = resultado oficial.
    * Evento já vem filtrado do servidor (reservada/cega não vazam). */
   var vistos = new Map(), mapaEls, atual;
+  var filaMapa = [], pendentesMapa = new Map();
   function garantirOverlayMapa() {
     if (mapaEls) return mapaEls;
     var wrap = el('div', 'dados-mapa-overlay');
@@ -1848,7 +1954,7 @@
     document.body.appendChild(wrap);
     registro.addEventListener('click', function () {
       if (!atual) return;
-      if (!atual.remoto) { esconderMapa(); return; }
+      if (!atual.remoto) { esconderMapa(); avancarMapa(); return; }
       atual.mini = !atual.mini;
       atual.desenhar(performance.now());
     });
@@ -1867,7 +1973,27 @@
     mapaEls.wrap.hidden = true;
     velho.terminar();
   }
+  function avancarMapa() {
+    if (!filaMapa.length || atual) return;
+    var proximo = filaMapa.shift();
+    pendentesMapa.delete(proximo.roll.id);
+    tocarNoMapa(proximo.roll, proximo.selecao, proximo.remoto).then(proximo.resolve, proximo.resolve);
+  }
   function mostrarNoMapa(roll, selecaoPedida, remoto) {
+    if (!roll || !roll.id) return Promise.resolve();
+    if (vistos.has(roll.id)) return vistos.get(roll.id);
+    if (pendentesMapa.has(roll.id)) return pendentesMapa.get(roll.id);
+    if (!atual || (atual.fim && !filaMapa.length)) return tocarNoMapa(roll, selecaoPedida, remoto);
+    // Keep the visible roll intact; history can still carry overflow.
+    if (filaMapa.length >= 4) { revelar(roll); return Promise.resolve(); }
+    var resolver;
+    var promessa = new Promise(function (resolve) { resolver = resolve; });
+    pendentesMapa.set(roll.id, promessa);
+    marcarAnimando(roll);
+    filaMapa.push({roll:roll,selecao:selecaoPedida,remoto:remoto,resolve:resolver});
+    return promessa;
+  }
+  function tocarNoMapa(roll, selecaoPedida, remoto) {
     if (!roll || !roll.id) return Promise.resolve();
     if (vistos.has(roll.id)) return vistos.get(roll.id);
     var corpos = corposDoRegistro(roll, selecaoPedida || []);
@@ -1875,8 +2001,8 @@
     var item = formatarHistorico(roll);
     esconderMapa();
     var ov = garantirOverlayMapa();
-    var projetar = lancamento(String(roll.id), corpos.length);
-    var inicio = performance.now(), reduzir = movimentoReduzido(), resolver;
+    var projetar = lancamento(String(roll.id), corpos.length, corpos);
+    var inicio = performance.now(), reduzir = movimentoReduzido(), resolver, contato={indice:0};
     var pronto = new Promise(function (resolve) { resolver = resolve; });
     vistos.set(roll.id, pronto);
     if (vistos.size > 128) vistos.delete(vistos.keys().next().value);
@@ -1910,7 +2036,8 @@
         width: W+'px', height: H+'px'
       });
       H = Math.max(1,H - (mini ? 48 : 68));
-      var movendo = projetar(reduzir ? 2000 : agora-inicio, corpos, W, H);
+      var movendo = projetar(reduzir ? duracaoLancamento(projetar) : agora-inicio, corpos, W, H);
+      if(!reduzir)contatosDoQuadro(projetar,contato,agora-inicio);
       var ratio = Math.min(window.devicePixelRatio || 1, 2);
       var cv = ov.canvas;
       cv.style.height = ov.gl.style.height = H+'px';
@@ -1919,7 +2046,7 @@
       var local = cv.getContext('2d');
       local.setTransform(ratio,0,0,ratio,0,0);
       local.clearRect(0,0,W,H);
-      var tempo = reduzir || !movendo ? 0 : Math.min(1.65, (agora - inicio) / 1000);
+      var tempo = reduzir || !movendo ? 0 : Math.min(duracaoLancamento(projetar), agora - inicio) / 1000;
       if (materiais) materiais.aura(local, corpos, tempo);
       var glOk = false;
       try {
@@ -1939,11 +2066,14 @@
         try { ctx = local; corpos.forEach(function (c) { desenharCorpo(c, agora); }); }
         finally { ctx = anterior; }
       }
+      desenharParesPercentuais(local,corpos,W,H);
       if (movendo) cena.raf = requestAnimationFrame(quadro);
       else {
         terminar();
         clearTimeout(cena.timer);
-        cena.timer = setTimeout(function () { if (atual === cena) esconderMapa(); }, 4200);
+        cena.timer = setTimeout(function () {
+          if (atual === cena) { esconderMapa(); avancarMapa(); }
+        }, filaMapa.length ? 550 : 4200);
       }
     }
     quadro(inicio);

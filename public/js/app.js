@@ -309,9 +309,20 @@
       try {
         var d = JSON.parse(ev.data);
         if (!state || !d) return;
+        if (d.revision != null && state.revision != null && d.revision < state.revision) return;
         if (d.curtain && !d.fog) { refreshState().catch(function () {}); return; }
-        if (!d.fog) return;
-        state = Object.assign({}, state, { fog: d.fog,
+        var fog = d.fog;
+        if (!fog && d.fogPatch) {
+          var atual = state.fog || { on: false, cells: [] };
+          var remove = new Set(d.fogPatch.remove || []);
+          var ops = new Map((atual.ops || []).filter(function (op) { return !remove.has(op.id); })
+            .map(function (op) { return [op.id, op]; }));
+          (d.fogPatch.add || []).forEach(function (op) { if (!ops.has(op.id)) ops.set(op.id, op); });
+          fog = Object.assign({}, atual, { ops: Array.from(ops.values()),
+            on: typeof d.fogPatch.on === 'boolean' ? d.fogPatch.on : atual.on });
+        }
+        if (!fog) return;
+        state = Object.assign({}, state, { fog: fog,
           revision: d.revision != null ? d.revision : state.revision });
         listeners.slice().forEach(function (fn) { try { fn(state, 'fog'); } catch (e) {} });
       } catch (e) {}

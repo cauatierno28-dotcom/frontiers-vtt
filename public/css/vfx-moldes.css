@@ -1,5 +1,17 @@
 .vfx-workshop{border:1px solid #493867;border-radius:12px;padding:12px;background:linear-gradient(136deg,#211936,#171426);display:grid;gap:8px}
 .vfx-workshop-title{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:6px}
+.vfx-cast-dock{position:sticky;top:0;z-index:4;border:1px solid #5c4582;border-radius:12px;
+ background:#211731;padding:.45rem .55rem;box-shadow:0 3px 11px rgba(8,4,16,.36)}
+.vfx-cast-dock .vfx-current{margin:0;gap:.55rem}
+.vfx-cast-dock .vfx-current>div{min-width:0}
+.vfx-cast-dock .vfx-current strong{overflow-wrap:anywhere}
+.vfx-variant{display:grid;gap:.08rem;flex:none;margin:0!important;font-size:.73rem;color:#e3d5f9}
+.vfx-variant select{min-height:38px;padding:.2rem .3rem;font-size:.82rem}
+.vfx-cast-dock .vfx-actions{margin:.35rem 0 0;grid-template-columns:repeat(3,minmax(0,1fr));gap:.3rem}
+.vfx-cast-dock .vfx-actions .btn{min-width:0;min-height:44px;padding:.27rem;font-size:clamp(.66rem,2.7vw,.82rem);line-height:1.16}
+.vfx-library #vfx-preview-canvas{scroll-margin-block:6rem 1rem}
+@media(max-width:400px){.vfx-cast-dock{padding:.37rem}.vfx-cast-dock .vfx-current strong{font-size:.82rem}}
+
 .vfx-workshop-title small{color:#d6c5ef;font-size:.72rem}
 .vfx-workshop-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 10px}
 .vfx-workshop-grid label{display:grid;gap:2px;min-width:0;font-size:.79rem;color:#ddd0f6}

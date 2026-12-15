@@ -26,3 +26,8 @@
 }
 
 #stage.fogging { user-select: none; -webkit-user-select: none; touch-action: none; }
+
+#fog-tools .fog-setting { flex: 1 1 7rem; min-width: 7rem; display: grid; gap: .12rem; font-size: .78rem; color: #eee4ff; padding: .2rem; }
+#fog-tools .fog-setting[hidden], #fog-sync:empty { display: none; }
+#fog-tools .fog-setting input { width: 100%; min-width: 0; min-height: 26px; accent-color: #bf9df4; }
+#fog-sync { flex-basis: 100%; color: #ffe1a0; text-align: center; }
