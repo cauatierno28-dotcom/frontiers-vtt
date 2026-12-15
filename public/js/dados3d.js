@@ -444,6 +444,7 @@
     return String(face.valor);
   }
   function rotacao(corpo) {
+    if (corpo.fisicaMatriz) return corpo.fisicaMatriz;
     var alvo = orientacaoAlvo(corpo.sides, faceAlvo(corpo));
     var giro = matrizEuler(corpo.rotX || 0, corpo.rotY || 0, corpo.angulo || 0);
     var tilt = corpo.previa ? .23 : .105;
@@ -491,8 +492,9 @@
         rot[0][2], rot[1][2], rot[2][2]
       ]);
       gl.uniformMatrix3fv(estado.loc.rot, false, rotGL);
-      var escala = corpo.r * (1 + (corpo.alturaVisual || 0) * 0.18);
-      gl.uniform3f(estado.loc.centro, corpo.x, corpo.y, 0);
+      var real = corpo.fisicaMatriz;
+      var escala = corpo.r * (real ? 1 : 1 + (corpo.alturaVisual || 0) * 0.18);
+      gl.uniform3f(estado.loc.centro, corpo.x, corpo.y - (real ? corpo.alturaVisual * corpo.r * .36 : 0), real ? corpo.fisicaAltura : 0);
       gl.uniform1f(estado.loc.escala, escala);
       gl.uniform1f(estado.loc.alfa, corpo.dropped ? 0.38 : 1);
       var geo = geometria(corpo.sides);

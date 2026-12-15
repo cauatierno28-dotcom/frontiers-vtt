@@ -2354,7 +2354,7 @@ async function main() {
       !qaRecuperada.sheets[pronta.memberId] && qaRecuperada.initiative.turnId === null);
     await derrubar(servidor.proc);
 
-    // --- formato antigo/desconhecido no volume: começa limpo -------------------
+    // --- formato desconhecido no volume: protege o original -------------------
     const dataVelho = path.join(tmp, "data-velho");
     await fsp.mkdir(dataVelho, { recursive: true });
     await fsp.writeFile(path.join(dataVelho, "frontiers-v2.json"),
@@ -2362,10 +2362,12 @@ async function main() {
     servidor = await subirServidor(dataVelho, publicDir);
     base = servidor.base;
     const health3 = await req(base, "GET", "/api/health");
-    check("formato desconhecido é ignorado (começa limpo, sem migrar)",
-      health3.status === 200 && health3.json.rooms === 0);
+    check("formato desconhecido bloqueia alterações sem migrar",
+      health3.status === 200 && health3.json.rooms === 0 && health3.json.persistence.writeProtected);
     const nova = await req(base, "POST", "/api/rooms", { name: "Nova" });
-    check("servidor limpo cria sala normalmente", nova.status === 201);
+    check("arquivo ilegível é preservado e não aceita novas gravações", nova.status === 503 &&
+      nova.json.code === "storage_blocked" &&
+      JSON.parse(await fsp.readFile(path.join(dataVelho, "frontiers-v2.json"), "utf8")).salas[0].code === "VELHA1");
     await derrubar(servidor.proc);
 
     // --- erro de gravação: recuperável, sem caminho interno -------------------
@@ -2374,9 +2376,9 @@ async function main() {
     servidor = await subirServidor(arquivoNoLugar, publicDir);
     base = servidor.base;
     const semGravar = await req(base, "POST", "/api/rooms", { name: "Sem gravar" });
-    check("erro de gravação responde 500 recuperável sem caminho interno",
-      semGravar.status === 500 && semGravar.json.code === "persist_failed" &&
-      semGravar.json.retryable === true && !semGravar.texto.includes(tmp),
+    check("erro de acesso bloqueia a escrita sem expor caminho na mensagem",
+      semGravar.status === 503 && semGravar.json.code === "storage_blocked" &&
+      !semGravar.texto.includes(tmp),
       semGravar.texto);
     const health4 = await req(base, "GET", "/api/health");
     check("sala que não gravou não fica fantasma", health4.json.rooms === 0);

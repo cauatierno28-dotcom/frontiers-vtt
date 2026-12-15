@@ -38,7 +38,7 @@
       ctx.strokeStyle='hsl('+color+' 95% 84%)';ctx.lineWidth=width;ctx.stroke();
     }finally{ctx.restore();}
   }
-  function render(ctx, effect, x,y,size,t,options,style){
+  function render(ctx, effect, x,y,size,t,options,style,destination){
     var engine=global.FrontiersVfx;
     if(!engine)return;
     if(!style){engine.paint(ctx,effect,x,y,size,t,options);return;}
@@ -47,6 +47,17 @@
     var color=v.tint==='original'?(effect.baseHue||257):pal.hue;
     var effectColored=v.tint==='original'?effect:Object.assign({},effect,{castHue:pal.hue});
     var a=v.angle/180*Math.PI, z=size*v.scale, D=size*v.reach;
+    var exact=false, span=0;
+    if (destination && Number.isFinite(destination.x) && Number.isFinite(destination.y) &&
+        ['disparo','feixe','cone','barreira','varredura'].indexOf(v.layout)>=0) {
+      var dx=destination.x-x,dy=destination.y-y;
+      span=Math.hypot(dx,dy);
+      if (span>.01) {
+        exact=true; a=Math.atan2(dy,dx); D=span;
+        if(v.layout==='barreira'){ x+=dx/2;y+=dy/2;a-=Math.PI/2;D=span/.8; }
+        if(v.layout==='varredura')D=span/.60;
+      }
+    }
     var fade=1-phase(t,.72,1);
     function place(px,py,s,f,tag,opacity){
       if(f<0||f>=1||s<=0||opacity<=0)return;
@@ -66,7 +77,14 @@
     }
     if(options.reducedMotion) {
       place(0,0,z*.82,.33,0,.9);
-      if(v.layout==='feixe'||v.layout==='disparo'||v.layout==='barreira')
+      if(exact && v.layout==='barreira'){
+        beam(0,-D*.4,0,D*.4,fade*.64,Math.max(1,1.3*v.scale));
+        place(0,-D*.4,z*.44,.33,1,.82);place(0,D*.4,z*.44,.33,2,.82);
+      }else if(exact && ['feixe','disparo','cone','varredura'].indexOf(v.layout)>=0){
+        var end=v.layout==='varredura'?D*.60:D;
+        beam(0,0,end,0,fade*.58,Math.max(1,1.3*v.scale));
+        place(end,0,z*.51,.33,1,.82);
+      }else if(v.layout==='feixe'||v.layout==='disparo'||v.layout==='barreira')
         beam(0,0,D*.7,0,fade*.54,Math.max(1,1.3*v.scale));
       return;
     }
@@ -111,7 +129,7 @@
     }
     if(v.layout==='barreira'){
       for(var b=0;b<4;b++){
-        var offset=(b-1.5)*D*.25, age=(t-b*.063)/.78;
+        var offset=(b-1.5)*D*(exact ? .8/3 : .25), age=(t-b*.063)/.78;
         place(0,offset,z*.51,age,b,.84);
       }
       beam(0,-D*.40,0,D*.40,phase(t,.13,.4)*fade*.60,2*v.scale);

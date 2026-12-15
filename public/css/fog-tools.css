@@ -26,3 +26,20 @@
 }
 
 #stage.fogging { user-select: none; -webkit-user-select: none; touch-action: none; }
+
+#fog-tools .fog-setting { flex: 1 1 7rem; min-width: 7rem; display: grid; gap: .12rem; font-size: .78rem; color: #eee4ff; padding: .2rem; }
+#fog-tools .fog-setting[hidden], #fog-sync:empty { display: none; }
+#fog-tools .fog-setting input { width: 100%; min-width: 0; min-height: 26px; accent-color: #bf9df4; }
+#fog-sync { flex-basis: 100%; color: #ffe1a0; text-align: center; }
+
+#fog-regions { flex: 1 0 100%; min-width: 0; max-width: 100%; padding-inline: .25rem; }
+#fog-regions[hidden], #fog-region-armed[hidden] { display: none; }
+#fog-region-form, #fog-region-armed { display: flex; gap: .38rem; align-items: center; }
+#fog-region-form input { flex: 1 1 auto; width: 0; min-width: 7rem; min-height: 44px; padding-inline: .6rem; color: #f0e6ff; background: #211838; border: 1px solid var(--line); border-radius: .6rem; }
+#fog-region-form button { flex: none; }
+#fog-region-armed { justify-content: space-between; font-size: .8rem; color: #96efde; }
+#fog-region-list { display: grid; list-style: none; gap: .24rem; margin: .35rem 0 0; max-height: min(22vh, 10rem); overflow: auto; padding: 0 .2rem .1rem 0; }
+#fog-region-list li { display: flex; gap: .22rem; align-items: center; }
+#fog-region-list button { padding-inline: .45rem; flex-shrink: 0; }
+#fog-region-list .fog-region-title { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; color: #f0e6ff; }
+#fog-region-list small { display: block; color: #cdb5ef; }
