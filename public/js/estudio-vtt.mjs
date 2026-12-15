@@ -36,20 +36,20 @@ function fixture(canvas,recipe,t){
  c.restore();
 }
 function mount(root,bridge){
- if(mounted&&mounted.root===root&&root.firstElementChild===mounted.section){mounted.refreshLibrary();return;}
+ if(mounted&&mounted.root===root&&mounted.key===key()&&root.firstElementChild===mounted.section){mounted.refreshLibrary();return;}
  if(mounted?.raf)cancelAnimationFrame(mounted.raf);
  mounted?.cleanup?.();
  const state=profile();
  const section=h('section','pw-studio');
  const header=h('header','pw-studio-head');
- header.append(h('span','pw-studio-kicker','CÂMARA ARCANA • ESTÚDIO IA'),h('h3','', 'Descreva a magia. Veja no mapa.'),h('p','pw-muted','A direção cinematográfica já está no Estúdio. Você só precisa dizer o que acontece.'));
+ header.append(h('span','pw-studio-kicker','FRONTIERS • ESTÚDIO VFX'),h('h3','', 'Descreva a magia. Veja no mapa.'),h('p','pw-muted','A direção cinematográfica já está no Estúdio. Você só precisa dizer o que acontece.'));
  const form=h('form','pw-studio-form');
  const input=h('textarea');input.rows=3;input.maxLength=900;input.placeholder='Quero uma magia em que dois chicotes elétricos acertam um inimigo.';input.value=state.idea;input.setAttribute('aria-label','Descreva seu VFX');
  const actions=h('div','pw-row');
- const gen=h('button','btn pw-primary','Gerar com IA');gen.type='submit';gen.disabled=true;
+ const gen=h('button','btn pw-primary','Criar efeito');gen.type='submit';gen.disabled=true;
  const example=button('Testar dois chicotes',()=>setRecipe(doubleWhip,'Exemplo pronto · não usa IA',true));
  actions.append(gen,example);form.append(input,actions);
- const cap=h('p','pw-muted','Verificando a conexão da IA…');
+ const cap=h('p','pw-muted','Verificando a sessão…');
  const plate=h('div','pw-plate pw-studio-plate'),canvas=h('canvas');canvas.setAttribute('aria-label','Prévia privada da magia');
  const replay=button('▶ Repetir',()=>play());replay.disabled=!state.recipe;
  plate.append(canvas,replay);
@@ -68,7 +68,7 @@ function mount(root,bridge){
  const saved=h('select');saved.setAttribute('aria-label','Receitas do Estúdio guardadas');
  const feedback=h('p','pw-muted');feedback.role='status';feedback.setAttribute('aria-live','polite');
  const library=h('section','pw-studio-library');
- const libraryTitle=h('h4','pw-studio-name','Biblioteca de VFX');
+ const libraryTitle=h('h4','pw-studio-name','Meus efeitos e efeitos da mesa');
  const libraryScope=h('select');libraryScope.setAttribute('aria-label','Tipo de biblioteca de VFX');
  libraryScope.append(new Option('Da mesa','table'),new Option('Minha biblioteca','personal'));
  const picker=h('select');picker.setAttribute('aria-label','Efeitos da biblioteca de VFX');
@@ -143,7 +143,7 @@ function mount(root,bridge){
  window.addEventListener('frontiers:studio-library',libUpdate);
  const offAccount=App.onAccount?.(libUpdate);
 
- mounted={root,section,raf:0,refreshLibrary:fetchLibrary,cleanup(){window.removeEventListener('frontiers:studio-library',libUpdate);offAccount?.();}};
+ mounted={root,section,key:state.id,raf:0,refreshLibrary:fetchLibrary,cleanup(){window.removeEventListener('frontiers:studio-library',libUpdate);offAccount?.();}};
  function notice(s){feedback.textContent=s;}
  function savedList(){saved.replaceChildren(new Option('Receitas guardadas neste navegador…',''));state.saved.forEach((r,i)=>saved.append(new Option(r.name,String(i))));saved.hidden=!state.saved.length;}
  saved.addEventListener('change',()=>{if(saved.value!==''&&state.saved[+saved.value])setRecipe(state.saved[+saved.value],'Receita guardada',true);});
@@ -170,18 +170,19 @@ function mount(root,bridge){
  }
  function availability(){
   const a=state.availability;
-  gen.disabled=!a?.available||state.busy;
-  if(a)cap.textContent=a.available?'A IA recebe só a descrição. A prévia é privada até você decidir mostrar.':!a.verified?'Entre de novo na mesa pra confirmar a sessão. Você ainda pode testar o exemplo.':'Geração com IA não habilitada para esta mesa. O exemplo é grátis e roda localmente.';
+  gen.disabled=(!a?.available&&!a?.localAvailable)||state.busy;
+  gen.textContent=a?.available?'Criar com IA':'Criar efeito';
+  if(a)cap.textContent=a.available?'A IA recebe só a descrição. A animação fica na prévia até você enviar.':!a.verified?'Entre novamente na mesa para confirmar sua sessão. Você ainda pode ver a prévia do exemplo.':'Modo rápido: cria com os modelos do Estúdio, sem IA e sem chave. Descreva o gesto e o elemento.';
  }
  input.addEventListener('input',()=>{state.idea=input.value;});
  form.addEventListener('submit',async e=>{
-   e.preventDefault();if(state.busy||!state.availability?.available)return;
+   e.preventDefault();if(state.busy||!state.availability?.available&&!state.availability?.localAvailable)return;
    const idea=input.value.trim();if(idea.length<5){notice('Escreva o que a magia faz.');input.focus();return;}
    state.busy=true;availability();notice('Criando a coreografia…');
    try{
-     const result=await App.api('studio.generate',{idea});
+     const result=await App.api(state.availability.available?'studio.generate':'studio.create',{idea});
      if(key()!==state.id)return;
-     setRecipe(result.recipe,'Gerado pela IA',true);notice('Receita guardada na mesa. A animação só vai ao mapa quando você decidir.');
+     setRecipe(result.recipe,result.local?'Criado no modo rápido':'Gerado pela IA',true);notice('Receita guardada na mesa. A animação só vai ao mapa quando você decidir.');
      if(result.entry){libraryScope.value='table';await fetchLibrary(result.entry.id);}
    }catch(err){notice(err.message||'Não consegui gerar agora.');}
    finally{state.busy=false;availability();}
@@ -189,4 +190,4 @@ function mount(root,bridge){
  availability();refresh();fetchLibrary();fixture(canvas,state.recipe,state.recipe?state.recipe.durationMs*.51:0);
  App.api('studio.availability',{}).then(a=>{state.availability=a;availability();}).catch(()=>{state.availability={available:false,verified:true};availability();});
 }
-window.FrontiersVfxStudio={mount,compile:compileStudio,draw:drawStudio};
+window.FrontiersVfxStudio={mount,compile:compileStudio,draw:drawStudio,refresh(){mounted?.refreshLibrary?.();}};

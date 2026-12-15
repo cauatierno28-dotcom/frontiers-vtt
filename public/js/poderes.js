@@ -6,8 +6,8 @@ const clamp=(v,l,h)=>Math.min(h,Math.max(l,v)), now=()=>Date.now();
 const norm=M.normalize, stateLabels={mine:'Meus poderes',all:'Todos',favorites:'Favoritos',recent:'Recentes',crew:'Da mesa'};
 const scenes=new Map(), seen=new Map(), scheduled=new Set(), timers=new Map();
 let studioModule;
-const getStudio=()=>studioModule||(studioModule=import('/js/estudio-vtt.mjs?v=88').catch(e=>{studioModule=null;throw e;}));
-let bridge, data, index, loading, scope='local', activeTab='all', family='', power='', variant='', query='', page=0, preview=null, aim=null, raf=0, room='', member='', scene='', prevMap='', pending=0;
+const getStudio=()=>studioModule||(studioModule=import('/js/estudio-vtt.mjs?v=89').catch(e=>{studioModule=null;throw e;}));
+let bridge, data, index, loading, scope='local', activeTab='studio', family='', power='', variant='', query='', page=0, preview=null, aim=null, raf=0, room='', member='', scene='', prevMap='', pending=0;
 let lastServerTime=0;
 let preferences={}, prefKey='', temporaryStyle=null, queue=[], activeDetails=false, presetLabel='', clockSkew=0;
 const cheap=w.matchMedia('(pointer: coarse) or (max-width: 700px)');
@@ -41,9 +41,7 @@ function show(on,focus=true){
  const panel=$('powers-panel'), b=$('powers-open');if(!panel||!b)return;
  panel.hidden=!on; b.setAttribute('aria-expanded',String(on));
  if(!on){preview=null;if(focus&&!b.hidden)b.focus({preventScroll:true});return;}
- bridge?.closeDrawers();pref();
- if(!index) $('powers-content').replaceChildren(h('p','pw-meta','Abrindo a biblioteca…'));
- load().then(()=>{if(!panel.hidden){render();if(focus&&w.innerWidth>700&&!power)$('powers-search').focus({preventScroll:true});}}).catch(()=>{if(!panel.hidden){$('powers-content').replaceChildren(h('p','pw-error','Não consegui carregar os poderes.'),button('Tentar de novo',()=>show(true,false)));}});
+ bridge?.closeDrawers();render(true);
 }
 function go(p,v='',keyFocus=false){
  power=p;variant=v;presetLabel='';temporaryStyle=null;preview=null;
@@ -163,46 +161,35 @@ function activePanel(){
  if(bridge.master())controls.append(button('Limpar efeitos da cena',()=>stopGroup(true)));
  el.append(list,controls);el.refresh=refresh;refresh();return el;
 }
+let openingStudio=null,openingGeneration=0;
 function render(reset=false){
- if(!data||$('powers-panel').hidden)return;
- const box=$('powers-content');const scroll=reset?0:box.scrollTop;
- box.replaceChildren();const p=pref();
- for(const b of d.querySelectorAll('[data-pw-tab]'))b.setAttribute('aria-pressed',String(b.dataset.pwTab===activeTab));
- $('powers-search').value=query;$('powers-family').value=family;
- if(activeTab==='studio'){
-   if(!bridge.state().plugins?.vfxstudio){activeTab='all';return render(reset);}
-   box.append(h('p','pw-muted','Abrindo Estúdio…'));
-   getStudio().then(()=>{
-     if(activeTab!=='studio'||$('powers-panel').hidden||!bridge.state().plugins?.vfxstudio)return;
-     w.FrontiersVfxStudio.mount(box,{cast:(recipe,to)=>begin([{id:recipe.id,recipe,style:{colors:recipe.colors,size:2,rotation:0,opacity:1,intensity:1,speed:1,duration:2,quality:cheap.matches?'normal':'high',reduced:false}}],false,to)});
-   }).catch(()=>{if(activeTab==='studio')box.replaceChildren(h('p','pw-error','Não consegui abrir o Estúdio.'),button('Tentar de novo',()=>render(true)));});
-   return;
+ const panel=$('powers-panel'),box=$('powers-content');if(panel.hidden||!bridge)return;
+ if(reset)box.scrollTop=0;
+ const plugin=bridge.state().plugins?.vfxstudio;
+ if(!plugin){
+   openingGeneration++;openingStudio=null;
+   const card=h('section','pw-studio pw-studio-setup');
+   card.append(h('h3','', 'Estúdio de VFX'),h('p','pw-muted',bridge.master()?'Ative o Estúdio nesta mesa para criar suas próprias animações.':'O mestre precisa ativar o Estúdio nesta mesa.'));
+   if(bridge.master()){
+    const activate=button('Ativar Estúdio nesta mesa',async()=>{
+      activate.disabled=true;
+      try{await App.api('plugin.set',{plugin:'vfxstudio',on:true});await App.refresh();if(!panel.hidden)render();}
+      catch(e){activate.disabled=false;status(e.message||'Não consegui ativar o Estúdio.',true);}
+    },'btn pw-primary');
+    card.append(activate);
+   }
+   box.replaceChildren(card);return;
  }
- if(!power){
-   const result=searchHits(), pages=Math.max(1,Math.ceil(result.length/24));page=clamp(page,0,pages-1);
-   box.append(h('p','pw-meta',result.length===512?'512 poderes • 2.064 variações':activeTab==='crew'&&!query&&!family?'6 conjuntos • 40 VFX autorais':result.length+' poderes • '+stateLabels[activeTab]));
-   if(!result.length)box.append(h('p','pw-muted',activeTab==='all'?'Nenhum poder combina com essa busca.':'Use Todos para encontrar poderes e preencher esta coleção.'));
-   const grid=h('div','pw-grid');
-   result.slice(page*24,page*24+24).forEach(({item,match})=>{const r=index.recipes.get(match||item.variations[0].id);const b=button('',e=>go(item.id,match,e.detail===0),'pw-card');b.style.setProperty('--card',r.colors[0]);b.dataset.powerId=item.id;b.append(art(r.motif,r.colors,false,r),h('span','pw-code',item.id+' · '+item.familyId),h('strong','',item.name),h('small','',match?index.recipes.get(match).name:index.families.get(item.familyId).name+' • '+item.variations.length));grid.append(b);});
-   box.append(grid);
-   if(pages>1){const prev=button('Anterior',()=>{page--;render(true);}),next=button('Próxima',()=>{page++;render(true);});prev.disabled=page===0;next.disabled=page===pages-1;const nav=row(prev,h('span','pw-muted',(page+1)+' / '+pages),next);nav.classList.add('pw-pager');box.append(nav);}
-   box.append(activePanel(),button('Abrir VFX legados',()=>{show(false,false);bridge.openLegacy();}));
- }else{
-   const item=index.powers.get(power),r=index.recipes.get(variant||item.variations[0].id);variant=r.id;const s=currentStyle(r);temporaryStyle=s;
-   box.append(button('← Voltar aos poderes',()=>{power='';variant='';preview=null;temporaryStyle=null;render(true);},'btn pw-back'));
-   const header=h('div','pw-intro');header.style.setProperty('--card',r.colors[0]);const title=h('h3','',item.name);title.tabIndex=-1;
-   header.append(art(r.motif,r.colors,true,r),h('span','pw-kicker',item.id+' · '+index.families.get(item.familyId).name),title,h('p','',item.signature),row(button(p.mine.includes(power)?'✓ Meu poder':'+ Meus poderes',()=>toggle('mine',power)),button(starred(power)?'★ Poder favorito':'☆ Favoritar poder',()=>toggle('favorites',power))));
-   const vars=h('div','pw-variations');item.variations.forEach(v=>{const b=button(v.name,()=>{variant=v.id;temporaryStyle=null;preview=null;render();if(!reduce.matches)playPreview(index.recipes.get(v.id),currentStyle(index.recipes.get(v.id)));$('powers-content').querySelector('[data-variation-id="'+v.id+'"]')?.focus({preventScroll:true});},'pw-var');b.dataset.variationId=v.id;b.setAttribute('aria-pressed',String(v.id===variant));vars.append(b);});
-   const meta=h('p','pw-meta',r.id+' · '+index.forms.get(r.form).name+' • '+tips[r.form]);
-   const plate=h('div','pw-plate'),canvas=h('canvas');canvas.id='powers-preview';canvas.setAttribute('aria-label','Prévia visual de '+r.name);
-   const mark=h('div','pw-playhead');mark.id='powers-playhead';mark.setAttribute('aria-hidden','true');
-   const previewLabel=h('small','','PRÉVIA PRIVADA');previewLabel.id='powers-preview-status';
-   const play=button('▶ Prévia',()=>{w.FrontiersPoderesSom?.unlock();playPreview(r,s);w.FrontiersPoderesSom?.play(r);},'btn');play.setAttribute('aria-label','▶ Prévia');play.title='Reproduzir animação privada';
-   plate.append(canvas,previewLabel,mark,play);  
-   box.append(header,vars,h('strong','',r.name),meta,...(r.authored?[h('p','pw-meta',r.choreography)]:r.art?[h('p','pw-meta pw-art-note',r.art[6])]:[]),plate,row(button(starred(r.id)?'★ Variação favorita':'☆ Favoritar variação',()=>toggle('favorites',r.id))),quickActions(r,s),settingsPane(r,s),queuePane(r,s),activePanel());
-   drawPreview(canvas,r,s,1,performance.now(),true);
- }
- box.scrollTop=scroll;
+ if(box.querySelector('.pw-studio-form')&&box.dataset.studioKey===room+':'+member){getStudio().then(()=>window.FrontiersVfxStudio?.refresh()).catch(()=>{});return;}
+ if(openingStudio===box)return;
+ openingStudio=box;const request=++openingGeneration;
+ box.replaceChildren(h('p','pw-muted','Abrindo Estúdio…'));
+ getStudio().then(()=>{
+   if(request!==openingGeneration||panel.hidden||!bridge.state().plugins?.vfxstudio)return;
+   box.dataset.studioKey=room+':'+member;
+   w.FrontiersVfxStudio.mount(box,{cast:(recipe,to)=>begin([{id:recipe.id,recipe,style:{colors:recipe.colors,size:2,rotation:0,opacity:1,intensity:1,speed:1,duration:2,quality:cheap.matches?'normal':'high',reduced:false}}],false,to)});
+ }).catch(()=>{if(request===openingGeneration&&!panel.hidden)box.replaceChildren(h('p','pw-error','Não consegui abrir o Estúdio.'),button('Tentar de novo',()=>render(true)));})
+ .finally(()=>{if(request===openingGeneration)openingStudio=null;});
 }
 function previewPoints(r,W,H){
  const a={x:W*.31,y:H*.57},b={x:W*.72,y:H*.46};
@@ -256,14 +243,16 @@ function receive(e){
  if(!e||!e.id||e.room!==room||(scene&&e.scene!==scene))return;
  if(e.kind==='stop'){const active=scenes.get(e.id);if(active&&e.reason==='stopped')fadeOut(active);else scenes.delete(e.id);seen.set(e.id,now());refreshActive();kick();return;}
  if(e.kind!=='start'||seen.has(e.id)||!e.variationId)return;
- if(!index){load().then(()=>receive(e)).catch(()=>{});return;}
  if(e.startedAt+e.duration<=now()+clockSkew-250)return;
  if(e.variationId==='ESTUDIO.01'){
    if(!bridge.state().plugins?.vfxstudio)return;
    if(!w.FrontiersVfxStudio){getStudio().then(()=>receive(e)).catch(()=>{});return;}
    try{e={...e,studioRecipe:w.FrontiersVfxStudio.compile(e.studio)};}catch{return;}
- }else if(!index.recipes.has(e.variationId))return;
- seen.set(e.id,now());scenes.set(e.id,e);w.FrontiersPoderesSom?.play(index.recipes.get(e.variationId));
+ }else {
+   if(!index){load().then(()=>receive(e)).catch(()=>{});return;}
+   if(!index.recipes.has(e.variationId))return;
+ }
+ seen.set(e.id,now());scenes.set(e.id,e);w.FrontiersPoderesSom?.play(index?.recipes.get(e.variationId));
  if(seen.size>896)for(const [k,v] of seen){if(now()-v>5000&&!scenes.has(k))seen.delete(k);}
  refreshActive();kick();
 }
@@ -283,14 +272,13 @@ function stateChanged(s,reason){
    const ids=new Set(s.powersActive.map(e=>e.id));for(const [id,e] of scenes)if(!e.local&&!ids.has(id))scenes.delete(id);
    s.powersActive.forEach(receive);kick();
  }
- const studioTab=$('powers-studio-tab');
- if(studioTab)studioTab.hidden=!s.plugins?.vfxstudio;
  if(!s.plugins?.vfxstudio){
    for(const [id,e] of scenes)if(e.studio||e.studioRecipe){scenes.delete(id);kick();}
-   if(activeTab==='studio'){activeTab='all';if(aim?.r?.studio)cancel(false);if(!$('powers-panel').hidden)render(true);}
+   if(aim?.r?.studio)cancel(false);
  }
- $('powers-open').hidden=!bridge.enabled()||bridge.spectator()||(!bridge.master()&&s.curtain);
- if(!bridge.enabled()||s.curtain&&!bridge.master()){cancel(false);show(false,false);}
+ $('powers-open').hidden=bridge.spectator()||(!bridge.master()&&s.curtain);
+ if(s.curtain&&!bridge.master()){cancel(false);show(false,false);}
+ if(reason==='plugins'&&!$('powers-panel').hidden)render(true);
  if(hotbarPending&&!index)load().catch(()=>{});
 }
 function projection(p){const v=bridge.camera();return {x:v.x+p.x*v.scale,y:v.y+p.y*v.scale};}
@@ -394,7 +382,7 @@ function belowRole(){return !bridge.master()&&bridge.state().curtain;}
 let plan=null;
 function begin(steps,persistent,to){
  w.FrontiersPoderesSom?.unlock();
- if(!index||!bridge.active()||!bridge.enabled()||bridge.spectator()||belowRole()||!steps.length)return;
+ if((!index&&steps.some(step=>!step.recipe))||!bridge.active()||!bridge.enabled()||bridge.spectator()||belowRole()||!steps.length)return;
  if(steps.some(step=>step.id==='P905.04')&&!bridge.master()){announce('Só o mestre apresenta a aparição.');return;}
  const t=bridge.selected(), owned=t&&(bridge.master()||t.ownerId===member);
  if(!owned&&!bridge.master()){announce('Selecione um token seu no mapa antes de usar um poder.');return;}
@@ -561,8 +549,8 @@ function bind(next){
  bridge=next;if(!M||!$('powers-open'))return;
  $('powers-open').addEventListener('click',()=>{$('powers-panel').hidden?show(true):show(false);});
  $('powers-close').addEventListener('click',()=>show(false));
- $('powers-search').addEventListener('input',e=>{query=e.target.value;page=0;power='';variant='';preview=null;render(true);});
- $('powers-family').addEventListener('change',e=>{family=e.target.value;page=0;power='';variant='';preview=null;render(true);});
+ $('powers-search')?.addEventListener('input',e=>{query=e.target.value;page=0;power='';variant='';preview=null;render(true);});
+ $('powers-family')?.addEventListener('change',e=>{family=e.target.value;page=0;power='';variant='';preview=null;render(true);});
  for(const b of d.querySelectorAll('[data-pw-tab]'))b.addEventListener('click',()=>{activeTab=b.dataset.pwTab;query='';family='';page=0;power='';variant='';preview=null;render(true);});
  $('powers-cancel').addEventListener('click',()=>cancel(true));
  $('powers-undo').addEventListener('click',()=>{if(aim){aim.points.pop();guide();}});

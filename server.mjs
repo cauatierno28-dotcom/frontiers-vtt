@@ -1,3 +1,4 @@
+import {createVfxLocally} from './lib/vfx-local.mjs';
 import {normalizeCriticals,criticalFaces} from './lib/criticos.mjs';
 import {loadSocial,useSocial} from './lib/social.mjs';
 import {TABLE_KINDS,kindOf,normalizeProfile,profileName,normalizeSessionHistory} from './lib/perfil.mjs';
@@ -59,7 +60,7 @@ const DATA_FILE = arquivoDados(DATA_DIR);
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
 const VERSION = "1.0.0";
-const RELEASE = "v88";
+const RELEASE = "v89";
 const PRE_UPGRADE_DB = path.join(DATA_DIR,"frontiers-v2.pre-v88.json");
 let backupBeforeUpgrade = false;
 async function protectUpgrade(){
@@ -137,6 +138,7 @@ const accounts = new Map(); // username -> conta
 let perfilQueue = Promise.resolve();
 let socialState = {links:[],inbox:[],awards:[]};
 const socialLimits = new Map();
+const localVfxBudget = new WeakMap();
 const actionRolls = new WeakMap();
 const sessoesConta = new Map(); // sha256(token) -> {accountId, expiresAt}
 const tentativasConta = new Map(); // ip:username -> [timestamps] (anti-força-bruta)
@@ -1427,7 +1429,7 @@ const PLUGINS = {
   ambush: "Emboscada num clique", level: "Subir de nível",
   equipment: "Equipamento na ficha", bestiary: "Bestiário",
   worldmap: "Mapa-múndi", search: "Busca na mesa", history: "Histórico da sessão", export: "Exportar e importar campanha", abilities: "Habilidades e magias custom",
-  vfx: "Biblioteca de VFX", vfxstudio: "Estúdio VFX IA", skilltree: "Árvore de habilidades",
+  vfx: "Motor de VFX", vfxstudio: "Estúdio VFX", skilltree: "Árvore de habilidades",
   quests: "Missões da campanha", qrinvite: "Convite com QR code",
   movelimit: "Movimento limitado por turno", reaction: "Reação e contra-ataque",
   terrain: "Cobertura e terreno difícil", crit: "Crítico com efeito",
@@ -3032,7 +3034,7 @@ function aplicarAcao(room, member, type, payload) {
       if (!Object.hasOwn(PLUGINS, plugin)) throw bad("Plugin desconhecido.");
       room.plugins = normalizarPlugins(room.plugins);
       const on = payload.on === true;
-      if (on) room.plugins[plugin] = true; else delete room.plugins[plugin];
+      if (on) {room.plugins[plugin] = true;if(plugin==="vfxstudio")room.plugins.vfx=true;} else delete room.plugins[plugin];
       return { resposta: { plugins: pluginsPara(member, room), plugin, on },
         evento: "plugins",
         montar: (m) => ({ plugins: pluginsPara(m, room), plugin, on }) };
@@ -6446,7 +6448,7 @@ async function rotaApi(req, res, url, partes) {
         if (req.headers["sec-fetch-site"] === "cross-site" || !sessaoPoderConfirmada(req,member)) throw forbidden("Entre de novo para acessar a biblioteca.");
         return responderJson(res,200,{ok:true,type,...await studioLibraryAction(req,res,room,member,type,payload)});
       }
-      if (type === "studio.availability" || type === "studio.generate") {
+      if (type === "studio.availability" || type === "studio.generate" || type === "studio.create") {
         exigirPlugin(room, "vfx");
         exigirPlugin(room, "vfxstudio");
         const master = ehMestre(member);
@@ -6454,16 +6456,25 @@ async function rotaApi(req, res, url, partes) {
         const verified = sessaoPoderConfirmada(req, member);
         const capability = studioAvailability(room.code);
         if (type === "studio.availability") {
-          return responderJson(res, 200, {ok:true, type, verified, available:verified && capability.available && (master || capability.players)});
+          return responderJson(res, 200, {ok:true, type, verified, localAvailable:verified, available:verified && capability.available && (master || capability.players)});
         }
         if (!verified) throw forbidden("Entre de novo na mesa pra confirmar sua sessão.");
         if (req.headers["sec-fetch-site"] === "cross-site") throw forbidden("Abra o Estúdio pela mesa.");
         if (Object.keys(payload).length!==1 || typeof payload.idea !== "string") throw bad("Envie somente a descrição do efeito.");
         if ((room.studioLibrary?.length||0)>=ROOM_VFX_MAX) throw new HttpError(409,"Biblioteca da mesa cheia. O mestre precisa remover um efeito antes de gerar outro.");
+        if(payload.idea.trim().length<5||payload.idea.length>900)throw bad("Descreva o efeito em 5 a 900 caracteres.");
+        const local=type==="studio.create";
+        if(local){
+          let rates=localVfxBudget.get(room);
+          if(!rates){rates=new Map();localVfxBudget.set(room,rates);}
+          const at=Date.now(),memberRates=(rates.get(member.id)||[]).filter(t=>at-t<60000);
+          if(memberRates.length>=5)throw new HttpError(429,"Você acabou de criar vários efeitos. Tente daqui a um minuto.");
+          rates.set(member.id,[...memberRates,at]);
+        }
         try {
-          const recipe = await generateStudio(payload.idea,{room:room.code,actor:member.id,master});
+          const recipe = local?createVfxLocally(payload.idea):await generateStudio(payload.idea,{room:room.code,actor:member.id,master});
           const entry = await studioSerial(()=>studioSaveRoom(room,recipe));
-          return responderJson(res, 200, {ok:true,type,recipe,entry});
+          return responderJson(res, 200, {ok:true,type,recipe,entry,local});
         } catch (e) {
           throw new HttpError(e.status || 502, e.message || "A IA não respondeu.", "studio_ia");
         }

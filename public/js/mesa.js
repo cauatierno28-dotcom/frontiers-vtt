@@ -4706,8 +4706,7 @@
   }
   var PLUGIN_INFO = [
     ['abilities', '✦ Habilidades e magias custom', 'Botão teu: dado, tabela por faixa, custo e VFX'],
-    ['vfx', '🎆 Biblioteca de VFX', 'Efeitos reutilizáveis com direção, paletas e oito moldes'],
-    ['vfxstudio', '✨ Estúdio VFX IA', 'Gere magias pela descrição em Poderes › Estúdio. Requer Biblioteca de VFX; IA usa configuração por mesa.'],
+    ['vfxstudio', '✨ Estúdio VFX', 'Crie animações no botão Criar VFX. O modo rápido não precisa de chave.'],
     ['combat', '⚔ Combate semi-automático', 'Mirar, rolar contra a defesa e confirmar o dano'],
     ['effects', '✨ Efeitos e dano flutuante', 'Brilho no token e número subindo'],
     ['ambush', '👁 Emboscada num clique', 'Revelar todos os escondidos de uma vez'],
@@ -5665,7 +5664,7 @@
     html += historySectionHtml();
     html += searchSectionHtml();
     html += worldMapSectionHtml();
-    html += vfxSectionHtml();
+    if (pluginOn('vfx') && (S().vfxPins || []).length) html += '<section class="hub-section"><h3>Efeitos fixados no mapa</h3>' + vfxPinsHtml() + '</section>';
     html += abilitiesSectionHtml();
     if (master && pluginOn('bestiary')) {
       html += '<section class="hub-section"><h3>🐉 Bestiário</h3>' +
@@ -7142,7 +7141,7 @@
     renderCombatBar();
     renderAtalhos();
     $('#quick-token').hidden = isSpectator();
-    $('#quick-fx').hidden = !pluginOn('vfx') || isSpectator();
+    $('#quick-fx').hidden = true;
     renderIniCall();
     renderGroupCall();
     renderTurnTimer();
