@@ -96,6 +96,7 @@
     if (!session || !session.code || !session.memberId) throw new Error('Você ainda não entrou numa sala.');
     return fetchJSON('/api/rooms/' + encodeURIComponent(session.code) + '/action', {
       method: 'POST',
+      headers: Object.assign({'Content-Type':'application/json'},accountToken?{Authorization:'Bearer '+accountToken}:{}),
       signal: opts && opts.signal,
       body: JSON.stringify({ memberId: session.memberId, type: type, payload: payload || {}, clientId: uid() })
     });
@@ -120,8 +121,19 @@
     if (accountToken) headers.Authorization = 'Bearer ' + accountToken;
     return fetchJSON(path, Object.assign({ headers: headers }, opts || {}));
   }
+  async function getProfile(suffix, method, data) {
+    return accountFetch('/api/account/profile'+(suffix||''),{method:method||'GET',...(data?{body:JSON.stringify(data)}:{})});
+  }
+  async function resumeProfileRoom(code) {
+    const result=await getProfile('/rooms/'+encodeURIComponent(code)+'/resume','POST',{});
+    disconnectEvents();state=null;
+    session={code:result.code,memberId:result.memberId,name:result.name,role:result.role};
+    saveSession();
+    if(location.pathname!=='/sala/'+result.code)history.pushState(null,'','/sala/'+result.code);
+    await enterTable();
+  }
   function guardarSessaoConta(data) {
-    accountToken = data.token || null;
+    accountToken = null; // current sessions use the HttpOnly cookie
     account = data.account || null;
     accountLoaded = true;
     try {
@@ -132,7 +144,7 @@
     return account;
   }
   async function loadAccount() {
-    if (!accountToken) { accountLoaded = true; avisarConta(); return null; }
+
     try {
       var data = await accountFetch('/api/account/me');
       account = data.account || null;
@@ -144,9 +156,9 @@
     avisarConta();
     return account;
   }
-  async function registerAccount(username, password) {
+  async function registerAccount(username, password, displayName) {
     var data = await accountFetch('/api/account/register', {
-      method: 'POST', body: JSON.stringify({ username: username, password: password })
+      method: 'POST', body: JSON.stringify({ username: username, password: password, displayName: displayName })
     });
     return guardarSessaoConta(data);
   }
@@ -157,8 +169,7 @@
     return guardarSessaoConta(data);
   }
   async function logoutAccount() {
-    try { await accountFetch('/api/account/logout', { method: 'POST', body: '{}' }); }
-    catch (e) {}
+    await accountFetch('/api/account/logout', { method: 'POST', body: '{}' });
     account = null; accountToken = null; accountLoaded = true;
     try { localStorage.removeItem('fvtt:account-token'); } catch (e) {}
     avisarConta();
@@ -241,6 +252,9 @@
     var url = '/api/rooms/' + encodeURIComponent(session.code) + '/events?member=' + encodeURIComponent(session.memberId);
     setConn('pending');
     es = new EventSource(url);
+    es.addEventListener('studio-library', function () {
+      window.dispatchEvent(new CustomEvent('frontiers:studio-library'));
+    });
     var stream = es;
     ['members', 'kick', 'journal.summary', 'journal.add', 'journal.remove', 'walls.set',
       'door.toggle', 'public', 'curtain'].forEach(function (name) {
@@ -526,6 +540,7 @@
         if ('map' in d) patch.map = d.map;
         if ('fog' in d) patch.fog = d.fog;
         if ('fogScene' in d) patch.fogScene = d.fogScene;
+        if ('powersScene' in d && d.powersScene !== state.powersScene) { patch.powersScene = d.powersScene; patch.powersActive = []; }
         if (Array.isArray(d.vfxPins)) patch.vfxPins = d.vfxPins;
         if (Array.isArray(d.handouts)) patch.handouts = d.handouts;
         state = Object.assign({}, state, patch);
@@ -694,6 +709,10 @@
         if (d && d.effect) window.dispatchEvent(new CustomEvent('frontiers:effect', { detail: d.effect }));
       } catch (e) {}
     });
+    es.addEventListener('powers', function (ev) {
+      if (es !== stream) return;
+      try { window.dispatchEvent(new CustomEvent('frontiers:powers', {detail: JSON.parse(ev.data)})); } catch (e) {}
+    });
     es.addEventListener('vfx.pins', function (ev) {
       if (es !== stream) return;
       try {
@@ -739,6 +758,7 @@
         state = Object.assign({}, state, { map: d.map,
           ...(d.fog ? { fog: d.fog } : {}),
           ...('fogScene' in d ? { fogScene: d.fogScene } : {}),
+          ...('powersScene' in d && d.powersScene !== state.powersScene ? { powersScene: d.powersScene, powersActive: [] } : {}),
           vfxPins: Array.isArray(d.vfxPins) ? d.vfxPins : state.vfxPins,
           revision: d.revision != null ? d.revision : state.revision });
         listeners.slice().forEach(function (fn) { try { fn(state, 'map'); } catch (e) {} });
@@ -863,7 +883,8 @@
   async function createRoom(playerName, roomName) {
     var data = await fetchJSON('/api/rooms', {
       method: 'POST',
-      body: JSON.stringify({ name: playerName, roomName: roomName || undefined, title: roomName || undefined })
+      headers:Object.assign({'Content-Type':'application/json'},accountToken?{Authorization:'Bearer '+accountToken}:{}),
+      body: JSON.stringify({ name: roomName || 'Mesa sem nome', memberName: playerName })
     });
     session = { code: String(data.code).toUpperCase(), memberId: data.memberId,
                 hostKey: data.hostKey || null, name: playerName, role: data.role || 'master' };
@@ -880,9 +901,9 @@
     var body = { name: playerName, spectator: !!spectator };
     if (prev && prev.hostKey) body.hostKey = prev.hostKey; // mestre volta como mestre
     var data = await fetchJSON('/api/rooms/' + encodeURIComponent(code) + '/join', {
-      method: 'POST', body: JSON.stringify(body)
+      method: 'POST', headers:Object.assign({'Content-Type':'application/json'},accountToken?{Authorization:'Bearer '+accountToken}:{}), body: JSON.stringify(body)
     });
-    session = { code: code, memberId: data.memberId, name: playerName,
+    session = { code: code, memberId: data.memberId, name: data.name || playerName,
                 hostKey: (prev && prev.hostKey) || data.hostKey || null, role: data.role || 'player' };
     saveSession();
     return session;
@@ -896,6 +917,15 @@
       try {
         var initial = await fetchJSON('/api/rooms/' + encodeURIComponent(code) + '/state?format=compact&member=' + encodeURIComponent(prev.memberId), { cache: 'no-store' });
         if (session !== prev) return;
+        if (!initial?.state?.powersTransport && prev.hostKey && initial?.state?.you?.role === 'mestre') {
+          try {
+            await fetchJSON('/api/rooms/' + encodeURIComponent(code) + '/restore-seat', {
+              method:'POST', body:JSON.stringify({memberId:prev.memberId,hostKey:prev.hostKey})
+            });
+            initial=await fetchJSON('/api/rooms/'+encodeURIComponent(code)+'/state?format=compact&member='+encodeURIComponent(prev.memberId),{cache:'no-store'});
+          } catch (e) { /* mantém acesso à sala antiga mesmo sem recuperar sessão de VFX */ }
+        }
+        if(session!==prev)return;
         history.replaceState(null, '', '/sala/' + code);
         toast('Você voltou como ' + (prev.name || 'jogador') +
           (prev.role === 'mestre' ? ' (mestre)' : '') + '.');
@@ -1102,6 +1132,9 @@
         accountListeners = accountListeners.filter(function (f) { return f !== fn; });
       };
     },
+    getProfile:getProfile,
+    resumeProfileRoom:resumeProfileRoom,
+    refreshAccount:loadAccount,
     registerAccount: registerAccount,
     loginAccount: loginAccount,
     logoutAccount: logoutAccount,

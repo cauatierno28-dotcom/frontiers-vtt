@@ -1,0 +1,192 @@
+import {doubleWhip,StudioId,Forms,readScene} from './estudio-cena.mjs';
+import {drawStudio} from './estudio-render.mjs';
+import './estudio-punho.js';
+const d=document;
+const h=(tag,cls,txt)=>{const e=d.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e;};
+const button=(txt,fn,cls='btn')=>{const e=h('button',cls,txt);e.type='button';e.addEventListener('click',fn);return e;};
+const key=()=>[window.App?.roomCode(),window.App?.memberId()].join(':');
+const history=new Map();
+let mounted=null;
+const reduced=matchMedia('(prefers-reduced-motion: reduce)'), mobile=matchMedia('(pointer: coarse) or (max-width: 700px)');
+function profile(){
+ const id=key();
+ if(history.has(id))return history.get(id);
+ let saved=[];
+ try{const value=JSON.parse(localStorage.getItem('fvtt:vfx-studio:'+id)||'[]');saved=value.map(r=>{try{return readScene(r);}catch{return null;}}).filter(Boolean).slice(0,16);}catch{}
+ const p={id,saved,idea:'',recipe:null,source:'',availability:null,busy:false};
+ history.set(id,p);
+ if(history.size>12)history.delete(history.keys().next().value);
+ return p;
+}
+export function compileStudio(scene){
+ const r=readScene(scene);
+ return {id:StudioId,powerId:'ESTUDIO',name:r.name,form:r.form,times:[0,r.durationMs,0],colors:r.palette,studio:r,canHold:false};
+}
+function fixture(canvas,recipe,t){
+ const rect=canvas.getBoundingClientRect(),w=rect.width||330,h=rect.height||124,px=Math.min(devicePixelRatio||1,1.5),c=canvas.getContext('2d');
+ if(canvas.width!==Math.round(w*px)||canvas.height!==Math.round(h*px)){canvas.width=Math.round(w*px);canvas.height=Math.round(h*px);}
+ c.setTransform(px,0,0,px,0,0);c.clearRect(0,0,w,h);
+ const a={x:w*.24,y:h*.57},b={x:w*.75,y:h*.47};
+ c.save();
+ c.strokeStyle='#decbf95c';c.fillStyle='#241830';c.lineWidth=1;
+ for(const p of [a,b]){c.beginPath();c.arc(p.x,p.y,9,0,Math.PI*2);c.fill();c.stroke();}
+ if(recipe){
+   drawStudio(c,recipe,{points:recipe.form==='EU'?[a]:recipe.form==='FOCO'?[b]:[a,b],radius:Math.min(h*.47,62),elapsed:t,quality:mobile.matches?'normal':'high',alpha:1,reduced:reduced.matches});
+ }
+ c.restore();
+}
+function mount(root,bridge){
+ if(mounted&&mounted.root===root&&root.firstElementChild===mounted.section){mounted.refreshLibrary();return;}
+ if(mounted?.raf)cancelAnimationFrame(mounted.raf);
+ mounted?.cleanup?.();
+ const state=profile();
+ const section=h('section','pw-studio');
+ const header=h('header','pw-studio-head');
+ header.append(h('span','pw-studio-kicker','CÂMARA ARCANA • ESTÚDIO IA'),h('h3','', 'Descreva a magia. Veja no mapa.'),h('p','pw-muted','A direção cinematográfica já está no Estúdio. Você só precisa dizer o que acontece.'));
+ const form=h('form','pw-studio-form');
+ const input=h('textarea');input.rows=3;input.maxLength=900;input.placeholder='Quero uma magia em que dois chicotes elétricos acertam um inimigo.';input.value=state.idea;input.setAttribute('aria-label','Descreva seu VFX');
+ const actions=h('div','pw-row');
+ const gen=h('button','btn pw-primary','Gerar com IA');gen.type='submit';gen.disabled=true;
+ const example=button('Testar dois chicotes',()=>setRecipe(doubleWhip,'Exemplo pronto · não usa IA',true));
+ actions.append(gen,example);form.append(input,actions);
+ const cap=h('p','pw-muted','Verificando a conexão da IA…');
+ const plate=h('div','pw-plate pw-studio-plate'),canvas=h('canvas');canvas.setAttribute('aria-label','Prévia privada da magia');
+ const replay=button('▶ Repetir',()=>play());replay.disabled=!state.recipe;
+ plate.append(canvas,replay);
+ const title=h('h4','pw-studio-name','Prévia privada');
+ const info=h('p','pw-muted','A prévia aparece aqui e não é enviada pra ninguém.');
+ const tools=h('div','pw-row');
+ const to=h('select');to.setAttribute('aria-label','Quem vai ver o VFX do Estúdio');to.append(new Option('Só eu','local'),new Option('Eu e o mestre','gm'),new Option('Mesa','table'));
+ const use=button('Mirar no mapa',()=>{if(state.recipe)bridge.cast(compileStudio(state.recipe),to.value);},'btn pw-primary');
+ const save=button('Guardar no navegador',()=>{
+   if(!state.recipe)return;
+   state.saved=[state.recipe,...state.saved.filter(x=>x.name!==state.recipe.name)].slice(0,16);
+   try{localStorage.setItem('fvtt:vfx-studio:'+state.id,JSON.stringify(state.saved));notice('Receita guardada neste navegador.');}catch{notice('Não consegui salvar neste navegador.');}
+   savedList();
+ });
+ tools.append(to,use,save);
+ const saved=h('select');saved.setAttribute('aria-label','Receitas do Estúdio guardadas');
+ const feedback=h('p','pw-muted');feedback.role='status';feedback.setAttribute('aria-live','polite');
+ const library=h('section','pw-studio-library');
+ const libraryTitle=h('h4','pw-studio-name','Biblioteca de VFX');
+ const libraryScope=h('select');libraryScope.setAttribute('aria-label','Tipo de biblioteca de VFX');
+ libraryScope.append(new Option('Da mesa','table'),new Option('Minha biblioteca','personal'));
+ const picker=h('select');picker.setAttribute('aria-label','Efeitos da biblioteca de VFX');
+ const libStatus=h('p','pw-muted');libStatus.role='status';
+ const pubNotice=h('p','pw-muted','Só quem está conectado agora recebe a cópia. Ela fica na biblioteca da pessoa; ninguém que entrar depois recebe.');pubNotice.hidden=true;
+ const libTools=h('div','pw-row');
+ const isMaster=()=>App.state()?.you?.role==='mestre';
+ const loadEffect=button('Abrir prévia',()=>{const e=currentEntry();if(e)setRecipe(e.recipe,'Da biblioteca',true);});
+ const saveTable=button('Salvar na mesa',()=>libraryAction('save',{recipe:state.recipe},'Receita salva na mesa.'));
+ const publish=button('Publicar para presentes',()=>{pubNotice.hidden=false;confirmPublish.hidden=false;publish.hidden=true;});
+ const confirmPublish=button('Confirmar envio das cópias',async()=>{
+   const e=currentEntry();if(!e)return;
+   const r=await libraryAction('publish',{id:e.id});
+   if(r)notice(r.alreadyPublished?'Esse efeito já foi publicado.':r.granted+' biblioteca(s) receberam o efeito.');
+ },'btn pw-primary');
+ const remove=button('Excluir desta biblioteca',async()=>{
+   const e=currentEntry();if(!e)return;
+   if(!window.confirm(libraryScope.value==='personal'?'Excluir só a sua cópia?':'Excluir da mesa? As cópias pessoais não serão apagadas.'))return;
+   await libraryAction(libraryScope.value==='personal'?'deleteMine':'deleteTable',{id:e.id},'Removido desta biblioteca.');
+ });
+ libTools.append(loadEffect,saveTable,publish,confirmPublish,remove);
+ library.append(libraryTitle,libraryScope,picker,libStatus,libTools,pubNotice);
+ section.append(header,form,cap,title,plate,info,tools,saved,library,feedback);root.replaceChildren(section);
+ let libraries={table:[],personal:[]},libSeq=0,libBusy=false;
+ function currentEntry(){return libraries[libraryScope.value].find(e=>e.id===picker.value);}
+ function libButtons(){
+   const e=currentEntry(), personal=libraryScope.value==='personal', master=isMaster();
+   loadEffect.disabled=libBusy||!e;
+   saveTable.hidden=personal||!master;
+   saveTable.disabled=libBusy||!state.recipe;
+   publish.hidden=personal||!master||!e||!!e.publishedAt;
+   publish.disabled=libBusy;
+   confirmPublish.hidden=pubNotice.hidden=true;
+   remove.hidden=!e||(!personal&&!master);remove.disabled=libBusy;
+ }
+ function renderLibrary(preferred){
+   const prev=preferred||picker.value;
+   picker.replaceChildren();
+   const items=libraries[libraryScope.value];
+   if(!items.length)picker.append(new Option('Nenhum efeito por enquanto',''));
+   for(const e of items)picker.append(new Option(e.recipe.name+(e.publishedAt&&libraryScope.value==='table'?' · publicado':''),e.id));
+   if(items.some(e=>e.id===prev))picker.value=prev;
+   libStatus.textContent=libraryScope.value==='table'?
+      'Pedidos gerados são salvos na mesa. Reutilizar não chama a IA.':
+      libraries.account?'Cópias ficam na sua conta, até você excluir.':'Sem conta, as cópias ficam vinculadas a este navegador.';
+   libButtons();
+ }
+ async function fetchLibrary(preferred){
+   const seq=++libSeq;
+   try{
+     const data=await App.api('studio.library.list',{});
+     if(seq!==libSeq||!section.isConnected||key()!==state.id)return;
+     libraries={table:data.table,personal:data.personal,account:data.account};renderLibrary(preferred);
+   }catch(err){
+     if(seq===libSeq&&section.isConnected)libStatus.textContent=err.message||'Biblioteca indisponível.';
+   }
+ }
+ async function libraryAction(action,payload,msg){
+   if(libBusy)return;
+   libBusy=true;libButtons();
+   try{
+     const result=await App.api('studio.library.'+action,payload);
+     if(msg)notice(msg);
+     await fetchLibrary(result.entry?.id);
+     return result;
+   }catch(err){notice(err.message||'Não consegui atualizar a biblioteca.');}
+   finally{libBusy=false;libButtons();}
+ }
+ libraryScope.addEventListener('change',()=>renderLibrary());
+ picker.addEventListener('change',libButtons);
+ const libUpdate=()=>{if(section.isConnected&&!section.closest('[hidden]'))fetchLibrary();};
+ window.addEventListener('frontiers:studio-library',libUpdate);
+ const offAccount=App.onAccount?.(libUpdate);
+
+ mounted={root,section,raf:0,refreshLibrary:fetchLibrary,cleanup(){window.removeEventListener('frontiers:studio-library',libUpdate);offAccount?.();}};
+ function notice(s){feedback.textContent=s;}
+ function savedList(){saved.replaceChildren(new Option('Receitas guardadas neste navegador…',''));state.saved.forEach((r,i)=>saved.append(new Option(r.name,String(i))));saved.hidden=!state.saved.length;}
+ saved.addEventListener('change',()=>{if(saved.value!==''&&state.saved[+saved.value])setRecipe(state.saved[+saved.value],'Receita guardada',true);});
+ function play(){
+  if(!state.recipe||mounted?.section!==section)return;
+  const start=performance.now();cancelAnimationFrame(mounted.raf);
+  const animate=at=>{
+   if(!section.isConnected||section.closest('[hidden]')||mounted?.section!==section)return;
+   const t=at-start;
+   fixture(canvas,state.recipe,t<state.recipe.durationMs?t:state.recipe.durationMs*.53);
+   if(t<state.recipe.durationMs)mounted.raf=requestAnimationFrame(animate);
+  };
+  mounted.raf=requestAnimationFrame(animate);
+ }
+ function refresh(){
+   use.disabled=save.disabled=replay.disabled=!state.recipe;
+   if(state.recipe){title.textContent=state.recipe.name;info.textContent=state.source+' · '+Forms[state.recipe.form]+' · '+state.recipe.description;}
+   savedList();libButtons();
+ }
+ function setRecipe(r,label,animate){
+   try{state.recipe=readScene(r);state.source=label;refresh();
+    if(animate)play();else fixture(canvas,state.recipe,state.recipe.durationMs*.51);
+   }catch(e){notice(e.message);}
+ }
+ function availability(){
+  const a=state.availability;
+  gen.disabled=!a?.available||state.busy;
+  if(a)cap.textContent=a.available?'A IA recebe só a descrição. A prévia é privada até você decidir mostrar.':!a.verified?'Entre de novo na mesa pra confirmar a sessão. Você ainda pode testar o exemplo.':'Geração com IA não habilitada para esta mesa. O exemplo é grátis e roda localmente.';
+ }
+ input.addEventListener('input',()=>{state.idea=input.value;});
+ form.addEventListener('submit',async e=>{
+   e.preventDefault();if(state.busy||!state.availability?.available)return;
+   const idea=input.value.trim();if(idea.length<5){notice('Escreva o que a magia faz.');input.focus();return;}
+   state.busy=true;availability();notice('Criando a coreografia…');
+   try{
+     const result=await App.api('studio.generate',{idea});
+     if(key()!==state.id)return;
+     setRecipe(result.recipe,'Gerado pela IA',true);notice('Receita guardada na mesa. A animação só vai ao mapa quando você decidir.');
+     if(result.entry){libraryScope.value='table';await fetchLibrary(result.entry.id);}
+   }catch(err){notice(err.message||'Não consegui gerar agora.');}
+   finally{state.busy=false;availability();}
+ });
+ availability();refresh();fetchLibrary();fixture(canvas,state.recipe,state.recipe?state.recipe.durationMs*.51:0);
+ App.api('studio.availability',{}).then(a=>{state.availability=a;availability();}).catch(()=>{state.availability={available:false,verified:true};availability();});
+}
+window.FrontiersVfxStudio={mount,compile:compileStudio,draw:drawStudio};

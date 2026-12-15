@@ -4526,13 +4526,15 @@
     }
     var list = atalhosDisponiveis();
     var byId = new Map(list.map(function (h) { return [h.id, h]; }));
-    var sig = JSON.stringify(list.map(function (h) { return [h.id, h.name, h.icon]; }));
+    var powerOptions = window.FrontiersPoderes ? window.FrontiersPoderes.hotbarOptions(hotbarSlots) : [];
+    powerOptions.forEach(function (p) { byId.set(p.id,p); });
+    var sig = JSON.stringify(list.concat(powerOptions).map(function (h) { return [h.id, h.name, h.icon]; }));
     if (sig !== hotbarOptionsSignature) {
       hotbarOptionsSignature = sig;
       hotbarSelects.forEach(function (input) {
         var vazio = new Option('— Vazio —', '');
         input.replaceChildren(vazio);
-        list.forEach(function (h) {
+        list.concat(powerOptions).forEach(function (h) {
           input.append(new Option(h.name + (h.icon ? ' ' + h.icon : ''), h.id));
         });
       });
@@ -4543,11 +4545,12 @@
     hotbarButtons.forEach(function (btn, i) {
       var item = byId.get(hotbarSlots[i]), empty = 'Configurar atalho ' + (i + 1);
       var label = item ? 'Atalho ' + (i + 1) + ': ' + item.name : empty;
+      if (!item && /^poder:P\d{3}\.\d{2}$/.test(hotbarSlots[i])) label = 'Atalho ' + (i+1) + ': Poder';
       var mode = item && item.targetMode;
       var hint = mode === 'um' ? ' · usa o token selecionado' : mode === 'area' ? ' · usa a área selecionada' : '';
       btn.setAttribute('aria-label', label); btn.title = label + hint;
-      btn.firstElementChild.textContent = item ? (item.icon || '✦') : '+';
-      btn.lastElementChild.textContent = item ? item.name : 'Vazio';
+      btn.firstElementChild.textContent = item ? (item.icon || '✦') : /^poder:/.test(hotbarSlots[i]) ? '✧' : '+';
+      btn.lastElementChild.textContent = item ? item.name : /^poder:/.test(hotbarSlots[i]) ? 'Poder' : 'Vazio';
       btn.classList.toggle('empty', !item);
       btn.disabled = !!(item && hotbarBusy.has(hotbarKey + ':' + item.id));
       hotbarSelects[i].value = item ? item.id : '';
@@ -4573,6 +4576,9 @@
       });
   }
   function usarAtalho(i) {
+    if (window.FrontiersPoderes && /^poder:/.test(hotbarSlots[i])) {
+      window.FrontiersPoderes.useHotbar(hotbarSlots[i]); return;
+    }
     var item = atalhosDisponiveis().find(function (h) { return h.id === hotbarSlots[i]; });
     if (!item) { abrirEditorAtalhos(i); return; }
     if (isSpectator() || !pluginOn('abilities')) return;
@@ -4701,6 +4707,7 @@
   var PLUGIN_INFO = [
     ['abilities', '✦ Habilidades e magias custom', 'Botão teu: dado, tabela por faixa, custo e VFX'],
     ['vfx', '🎆 Biblioteca de VFX', 'Efeitos reutilizáveis com direção, paletas e oito moldes'],
+    ['vfxstudio', '✨ Estúdio VFX IA', 'Gere magias pela descrição em Poderes › Estúdio. Requer Biblioteca de VFX; IA usa configuração por mesa.'],
     ['combat', '⚔ Combate semi-automático', 'Mirar, rolar contra a defesa e confirmar o dano'],
     ['effects', '✨ Efeitos e dano flutuante', 'Brilho no token e número subindo'],
     ['ambush', '👁 Emboscada num clique', 'Revelar todos os escondidos de uma vez'],
@@ -4733,10 +4740,11 @@
     var html = '<section class="hub-section"><h3>🧩 Plugins</h3>' +
       '<p class="muted" style="margin:.2rem 0">Opcional por mesa. Desligado, não aparece pra ninguém nem polui a tela.</p>';
     var total = PLUGIN_INFO.filter(function (p) { return pluginOn(p[0]); }).length;
+    var batchComplete = PLUGIN_INFO.every(function (p) { return p[0] === 'vfxstudio' || pluginOn(p[0]); });
     html += '<div class="hub-row plugin-bulk"><button type="button" class="btn primary" id="hub-plugins-all"' +
-      (total === PLUGIN_INFO.length ? ' disabled' : '') + '>Ativar todos os plugins</button>' +
+      (batchComplete ? ' disabled' : '') + '>Ativar todos os plugins</button>' +
       '<span class="muted">' + total + '/' + PLUGIN_INFO.length + ' ativos</span></div>' +
-      '<p class="muted">Inclui regras opcionais, como limite de movimento, peso e sobrevivência.</p>';
+      '<p class="muted">Inclui regras opcionais, como limite de movimento, peso e sobrevivência. O Estúdio IA só liga manualmente.</p>';
     PLUGIN_INFO.forEach(function (p) {
       html += switchRow('hub-plugin-' + p[0], p[1], p[2], pluginOn(p[0]));
     });
@@ -4748,7 +4756,7 @@
       btn.disabled = true;
       try {
         await App.act('plugin.enableAll', {}, 'Não consegui ativar todos os plugins.');
-        App.toast('Todos os plugins foram ativados nesta mesa.');
+        App.toast('Plugins liberados em lote. O Estúdio IA tem controle separado.');
         buildHub(true);
       } catch (e) { btn.disabled = false; }
     });
@@ -7087,6 +7095,7 @@
         if (fogOn) refreshFogTools();
       }
     }
+    if (window.FrontiersPoderes) window.FrontiersPoderes.stateChanged(state, reason);
     if (reason === 'fog' || renderRAF) return;
     renderRAF = requestAnimationFrame(function () {
       renderRAF = null; renderNow();
@@ -7161,6 +7170,24 @@
     mounted = true;
     sizeWorld(world.w, world.h);
     ligarAtalhos();
+    if (window.FrontiersPoderes) window.FrontiersPoderes.bind({
+      state: S, me: me, master: isMaster, spectator: isSpectator, enabled: function () { return pluginOn('vfx'); },
+      active: function () { return !$('#table').hidden; },
+      selected: function () { return currentToken(selectedId); }, token: currentToken, position: posExibida,
+      grid: function () { return grid().size; }, camera: function () { return view; },
+      world: function () { return world; }, screenToWorld: screenToWorld, center: centerWorld,
+      vision: visionOn, presetFog: function () { return fogPreview; },
+      cancelLegacy: cancelarMiraVfx, closeDrawers: function () { openDrawer(null); },
+      openLegacy: function () { $('#quick-fx').click(); },
+      canHotbar: function () { return pluginOn('abilities') && !!hotbarKey; },
+      pin: function (slot, id) {
+        if (!hotbarKey || !pluginOn('abilities') || slot < 0 || slot >= hotbarCount) return false;
+        hotbarSlots[slot] = 'poder:' + id;
+        try { localStorage.setItem(hotbarKey, JSON.stringify(hotbarSlots)); } catch (_) {}
+        renderAtalhos(); return true;
+      }, refreshHotbar: renderAtalhos
+    });
+
     ['chat', 'more', 'initiative'].forEach(function (name) { drawerControl('#nav-' + name, name, null); });
     drawerControl('#combat-bar', 'initiative', null);
 

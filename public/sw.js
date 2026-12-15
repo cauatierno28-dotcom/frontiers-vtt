@@ -2,7 +2,7 @@
    Regra (lição do cache velho): versão nova assume na hora (skipWaiting +
    clients.claim), caches antigos são apagados, /api/ NUNCA é guardado e
    navegação/HTML é rede-primeiro. Cache só como reserva offline do shell. */
-var VERSION = 'fvtt-v82';
+var VERSION = 'fvtt-v88';
 var SHELL = [
   '/',
   '/css/app.css?v=80',
@@ -12,12 +12,25 @@ var SHELL = [
   '/css/ficha.css?v=2',
   '/css/dados.css?v=7',
   '/css/trilha.css?v=1',
-  '/js/app.js?v=82',
+  '/js/app.js?v=88',
   '/js/assets.js?v=3',
   '/js/qr.js?v=1',
   '/js/efeitos-visuais.js?v=3',
   '/js/vfx-moldes.js?v=2',
-  '/js/mesa.js?v=82',
+  '/js/mesa.js?v=88',
+  '/js/poderes-vfx-dirigidos.js?v=1',
+  '/data/poderes-fichas-v1.json?v=88',
+  '/js/poderes-invocacoes.js?v=1',
+  '/js/poderes-materiais.js?v=1',
+  '/data/poderes-arte-v1.json?v=1',
+  '/js/poderes-motor.js?v=3',
+  '/js/poderes-som.js?v=1',
+  '/js/poderes.js?v=88',
+  '/css/poderes.css?v=4',
+  '/css/estudio-vtt.css?v=2',
+  '/css/perfil.css?v=4',
+  '/js/perfil.js?v=4',
+  '/data/poderes-v1.json?v=1',
   '/js/ficha.js?v=5',
   '/js/dados-classicos.js?v=1',
   '/js/dados-especiais.js?v=1',

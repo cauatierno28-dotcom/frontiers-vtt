@@ -1,0 +1,248 @@
+/* Motor procedural compartilhado pelo palco privado e pela mesa. */
+const T=Math.PI*2, P=Math.PI, U=(t,a=0,b=1)=>Math.max(a,Math.min(b,t)),mix=(a,b,t)=>a+(b-a)*t;
+const S=t=>U(t)**2*(3-2*U(t)),E=t=>1-(1-U(t))**3;
+// Material controls silhouette, timing and residue independently of color.
+const surfaces={
+ electric:[.44,.13,1.12,'branch'],fire:[.54,.31,1.23,'ember'],ice:[.59,.18,.83,'shard'],
+ shadow:[.65,.37,.95,'mist'],water:[.59,.29,1,'wave'],spirit:[.63,.26,.82,'mist'],
+ light:[.48,.19,1.08,'flare'],arcane:[.54,.22,1,'flare'],stone:[.63,.40,.9,'shard'],nature:[.62,.31,.9,'ember']
+};
+const curveOf=(kind,t)=>kind==='snap'?t**2.5:kind==='sweep'?S(t):kind==='gather'?t**1.7:E(t);
+const rand=i=>{const r=Math.sin(i*57.441+13.204)*41827.835;return r-Math.floor(r)};
+const rgba=(hex,opacity)=>hex+Math.round(U(opacity)*255).toString(16).padStart(2,'0');
+function stroke(c,fn,style,width,opacity){
+ if(opacity<.004)return;c.save();c.strokeStyle=style;c.lineWidth=Math.max(.45,width);c.globalAlpha*=U(opacity);c.beginPath();fn(c);c.stroke();c.restore();
+}
+function fill(c,fn,style,opacity){
+ if(opacity<.004)return;c.save();c.fillStyle=style;c.globalAlpha*=U(opacity);c.beginPath();fn(c);c.fill();c.restore();
+}
+const line=(c,a,b)=>{c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);};
+const p=(x,y)=>({x,y});
+function lens(c,center,r,colors,opacity,q){
+ if(q==='low'||r<2)return;
+ const g=c.createRadialGradient(center.x,center.y,0,center.x,center.y,r);
+ g.addColorStop(0,rgba(colors[0],.31));g.addColorStop(.26,rgba(colors[1],.36));g.addColorStop(.58,rgba(colors[0],.09));g.addColorStop(1,rgba(colors[0],0));
+ fill(c,c=>c.arc(center.x,center.y,r,0,T),g,opacity);
+}
+function faceted(c,p,r,a,main,core,opacity){
+ fill(c,c=>{c.moveTo(p.x+Math.cos(a)*r,p.y+Math.sin(a)*r);c.lineTo(p.x-Math.sin(a)*r*.49,p.y+Math.cos(a)*r*.49);c.lineTo(p.x-Math.cos(a)*r*.79,p.y-Math.sin(a)*r*.79);c.lineTo(p.x+Math.sin(a)*r*.34,p.y-Math.cos(a)*r*.34);c.closePath();},main,opacity);
+ stroke(c,c=>{c.moveTo(p.x-Math.cos(a)*r*.31,p.y-Math.sin(a)*r*.31);c.lineTo(p.x+Math.cos(a)*r*.55,p.y+Math.sin(a)*r*.55);},core,Math.max(.55,r*.16),opacity*.78);
+}
+function trace(c,at,n,a,b){
+ for(let i=0;i<=n;i++){
+   const z=at(mix(a,b,i/n));(i?c.lineTo:c.moveTo).call(c,z.x,z.y);
+ }
+}
+function radial(c,at,R,colors,u,angle,spread,weight,q,number=1){
+ const f=1-S(u);
+ lens(c,at,R*(.35+.74*E(u)),colors,f*.92,q);
+ for(let k=0;k<number;k++){
+  const rr=R*(.16+.78*E(u))*(1-k*.18);
+  stroke(c,c=>c.ellipse(at.x,at.y,Math.max(1,rr),Math.max(1,rr*.67),0,angle-spread*.6+k*.13,angle+spread*.6-k*.12),k%2?colors[2]:colors[0],R*(.018+k*.005)*weight,f*(.86-.19*k));
+ }
+ const count=q==='low'?5:14;
+ for(let i=0;i<count;i++){
+   const an=angle+(rand(i+371)-.5)*spread,dist=R*(.26+rand(i+489)*.89)*E(u);
+   const x=at.x+Math.cos(an)*dist,y=at.y+Math.sin(an)*dist*.72+R*.12*u*u;
+   const gl=R*(.018+.038*rand(i+17));
+   stroke(c,c=>line(c,p(x-Math.cos(an)*gl*3.1,y-Math.sin(an)*gl*2.8),p(x,y)),colors[0],gl*.37,f*(.31+rand(i+853)*.61));
+   if(q!=='low'&&i%3===0)faceted(c,{x,y},gl,an+u,colors[0],colors[2],.84*f);
+ }
+}
+// Small, local light pool: the map never flashes and no asset needs loading.
+function scattering(c,o,r,colors,strength){
+ const g=c.createRadialGradient(o.x,o.y,0,o.x,o.y,r);
+ g.addColorStop(0,rgba(colors[0],.26));g.addColorStop(.28,rgba(colors[0],.12));g.addColorStop(1,rgba(colors[0],0));
+ fill(c,c=>c.ellipse(o.x,o.y,r,r*.63,0,0,T),g,strength);
+}
+function prism(c,x,y,size,a,pal,alpha){
+ const si=Math.sin(a),co=Math.cos(a);
+ const A=p(x+co*size,y+si*size),B=p(x-si*size*.38,y+co*size*.38);
+ const C=p(x-co*size*.6,y-si*size*.6),D=p(x+si*size*.24,y-co*size*.24),H=p(x+size*.07,y-size*.045);
+ const tri=(a,b,d,col,k)=>fill(c,c=>{c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.lineTo(d.x,d.y);c.closePath();},col,alpha*k);
+ tri(A,B,H,pal[2],.83);tri(B,C,H,pal[1],.96);tri(C,D,H,pal[0],.88);tri(D,A,H,pal[0],.95);
+ stroke(c,c=>line(c,D,A),pal[2],.72,alpha*.78);
+}
+function ember(c,x,y,d,a,pal,alpha){
+ const dx=Math.cos(a),dy=Math.sin(a),tx=x-dx*d*2.7,ty=y-dy*d*2.7;
+ fill(c,c=>{c.moveTo(tx,ty);c.quadraticCurveTo(x-dy*d*.64,y+dx*d*.64,x,y);c.quadraticCurveTo(x+dy*d*.25,y-dx*d*.25,tx,ty);},pal[0],alpha*.9);
+ fill(c,c=>c.ellipse(x,y,d*.4,d*.18,a,0,T),pal[2],alpha*.92);
+}
+function chargeAlong(c,shape,end,u,r,thick,pal,alpha,n){
+ // Two pulses chase the leading edge. Every sample follows the same path as the core.
+ for(let j=0;j<2;j++){
+  const to=end*(.5+((u*2.5+j*.44)%1)*.48);
+  const from=Math.max(0,to-(j===0?.17:.1));
+  const a=shape(from),b=shape(to),g=c.createLinearGradient(a.x,a.y,b.x,b.y);
+  g.addColorStop(0,rgba(pal[1],0));g.addColorStop(.62,rgba(pal[0],.78));g.addColorStop(1,rgba(pal[2],.94));
+  stroke(c,c=>trace(c,shape,n,from,to),g,thick*(j===0?1.9:1.1),alpha*.9);
+  lens(c,b,r*.11,pal,alpha*.66,'high');
+ }
+}
+function contact(c,at,r,colors,t,angle,q,style,heavy){
+ const life=1-S(t),d=Math.max(1,r);
+ if(q!=='low'&&style!=='mist')scattering(c,at,d*(1.4+t*.69),colors,life*(heavy?.92:.58));
+ if(style==='wave'||style==='mist'||style==='flare')
+  radial(c,at,d,colors,t,angle,style==='wave'?2.9:2.25,.8,q,heavy?2:1);
+ else {
+  lens(c,at,d*(.55+t*.56),colors,life*(heavy?.96:.68),q);
+  const n=q==='low'?4:heavy?12:8;
+  for(let i=0;i<n;i++){
+   const seed=740+i*47, ar=angle+(rand(seed)-.5)*(heavy?3.1:1.9);
+   const travel=d*E(t)*(.37+.91*rand(seed+2)), yRatio=style==='ember'?.48:.62;
+   const x=at.x+Math.cos(ar)*travel, y=at.y+Math.sin(ar)*travel*yRatio+d*.18*t*t;
+   const size=d*(.03+.08*rand(seed+4))*(1-t*.37);
+   const col=i%3===0?colors[0]:colors[2];
+   if(style==='shard'&&q!=='low')prism(c,x,y,size*1.5,ar+t,colors,life*.95);
+   else if(style==='ember'&&q!=='low')ember(c,x,y,size,ar,colors,life*.96);
+   else stroke(c,c=>{c.moveTo(x-Math.cos(ar)*size*2.3,y-Math.sin(ar)*size);
+   c.lineTo(x,y);if(style==='branch'&&i%2===0)c.lineTo(x-size*.47,y+size*.52);},col,size*(heavy?.35:.27),life*.85);
+  }
+ }
+ if(style==='branch'&&heavy&&q!=='low'){
+  const rr=d*(.29+.85*E(t));
+  stroke(c,c=>c.ellipse(at.x,at.y,rr,rr*.41,angle*.15,angle-.6,angle+T-.82),colors[0],1.35,life*.67);
+  for(let i=0;i<4;i++){
+   const aa=angle+i*1.61+t*.47,px=at.x+Math.cos(aa)*rr,py=at.y+Math.sin(aa)*rr*.42;
+   stroke(c,c=>{c.moveTo(px,py);c.lineTo(px+Math.cos(aa+.8)*d*.08,py+Math.sin(aa+.8)*d*.08);c.lineTo(px+Math.cos(aa)*d*.13,py+Math.sin(aa)*d*.09);},colors[2],.82,life*.76);
+  }
+ }
+ if(t<.25&&q!=='low'){
+  const dash=d*(heavy?.37:.23)*(1+t*3);
+  stroke(c,c=>{c.moveTo(at.x-dash,at.y);c.lineTo(at.x+dash,at.y);c.moveTo(at.x,at.y-dash*.66);c.lineTo(at.x,at.y+dash*.66);},colors[2],heavy?1.8:1.05,(1-t*4)*.8);
+ }
+}
+function lashes(c,f,t,r,a,b,ms,colors){
+ const angle=Math.atan2(b.y-a.y,b.x-a.x), dx=Math.cos(angle),dy=Math.sin(angle),mag=Math.max(1,Math.hypot(b.x-a.x,b.y-a.y));
+ const [snap,residue,reach,style]=surfaces[f.material]||surfaces.arcane;
+ const q=f.quality, low=q==='low', full=q==='high', n=low?15:full?38:27;
+ for(let i=0;i<t.count;i++){
+   const separation=t.count===1?0:i/(t.count-1)-.5, lane=i%2?-1:1;
+   const window=t.endMs-t.startMs, offset=i*Math.min(142,window*.16);
+   const u=f.reduced?.65:U((ms-t.startMs-offset)/(window-offset*.61));
+   if(!f.reduced&&(ms<t.startMs+offset||u>=1))continue;
+   const heavy=i%2===1, hit=U(snap+(heavy?.045:0),.39,.72), approach=U(u/hit);
+   const extent=f.reduced?1:u<hit?curveOf(t.motion,approach):1-.76*S((u-hit)/(1-hit));
+   const grip=separation*r*.23, gripX=a.x-dy*grip,gripY=a.y+dx*grip;
+   const side=(t.count===1?1:Math.sign(separation)||lane);
+   const openness=(t.motion==='sweep'?.34:t.motion==='orbit'?.58:1);
+   const amplitude=(r*.57+mag*.16)*t.spread*(t.count===1?.73:.9+Math.abs(separation)*.84)*openness*reach*(heavy?1.12:.8);
+   const fade=f.reduced?.84:Math.min(1,u*11+.3)*(1-S((u-.72)/.28));
+   const zap=f.reduced?0:ms*.012;
+   const shape=(at)=>{
+    const curve=Math.sin(P*at)**.76, bend=side*amplitude*curve*(f.reduced?1:.77+.25*Math.sin(u*5+at*3+i*.8));
+    const kink=Math.sin(at*T*(t.motion==='snap'?1.8:1.25)+zap+i*.91)*r*.105*curve*U(u*2.5);
+    const x=mix(gripX,b.x,at)-dy*(bend+kink), y=mix(gripY,b.y,at)+dx*(bend+kink);
+    return {x,y};
+   };
+   const thick=r*.045*t.width*(heavy?1.04:.74);
+   const sheen=c.createLinearGradient(gripX,gripY,b.x+dx*.01,b.y+dy*.01);sheen.addColorStop(0,colors[1]);sheen.addColorStop(.43,colors[0]);sheen.addColorStop(1,colors[2]);
+   if(!low){
+    stroke(c,c=>trace(c,shape,n,0,extent),colors[1],Math.max(3,thick*(3.7+t.glow*2.7)),fade*(.19+t.glow*.19));
+    stroke(c,c=>trace(c,shape,n,0,extent),colors[0],thick*2.65,fade*.42);
+   }
+   stroke(c,c=>trace(c,shape,n,0,extent),sheen,thick*1.53,fade*.97);
+   stroke(c,c=>trace(c,shape,n,extent*.54,extent),colors[2],thick*.47,fade*.94);
+   if(style==='branch'&&!low&&!f.reduced&&extent>.12)chargeAlong(c,shape,extent,u,r,thick,colors,fade,full?9:6);
+   const activeFine=extent>.17?(style==='branch'?(low?2:full?7:4):(low?0:3)):0;
+   for(let k=0;k<activeFine;k++){
+    const u2=extent*(.21+k/activeFine*.73), start=shape(u2), branch=shape(U(u2+.082)), t2=side*(.7+rand(k+48)*.3);
+    const middle={x:mix(start.x,branch.x,.62)-dy*r*.118*t2,y:mix(start.y,branch.y,.62)+dx*r*.118*t2};
+    const end={x:branch.x-dy*r*.21*t2,y:branch.y+dx*r*.21*t2};
+    if(k%2===0||!f.reduced)stroke(c,c=>{c.moveTo(start.x,start.y);c.lineTo(middle.x,middle.y);c.lineTo(end.x,end.y);},k%2?colors[0]:colors[2],Math.max(.64,thick*.4),fade*.69);
+    if(style==='branch'&&k%2===0&&!low&&extent>.29){
+     const fork=p(middle.x-dy*r*.075*t2+dx*r*.044,middle.y+dx*r*.075*t2+dy*r*.044);
+     stroke(c,c=>{c.moveTo(middle.x,middle.y);c.lineTo(fork.x,fork.y);},colors[0],Math.max(.6,thick*.23),fade*.6);
+    }
+    if(k%3===0&&!low)faceted(c,end,r*.032,angle+t2,colors[0],colors[2],fade*.66);
+   }
+   const tip=shape(extent);
+   lens(c,tip,r*.24,colors,fade*.81,q);
+   if(!f.reduced&&u>=hit&&u<hit+residue+.21)contact(c,b,r*(heavy?.72:.44),colors,U((u-hit)/(residue+.21)),angle+side*.39,q,style,heavy);
+ }
+}
+function tracks(c,recipe,f){
+ const ms=f.elapsed, pts=f.points||[];
+ if(!pts.length||ms<0||ms>=recipe.durationMs)return false;
+ if(!pts.every(o=>Number.isFinite(o.x)&&Number.isFinite(o.y)))return false;
+ const [snap,residue,reach,style]=surfaces[recipe.material]||surfaces.arcane;
+ const frame={...f,material:recipe.material};
+ const a=pts[0],b=pts.at(-1),R=U(f.radius||65,12,175),angle=Math.atan2(b.y-a.y,b.x-a.x),colors=recipe.palette,q=f.quality||'normal';
+ c.save();c.globalAlpha*=U(f.alpha??1);c.lineCap='round';c.lineJoin='round';
+ for(const t of recipe.tracks){
+   if(ms<t.startMs||ms>=t.endMs)continue;
+   const u=f.reduced?.58:U((ms-t.startMs)/(t.endMs-t.startMs)), opacity=Math.min(1,u*7+.12)*(1-S((u-.71)/.29));
+   const main=R*t.width;
+   if(t.kind==='lash'){lashes(c,frame,t,main,a,b,ms,colors);continue;}
+   if(t.kind==='strike'){
+     const punch=globalThis.FrontiersSocoTeste;
+     const max=main*1.93,distance=Math.max(1,Math.hypot(b.x-a.x,b.y-a.y));
+     const hit=p(mix(a.x,b.x,Math.min(1,max/distance)),mix(a.y,b.y,Math.min(1,max/distance)));
+     if(punch&&recipe.material==='fire'){
+       punch.render(c,a,hit,{time:u*punch.duration,scale:main*.6,quality:q,reduced:f.reduced,alpha:t.glow});
+     }else{
+       const blow=U(snap,.42,.63),v=u<blow?S(u/blow):1-.45*S((u-blow)/(1-blow)),head=p(mix(a.x,hit.x,v),mix(a.y,hit.y,v)); 
+       const prev=p(mix(a.x,hit.x,Math.max(0,v-.37)),mix(a.y,hit.y,Math.max(0,v-.37)));
+       stroke(c,c=>line(c,prev,head),colors[0],main*.18,opacity*.48);lens(c,head,main*.63,colors,opacity,q);
+       faceted(c,head,main*.23,angle,colors[0],colors[2],opacity);
+       if(u>=blow&&!f.reduced)contact(c,hit,main*.72*reach,colors,U((u-blow)/(1-blow)),angle,q,style,true);
+     }
+     continue;
+   }
+   if(t.kind==='impact'){contact(c,b,main*.88*reach,colors,u,angle,q,style,t.count>1);continue;}
+   if(t.kind==='ring'){radial(c,t.kind==='ring'&&recipe.form==='EU'?a:b,main,colors,u,angle,t.kind==='ring'?T:1.94*t.spread,t.glow,q,Math.min(3,t.count));continue;}
+   if(t.kind==='projectile'){
+     for(let i=0;i<t.count;i++){
+       const v=U((u-i*Math.min(.06,.18/Math.max(t.count,1)))*1.03),side=t.count===1?0:(i/(t.count-1)-.5)*2;
+       const amp=main*t.spread*side*.55;
+       const at=k=>p(mix(a.x,b.x,k)-Math.sin(angle)*amp*Math.sin(P*k),mix(a.y,b.y,k)+Math.cos(angle)*amp*Math.sin(P*k));
+       const arrive=U(.77+snap*.17,.8,.9),v2=curveOf(t.motion,U(v/arrive));
+       const end=at(v2);
+       stroke(c,c=>trace(c,at,q==='low'?5:17,Math.max(0,v2-.27),v2),colors[0],main*.04,opacity*.89);
+       const tail=1-S(U((v-arrive)/(1-arrive)));
+       lens(c,end,main*.43*reach,colors,opacity*tail,q);faceted(c,end,main*.14*reach,angle+v2*.29,colors[0],colors[2],opacity*tail);
+       if(v>=arrive&&!f.reduced)contact(c,b,main*(.42+residue*.65),colors,U((v-arrive)/(1-arrive)),angle,q,style,false);
+     }
+     continue;
+   }
+   if(t.kind==='aura'){
+    const center=recipe.form==='FOCO'?b:a;
+    const radius=main*(t.motion==='gather'?mix(1.1,.58,S(u)):mix(.52,.98,E(u)));
+    lens(c,center,radius*1.38,colors,opacity*t.glow,q);
+    for(let i=0;i<2+t.count;i++){
+      const an=i*T/(t.count+2)+(f.reduced?0:u*.63);
+      stroke(c,c=>c.ellipse(center.x,center.y,radius,radius*.72,0,an,an+.46+t.spread*.26),colors[i%2?0:2],main*.024,opacity*.78);
+      if(q!=='low')faceted(c,p(center.x+Math.cos(an)*radius,center.y+Math.sin(an)*radius*.72),main*.044,an+1,colors[0],colors[2],opacity*.86);
+    }
+    continue;
+   }
+   if(t.kind==='barrier'){
+     const n=q==='low'?6:10;
+     for(let i=0;i<n;i++){
+       const v=i/(n-1);if(v>.25+.75*E(u)&&!f.reduced)continue;
+       const px=mix(a.x,b.x,v),py=mix(a.y,b.y,v);
+       lens(c,p(px,py),main*.29,colors,opacity*.52,q);
+       faceted(c,p(px,py),main*(.17+.09*Math.sin(i*2.24)),angle+P*.5,colors[0],colors[2],opacity*.82);
+     }
+     continue;
+   }
+   const n=Math.min(q==='low'?5:12,2+t.count*2);
+   for(let i=0;i<n;i++){
+     const k=(i+.5)/n, an=i*2.399+a.x*.0008,rn=main*Math.sqrt(k)*t.spread;
+     const x=b.x+Math.cos(an)*rn,y=b.y+Math.sin(an)*rn*.73;
+     if(t.kind==='shower'){
+       const k2=U((u-k*.48)*1.94),y2=y-main*(1-k2)**2*1.3;
+       stroke(c,c=>line(c,p(x-main*.06,y2-main*.28),p(x,y2)),colors[0],main*.025,opacity*.69);
+       faceted(c,p(x,y2),main*(.078+.069*k2),an,colors[0],colors[2],opacity);
+       if(k2>.79)stroke(c,c=>c.ellipse(x,y,main*.13,main*.056,0,0,T),colors[2],1,opacity*.64);
+     }else if(q!=='low'){
+       const center=p(x+main*.22*u,y-main*.13*u);
+       const radius=main*(.16+.39*E(u)), grad=c.createRadialGradient(center.x,center.y,0,center.x,center.y,radius);
+       grad.addColorStop(0,rgba(colors[1],.29));grad.addColorStop(1,rgba(colors[1],0));
+       fill(c,c=>c.ellipse(center.x,center.y,radius,radius*.72,0,0,T),grad,opacity*.65);
+     }
+   }
+ }
+ c.restore();return true;
+}
+export const drawStudio=tracks;

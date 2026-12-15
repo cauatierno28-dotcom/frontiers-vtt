@@ -12,6 +12,9 @@
 <link rel="stylesheet" href="/css/atalhos.css?v=1">
 <link rel="stylesheet" href="/css/fog-tools.css?v=3">
 <link rel="stylesheet" href="/css/vfx-moldes.css?v=3">
+<link rel="stylesheet" href="/css/poderes.css?v=4">
+<link rel="stylesheet" href="/css/estudio-vtt.css?v=2">
+<link rel="stylesheet" href="/css/perfil.css?v=4">
 <link rel="stylesheet" href="/css/ficha.css?v=2">
 <link rel="stylesheet" href="/css/dados.css?v=7">
 <link rel="stylesheet" href="/css/trilha.css?v=1">
@@ -29,6 +32,7 @@
     </svg>
     <h1>Frontiers <span>VTT</span></h1>
     <p class="tagline">Sua mesa, suas regras. Convide o grupo e jogue sem cadastro.</p>
+    <button type="button" class="btn" data-open-profile>Meu perfil e minhas mesas</button>
   </header>
 
   <div id="last-table" hidden><a id="resume-table"><span>Continuar na mesa</span> <strong id="resume-code"></strong> →</a><button type="button" id="forget-table" aria-label="Ocultar atalho da mesa" title="Ocultar atalho">×</button></div>
@@ -96,6 +100,7 @@
     <h1>Frontiers <span>VTT</span></h1>
     <p class="muted">Você foi chamado para a sala <code id="gate-code" class="big-code"></code></p>
     <p id="gate-error" role="alert"></p>
+    <button type="button" class="btn" data-open-profile>Entrar na minha conta</button>
     <form id="form-gate">
       <label>Seu nome<input name="player" autocomplete="nickname" maxlength="40" placeholder="Como te chamam na mesa?" required></label>
       <label class="check"><input type="checkbox" name="spectator"> Entrar só para assistir</label>
@@ -115,9 +120,11 @@
       <div id="terrain-layer" aria-hidden="true"></div>
       <div id="prop-layer"></div>
       <div id="door-layer"></div>
+      <canvas id="powers-ground" aria-hidden="true"></canvas>
       <div id="token-layer"></div>
       <div id="ping-layer" aria-hidden="true"></div>
     </div>
+    <canvas id="powers-contact" aria-hidden="true"></canvas>
     <canvas id="light-canvas" aria-hidden="true"></canvas>
     <canvas id="fog-canvas" aria-hidden="true"></canvas>
     <canvas id="weather-canvas" aria-hidden="true"></canvas>
@@ -161,6 +168,7 @@
     <button type="button" class="icon-btn" id="zoom-out" aria-label="Afastar" data-label="Afastar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
     <button type="button" class="icon-btn" id="fit-world" aria-label="Enquadrar mapa" data-label="Enquadrar mapa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 9V4h5m8 0h5v5m0 6v5h-5m-8 0H3v-5"/><circle cx="12" cy="12" r="3"/></svg></button>
     <button type="button" class="icon-btn" id="quick-token" aria-label="Novo token" data-label="Novo token" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="8" r="3"/><path d="M3.5 19a6.5 6.5 0 0 1 11.5-4M19 14v7m-3.5-3.5h7"/></svg></button>
+    <button type="button" class="icon-btn" id="powers-open" hidden aria-label="Poderes" aria-controls="powers-panel" aria-expanded="false" data-label="Poderes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 2 15 9 22 12 15 15 12 22 9 15 2 12 9 9Z"/><path d="M12 8v8m-4-4h8"/></svg></button>
     <button type="button" class="icon-btn" id="quick-fx" hidden aria-label="Abrir efeitos" data-label="Efeitos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M10 3l2.5 6.5L19 12l-6.5 2.5L10 21l-2.5-6.5L1 12l6.5-2.5zM19 2v6m-3-3h6"/></svg></button>
   </div>
 
@@ -323,6 +331,7 @@
     <div class="drawer-head"><h2>Mais</h2>
       <button type="button" class="icon-btn" data-close-drawer aria-label="Fechar" data-label="Fechar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
     </div>
+    <button type="button" class="btn profile-more" data-open-profile>Meu perfil e minhas mesas</button>
     <div class="drawer-scroll" id="more-scroll"><!-- mesa.js monta conforme o papel --></div>
   </aside>
 
@@ -412,6 +421,16 @@
     <div class="trilha-indicadores"><span id="trilha-tempo" aria-label="Tempo da faixa">0:00 / 0:00</span><span id="trilha-count">Fila · 0</span></div>
     <ol id="trilha-fila" aria-label="Fila de músicas"></ol>
   </section>
+  <aside id="powers-panel" hidden aria-labelledby="powers-title">
+    <header class="pw-head"><span class="pw-brand" aria-hidden="true">✧</span><div><small>Câmara Arcana • Frontiers</small><h2 id="powers-title">Biblioteca de poderes</h2></div><button type="button" id="powers-close" class="btn pw-icon" aria-label="Fechar biblioteca">×</button></header>
+    <div id="powers-tools" class="pw-tools">
+      <nav class="pw-tabs" aria-label="Coleções"><button type="button" data-pw-tab="mine">Meus poderes</button><button type="button" data-pw-tab="all" aria-pressed="true">Todos</button><button type="button" data-pw-tab="favorites">Favoritos</button><button type="button" data-pw-tab="recent">Recentes</button><button type="button" data-pw-tab="crew">Da mesa</button><button type="button" id="powers-studio-tab" data-pw-tab="studio" hidden>Estúdio</button></nav>
+      <div class="pw-search"><input type="search" id="powers-search" placeholder="Buscar poder ou variação…" aria-label="Buscar poderes"><select id="powers-family" aria-label="Filtrar por família"><option value="">Todas as famílias</option></select></div>
+    </div>
+    <div id="powers-content" class="pw-content"></div>
+    <p id="powers-status" class="pw-foot" role="status">Cosmético. Não altera as regras da mesa.</p>
+  </aside>
+  <div id="powers-aim-bar" hidden><span id="powers-aim-hint" role="status"></span><button type="button" class="btn" id="powers-undo">Desfazer ponto</button><button type="button" class="btn primary" id="powers-commit">Concluir</button><button type="button" class="btn" id="powers-cancel">Cancelar</button></div>
   <div id="nav-tip" hidden aria-hidden="true"></div>
   <audio id="music-audio" loop preload="none"></audio>
   <audio id="ambience-audio" loop preload="none"></audio>
@@ -420,12 +439,23 @@
 <div id="table-loading" hidden><div class="loading-card"><span role="status">Carregando mesa…</span><button type="button" class="btn" id="retry-room">Tentar novamente</button></div></div>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="/js/app.js?v=82" defer></script>
+<dialog id="profile-dialog" class="profile-dialog" aria-labelledby="profile-title">
+  <header><p>FRONTIERS · CONTA</p><h2 id="profile-title">Meu perfil</h2><button type="button" class="btn profile-close" aria-label="Fechar perfil">×</button></header>
+  <div id="profile-content"></div><p role="status" aria-live="polite" id="profile-status"></p>
+</dialog>
+<script src="/js/app.js?v=88" defer></script>
+<script src="/js/perfil.js?v=4" defer></script>
 <script src="/js/assets.js?v=3" defer></script>
 <script src="/js/qr.js?v=1" defer></script>
 <script src="/js/efeitos-visuais.js?v=3" defer></script>
 <script src="/js/vfx-moldes.js?v=2" defer></script>
-<script src="/js/mesa.js?v=82" defer></script>
+<script src="/js/poderes-vfx-dirigidos.js?v=1" defer></script>
+<script src="/js/poderes-invocacoes.js?v=1" defer></script>
+<script src="/js/poderes-materiais.js?v=1" defer></script>
+<script src="/js/poderes-motor.js?v=3" defer></script>
+<script src="/js/poderes-som.js?v=1" defer></script>
+<script src="/js/poderes.js?v=88" defer></script>
+<script src="/js/mesa.js?v=88" defer></script>
 <script src="/js/ficha.js?v=5" defer></script>
 <script src="/js/dados-classicos.js?v=1" defer></script>
 <script src="/js/dados-especiais.js?v=1" defer></script>

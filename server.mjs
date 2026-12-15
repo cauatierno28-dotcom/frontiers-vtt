@@ -1,3 +1,9 @@
+import {normalizeCriticals,criticalFaces} from './lib/criticos.mjs';
+import {loadSocial,useSocial} from './lib/social.mjs';
+import {TABLE_KINDS,kindOf,normalizeProfile,profileName,normalizeSessionHistory} from './lib/perfil.mjs';
+import {ROOM_VFX_MAX,PERSONAL_VFX_MAX,PROFILES_MAX,digest,guestProfile,ensureStudioGuest,appendCookie,sessionCookieName,cookieValue,normalizeVfxEntries,loadStudioProfiles} from './lib/vfx-biblioteca.mjs';
+import {readScene,StudioId} from './public/js/estudio-cena.mjs';
+import {generateStudio,studioAvailability} from './lib/vfx-ia.mjs';
 // Frontiers VTT — servidor (recomeço do zero, 13/12/2026)
 // Node >= 18, ZERO dependências. HTTP + SSE, persistência em arquivo JSON.
 //
@@ -53,6 +59,27 @@ const DATA_FILE = arquivoDados(DATA_DIR);
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
 const VERSION = "1.0.0";
+const RELEASE = "v88";
+const PRE_UPGRADE_DB = path.join(DATA_DIR,"frontiers-v2.pre-v88.json");
+let backupBeforeUpgrade = false;
+async function protectUpgrade(){
+  if(!RAILWAY_MOUNT||storageBlocked||!fs.existsSync(DATA_FILE))return;
+  try{
+    // Create the snapshot as a hard link to the existing, atomically replaced database.
+    // The new process never edits an existing inode, and the old service used atomic writes too.
+    try{await fsp.link(DATA_FILE,PRE_UPGRADE_DB);}
+    catch(e){
+      if(e.code!=="EEXIST"){
+        // File systems that disallow hard links still get an exclusive copy.
+        try{await fsp.copyFile(DATA_FILE,PRE_UPGRADE_DB,fs.constants.COPYFILE_EXCL);}
+        catch(copy){if(copy.code!=="EEXIST")throw copy;}
+      }
+    }
+    const fh=await fsp.open(PRE_UPGRADE_DB,"r");try{await fh.sync();}finally{await fh.close();}
+    const dh=await fsp.open(DATA_DIR,"r");try{await dh.sync();}finally{await dh.close();}
+    backupBeforeUpgrade=true;
+  }catch(e){storageBlocked=true;loadError="pre_v88_backup_failed";console.error("[frontiers] backup antes da atualização indisponível; escrita bloqueada",e.code||"erro");}
+}
 const FORMAT = "frontiers-v2";
 
 const MAX_BODY = 16 * 1024 * 1024; // mapa/handout podem vir como dataURL
@@ -104,7 +131,13 @@ const rooms = new Map();
 /** @type {Map<string, Set<object>>} code -> conexões SSE {res, memberId} */
 const sseClients = new Map();
 /** Contas opcionais (biblioteca): nunca são barreira para entrar sem login. */
+const studioPersonal = new Map();
+let studioQueue = Promise.resolve();
 const accounts = new Map(); // username -> conta
+let perfilQueue = Promise.resolve();
+let socialState = {links:[],inbox:[],awards:[]};
+const socialLimits = new Map();
+const actionRolls = new WeakMap();
 const sessoesConta = new Map(); // sha256(token) -> {accountId, expiresAt}
 const tentativasConta = new Map(); // ip:username -> [timestamps] (anti-força-bruta)
 const ultimoPing = new Map(); // anti-spam do pointer (efêmero, em memória)
@@ -186,6 +219,9 @@ function persistir() {
       savedAt: now(),
       rooms: [...rooms.values()],
       accounts: [...accounts.values()],
+      studioPersonal: [...studioPersonal],
+      social: socialState,
+      accountSessions: [...sessoesConta].filter(([,v])=>v.expiresAt>Date.now()),
     });
     if (storageBlocked) throw new Error("persistência protegida");
     await fsp.mkdir(DATA_DIR, { recursive: true });
@@ -259,6 +295,13 @@ function carregar() {
       if (normalizada && !accounts.has(normalizada.username))
         accounts.set(normalizada.username, normalizada);
     }
+    loadStudioProfiles(dados.studioPersonal,studioPersonal);
+    const owners=new Set([...accounts.values()].map(x=>x.id));
+    socialState=loadSocial(dados.social,id=>owners.has(id));
+    for(const [hash,v] of (Array.isArray(dados.accountSessions)?dados.accountSessions:[]).filter(x=>Array.isArray(x)&&x.length===2).slice(0,10000)){
+      if(/^[a-f0-9]{64}$/.test(hash)&&owners.has(v?.accountId)&&Number.isFinite(v.expiresAt)&&v.expiresAt>Date.now())
+        sessoesConta.set(hash,{accountId:v.accountId,expiresAt:v.expiresAt});
+    }
     for (const room of dados.rooms) {
       if (!isObj(room) || typeof room.code !== "string" ||
           typeof room.hostKey !== "string" || !Array.isArray(room.members)) continue;
@@ -294,6 +337,12 @@ function carregar() {
       room.calendar = normalizarCalendario(room.calendar);
       room.journal = normalizarDiario(room.journal);
       room.plugins = normalizarPlugins(room.plugins);
+      room.studioLibrary = normalizeVfxEntries(room.studioLibrary,ROOM_VFX_MAX);
+      room.profileKind=kindOf(room.profileKind);
+      room.profileSessions=normalizeSessionHistory(room.profileSessions);
+      for(const m of room.members){if(!owners.has(m.profileOwnerId))delete m.profileOwnerId;
+        m.powersSeatHashes=(Array.isArray(m.powersSeatHashes)?m.powersSeatHashes:[]).filter(x=>typeof x==="string"&&/^[a-f0-9]{64}$/.test(x)).slice(0,8);
+      }
       room.bestiary = normalizarBestiario(room.bestiary);
       room.worldMap = normalizarMapaMundi(room.worldMap);
       room.history = normalizarHistorico(room.history);
@@ -308,6 +357,9 @@ function carregar() {
     // Não renomeia nem sobrescreve um banco não reconhecido. Nenhum POST
     // pode converter uma falha de leitura em um banco novo e vazio.
     accounts.clear();
+    studioPersonal.clear();
+    socialState={links:[],inbox:[],awards:[]};
+    sessoesConta.clear();
     rooms.clear();
     storageBlocked = true;
     loadError = "arquivo_invalido";
@@ -354,23 +406,29 @@ async function senhaConfere(senha, guardado) {
 }
 const hashTokenSessao = (token) =>
   crypto.createHash("sha256").update(String(token)).digest("hex");
-function criarSessaoConta(conta) {
+async function criarSessaoConta(conta) {
   const token = crypto.randomBytes(32).toString("base64url");
-  const expiresAt = Date.now() + SESSAO_CONTA_MS;
-  sessoesConta.set(hashTokenSessao(token), { accountId: conta.id, expiresAt });
-  return { token, expiresAt };
+  const expiresAt=Date.now()+SESSAO_CONTA_MS,hash=hashTokenSessao(token);
+  const expired=[...sessoesConta].filter(([,v])=>v.expiresAt<=Date.now());
+  for(const [id] of expired)sessoesConta.delete(id);
+  const existing=[...sessoesConta].filter(([,v])=>v.accountId===conta.id);
+  const prune=existing.slice(0,Math.max(0,existing.length-11));
+  for(const [id] of prune)sessoesConta.delete(id);
+  sessoesConta.set(hash,{accountId:conta.id,expiresAt});
+  dirty=true;
+  try{await garantirPersistido();}catch(e){sessoesConta.delete(hash);for(const row of prune)sessoesConta.set(...row);throw e;}
+  return {token,expiresAt};
 }
-function contaDaSessao(req) {
-  const cabecalho = String(req.headers.authorization || "");
-  const token = cabecalho.startsWith("Bearer ") ? cabecalho.slice(7).trim() : "";
-  if (!token) return null;
-  const sessao = sessoesConta.get(hashTokenSessao(token));
-  if (!sessao || sessao.expiresAt < Date.now()) {
-    if (sessao) sessoesConta.delete(hashTokenSessao(token));
-    return null;
-  }
-  for (const conta of accounts.values())
-    if (conta.id === sessao.accountId) return conta;
+function tokenConta(req){
+  const header=String(req.headers.authorization||"");
+  return /^Bearer [a-zA-Z0-9_-]{43}$/.test(header)?header.slice(7):cookieValue(req,sessionCookieName);
+}
+function contaDaSessao(req){
+  const token=tokenConta(req);
+  if(!token)return null;
+  const hash=hashTokenSessao(token),sessao=sessoesConta.get(hash);
+  if(!sessao||sessao.expiresAt<=Date.now()){if(sessao)sessoesConta.delete(hash);return null;}
+  for(const conta of accounts.values())if(conta.id===sessao.accountId)return conta;
   return null;
 }
 function contaOu401(req) {
@@ -480,12 +538,67 @@ function normalizarConta(bruto) {
     displayName: str(bruto.displayName, 40) || username,
     passwordHash: bruto.passwordHash,
     createdAt: typeof bruto.createdAt === "string" ? bruto.createdAt : now(),
-    library: normalizarBiblioteca(bruto.library) };
+    library: normalizarBiblioteca(bruto.library), profile:normalizeProfile(bruto.profile),
+    criticals:normalizeCriticals(bruto.criticals),
+    favoriteRooms:[...new Set((Array.isArray(bruto.favoriteRooms)?bruto.favoriteRooms:[]).filter(x=>typeof x==="string"&&/^[A-Z0-9]{6}$/.test(x)))].slice(0,1000) };
 }
 function contaPublica(conta) {
   return { id: conta.id, username: conta.username,
     displayName: conta.displayName, createdAt: conta.createdAt,
-    library: clone(normalizarBiblioteca(conta.library)) };
+    library: clone(normalizarBiblioteca(conta.library)), profile:normalizeProfile(conta.profile) };
+}
+
+function perfilSerial(work){
+  const next=perfilQueue.then(work);perfilQueue=next.catch(()=>{});return next;
+}
+function profileSeat(room,owner){
+  return owner?room.members.find(m=>m.profileOwnerId===owner.id&&!m.kicked):null;
+}
+function perfilPara(owner){
+  const linked=[];
+  for(const room of rooms.values()){
+    const seat=profileSeat(room,owner);if(!seat)continue;
+    const all=room.profileSessions||[];
+    const mine=all.filter(x=>x.attendees.includes(seat.id));
+    linked.push({code:room.code,name:room.name,kind:kindOf(room.profileKind),role:seat.role,
+      sessions:mine.length,roomSessions:all.length,lastSession:mine[0]?.at||null,joinedAt:seat.joinedAt,
+      lastVisited:Number.isFinite(seat.profileLastVisited)?seat.profileLastVisited:Date.parse(seat.joinedAt)||0,
+      favorite:(owner.favoriteRooms||[]).includes(room.code)});
+  }
+  linked.sort((a,b)=>b.lastVisited-a.lastVisited||b.code.localeCompare(a.code));
+  const effects=studioPersonal.get("a:"+owner.id)||[];
+  return {displayName:owner.displayName,username:owner.username,custom:normalizeProfile(owner.profile),
+    criticals:normalizeCriticals(owner.criticals),
+    rooms:linked,vfx:effects.map(x=>({id:x.id,name:x.recipe.name,material:x.recipe.material,createdAt:x.createdAt}))};
+}
+function socialOps(changes=new Map()){
+  const byId=new Map([...accounts.values()].map(a=>[a.id,a]));
+  return useSocial(socialState,{
+    people:id=>byId.get(id),
+    findUser:username=>accounts.get(username),
+    snapshot:id=>perfilPara(byId.get(id)),
+    personal:id=>changes.get("a:"+id)||studioPersonal.get("a:"+id)||[],
+    putPersonal:(id,entries)=>{
+      const key="a:"+id,added=[...changes.keys()].filter(k=>!studioPersonal.has(k)).length;
+      if(!studioPersonal.has(key)&&!changes.has(key)&&studioPersonal.size+added>=PROFILES_MAX)throw new HttpError(409,"A biblioteca atingiu o limite de perfis.");
+      changes.set(key,entries);
+    },
+    maxPersonal:PERSONAL_VFX_MAX,limits:socialLimits,
+    room:code=>{const r=typeof code==="string"?rooms.get(code.toUpperCase()):null;
+      if(!r)return null;
+      return {code:r.code,title:r.name,canInvite:(from,to)=>ehMestre(profileSeat(r,byId.get(from)))&&!r.members.some(m=>m.profileOwnerId===to&&m.kicked)};
+    }
+  });
+}
+
+async function resumeProfileSeat(req,res,room,owner){
+  const member=profileSeat(room,owner);
+  if(!member)throw notFound("Esta mesa não está no seu perfil.");
+  const old=[member.powersSeatHash,member.powersSeatHashes,member.profileLastVisited];
+  const token=emitirSegredoPoder(member);member.profileLastVisited=Date.now();
+  await studioPersist(()=>{[member.powersSeatHash,member.powersSeatHashes,member.profileLastVisited]=old;});
+  cookiePoder(req,res,room,token);
+  return {ok:true,code:room.code,memberId:member.id,name:member.name,role:member.role};
 }
 
 // ------------------------------------------------------- sigilo (lição nº 1)
@@ -756,8 +869,7 @@ function criarEntradaGrupo(room, autor, { token, name, ownerId, memberId, secret
     label: `${gr.call.label} — ${name}`,
   });
   roll.revision = room.revision;
-  room.rolls.push(roll);
-  if (room.rolls.length > MAX_ROLLS) room.rolls.splice(0, room.rolls.length - MAX_ROLLS);
+  gravarRolagemOficial(room,roll);
   const entry = {
     id: uid(), tokenId: token ? token.id : null, name,
     ownerId: ownerId ?? null, memberId: memberId ?? null,
@@ -987,7 +1099,9 @@ function trocarNevoaCena(room, key) {
   return true;
 }
 function nevoaCenaDelta(member, room) {
-  return { fog: nevoaPara(member, room), ...(ehMestre(member) ? { fogScene: nevoaCenaAtiva(room) } : {}) };
+  return { fog: nevoaPara(member, room), powersScene: powersRoom(room).scene,
+    powersServerTime: Date.now(),
+    ...(ehMestre(member) ? { fogScene: nevoaCenaAtiva(room) } : {}) };
 }
 function validarCenaNevoa(room, payload) {
   if (payload.sceneKey != null && payload.sceneKey !== nevoaCenaAtiva(room))
@@ -1313,7 +1427,7 @@ const PLUGINS = {
   ambush: "Emboscada num clique", level: "Subir de nível",
   equipment: "Equipamento na ficha", bestiary: "Bestiário",
   worldmap: "Mapa-múndi", search: "Busca na mesa", history: "Histórico da sessão", export: "Exportar e importar campanha", abilities: "Habilidades e magias custom",
-  vfx: "Biblioteca de VFX", skilltree: "Árvore de habilidades",
+  vfx: "Biblioteca de VFX", vfxstudio: "Estúdio VFX IA", skilltree: "Árvore de habilidades",
   quests: "Missões da campanha", qrinvite: "Convite com QR code",
   movelimit: "Movimento limitado por turno", reaction: "Reação e contra-ataque",
   terrain: "Cobertura e terreno difícil", crit: "Crítico com efeito",
@@ -2073,7 +2187,384 @@ function avisarPresenca(room) {
   broadcast(room, "members", () => ({ members }));
 }
 
-function estadoPara(member, room) {
+// VFX de poderes: transporte efêmero. Nada entra em sala/campanha, chat ou histórico.
+const POWERS_RULES_VERSION = 1;
+const POWERS_STABLE_FORMS = new Set(["EU", "ZONA", "ELO", "MURO", "SER"]);
+const POWERS_AUDIT_TTL = 20 * 60 * 1000;
+const powersRooms = new WeakMap();
+let powersCatalog;
+// Identidades de exibição da sala são públicas. Esta capacidade separada
+// protege exclusivamente o novo transporte, sem alterar a entrada legada.
+function emitirSegredoPoder(member) {
+  const token = crypto.randomBytes(32).toString("base64url");
+  const previous=member.powersSeatHash;
+  if(member.profileOwnerId&&previous)member.powersSeatHashes=[previous,...(member.powersSeatHashes||[])].slice(0,7);
+  member.powersSeatHash = crypto.createHash("sha256").update(token).digest("hex");
+  return token;
+}
+function cookiePoder(req, res, room, token) {
+  res.setHeader("Set-Cookie", `fvtt_powers=${token}; Path=/api/rooms/${room.code}; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000`);
+  ensureStudioGuest(req,res);
+}
+function sessaoPoderConfirmada(req, member) {
+  const digest = member?.powersSeatHash;
+  if (typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest)) return false;
+  const token = String(req.headers.cookie || "").match(/(?:^|;[ \t]*)fvtt_powers=([a-zA-Z0-9_-]{43})(?:;|$)/)?.[1];
+  if (!token) return false;
+  const raw=crypto.createHash("sha256").update(token).digest();
+  return [digest,...(member.profileOwnerId?member.powersSeatHashes||[]:[])].some(h=>typeof h==="string"&&/^[a-f0-9]{64}$/.test(h)&&crypto.timingSafeEqual(raw,Buffer.from(h,"hex")));
+}
+function studioSessionHash(req) {
+  const token=cookieValue(req,sessionCookieName);
+  return token?digest(token):null;
+}
+function studioPrincipal(guest,hash){
+  const session=hash?sessoesConta.get(hash):null;
+  return session && session.expiresAt>Date.now() ? "a:"+session.accountId : guest;
+}
+function studioAttachAccount(req,res,token){
+  const guest=guestProfile(req);
+  const hash=token?digest(token):null;
+  appendCookie(res,sessionCookieName,token||"",token?2592000:0);
+  if(!guest)return;
+  for(const clients of sseClients.values())for(const c of clients){
+    if(c.powersVerified && c.studioGuest===guest)c.studioSession=hash;
+  }
+}
+function studioSerial(run){
+  const work=studioQueue.then(run);
+  studioQueue=work.catch(()=>{});
+  return work;
+}
+async function studioPersist(undo){
+  dirty=true;
+  try{await garantirPersistido();}catch(e){undo();throw e;}
+}
+async function studioSaveRoom(room,recipe){
+  const old=room.studioLibrary||[];
+  const clean=readScene(recipe);
+  const signature=JSON.stringify(clean);
+  const same=old.find(e=>JSON.stringify(e.recipe)===signature);
+  if(same)return same;
+  if(old.length>=ROOM_VFX_MAX)throw new HttpError(409,"Biblioteca da mesa cheia.");
+  const entry={id:uid(),createdAt:Date.now(),recipe:clean,publishedAt:null};
+  room.studioLibrary=[entry,...old];
+  await studioPersist(()=>{room.studioLibrary=old;});
+  broadcast(room,"studio-library",(_,c)=>c.powersVerified?{changed:true}:null);
+  return entry;
+}
+async function studioLibraryAction(req,res,room,member,type,payload){
+  const guest=ensureStudioGuest(req,res);
+  const principal=studioPrincipal(guest,studioSessionHash(req));
+  if(type==="studio.library.list")return {table:room.studioLibrary||[],personal:studioPersonal.get(principal)||[],account:principal.startsWith("a:")};
+  return studioSerial(async()=>{
+    if(member.kicked)throw forbidden("Sessão encerrada.");
+    if(type==="studio.library.deleteMine"){
+      const old=studioPersonal.get(principal)||[];
+      const next=old.filter(x=>x.id!==payload.id);
+      if(next.length===old.length)throw new HttpError(404,"Efeito não encontrado.");
+      if(next.length)studioPersonal.set(principal,next);else studioPersonal.delete(principal);
+      await studioPersist(()=>studioPersonal.set(principal,old));return {deleted:true};
+    }
+    if(room.curtain&&!ehMestre(member))throw forbidden("Biblioteca indisponível nesta cena.");
+    if(type==="studio.library.save"){
+      if(!ehMestre(member))throw forbidden("Só o mestre pode guardar receitas prontas na mesa.");
+      try{return {entry:await studioSaveRoom(room,readScene(payload.recipe))};}
+      catch(e){if(e.status)throw e;throw bad("Não consegui guardar esta receita.");}
+    }
+    if(!ehMestre(member))throw forbidden("Só o mestre pode publicar ou excluir da biblioteca da mesa.");
+    const old=room.studioLibrary||[];
+    const entry=old.find(x=>x.id===payload.id);
+    if(!entry)throw new HttpError(404,"Efeito não encontrado na mesa.");
+    if(type==="studio.library.deleteTable"){
+      room.studioLibrary=old.filter(x=>x!==entry);
+      await studioPersist(()=>{room.studioLibrary=old;});
+      broadcast(room,"studio-library",(_,c)=>c.powersVerified?{changed:true}:null);
+      return {deleted:true};
+    }
+    if(type!=="studio.library.publish")throw bad("Ação da biblioteca desconhecida.");
+    if(entry.publishedAt)return {alreadyPublished:true,granted:0};
+    const recipients=new Set();
+    for(const c of sseClients.get(room.code)||[]){
+      const present=membro(room,c.memberId);
+      if(!c.powersVerified||c.res.destroyed||!present||present.kicked)continue;
+      const dest=studioPrincipal(c.studioGuest,c.studioSession);
+      if(dest)recipients.add(dest);
+    }
+    if(!recipients.size)throw new HttpError(409,"Ninguém está conectado à mesa agora.");
+    const before=new Map(), moment=Date.now();
+    const fresh=[...recipients].filter(id=>!studioPersonal.has(id)).length;
+    if(studioPersonal.size+fresh>PROFILES_MAX)throw new HttpError(409,"A biblioteca atingiu o limite de perfis.");
+    for(const id of recipients){
+      const prior=studioPersonal.get(id)||[];
+      if(prior.length>=PERSONAL_VFX_MAX&&!prior.some(x=>x.id===entry.id))before.set(id,null);
+      else before.set(id,prior);
+    }
+    if([...before.values()].some(x=>x===null))throw new HttpError(409,"Uma biblioteca pessoal está cheia. Ninguém recebeu a cópia.");
+    for(const [id,prior] of before){
+      if(!prior.some(x=>x.id===entry.id))studioPersonal.set(id,[{id:entry.id,createdAt:moment,recipe:entry.recipe,publishedAt:moment},...prior]);
+    }
+    room.studioLibrary=old.map(x=>x===entry?{...x,publishedAt:moment}:x);
+    await studioPersist(()=>{
+      room.studioLibrary=old;
+      for(const [id,prior] of before){if(prior.length)studioPersonal.set(id,prior);else studioPersonal.delete(id);}
+    });
+    for(const c of sseClients.get(room.code)||[]){
+      if(c.powersVerified&&recipients.has(studioPrincipal(c.studioGuest,c.studioSession)))enviarSse(c,"studio-library",{changed:true});
+    }
+    return {granted:recipients.size};
+  });
+}
+function variacoesPoder() {
+  if (powersCatalog) return powersCatalog;
+  try {
+    const file = path.join(PUBLIC_DIR, "data", "poderes-v1.json");
+    if (fs.statSync(file).size > 8 * 1024 * 1024) throw Error("limite");
+    const catalog = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (catalog.version !== POWERS_RULES_VERSION || !Array.isArray(catalog.powers) || !Array.isArray(catalog.forms))
+      throw Error("versão");
+    const forms = new Set(catalog.forms.map((f) => f.id));
+    const crewFile = path.join(PUBLIC_DIR, "data", "poderes-fichas-v1.json");
+    const crew = fs.existsSync(crewFile) ? JSON.parse(fs.readFileSync(crewFile, "utf8")) : {version:1,powers:[]};
+    if (crew.version !== POWERS_RULES_VERSION || !Array.isArray(crew.powers) || crew.powers.length > 20) throw Error("variantes da mesa");
+    const index = new Map();
+    for (const p of [...catalog.powers, ...crew.powers]) for (const v of p.variations || []) {
+      if (!/^P\d{3}\.\d{2}$/.test(v.id) || v.powerId !== p.id || !v.id.startsWith(p.id + ".") ||
+          !forms.has(v.form) || !Array.isArray(v.times) || v.times.length !== 3 ||
+          v.times.some((n) => !Number.isFinite(n) || n < 0 || n > 30000) || index.has(v.id))
+        throw Error("variação");
+      index.set(v.id, { powerId: p.id, form: v.form, times: v.times.slice(), authored: p.pack === "fichas", canHold: v.canHold === true });
+    }
+    if (!index.size || index.size > 4096) throw Error("catálogo");
+    return powersCatalog = index;
+  } catch {
+    throw new HttpError(503, "Catálogo de poderes ainda indisponível.", "poderes_indisponiveis");
+  }
+}
+function powersRoom(room) {
+  let data = powersRooms.get(room);
+  if (!data) {
+    data = { sceneKey: nevoaCenaAtiva(room), scene: uid(), active: new Map(), seen: new Map(), last: new Map() };
+    powersRooms.set(room, data);
+  }
+  return data;
+}
+function powersVisionRestricted(room) {
+  // A visibilidade geométrica hoje é calculada no navegador; não conceder ao
+  // transporte de efeitos acesso que o servidor não consegue provar.
+  return !!(room.curtain || room.fog?.on || room.vision ||
+    room.walls?.length || room.doors?.some((d) => !d.open));
+}
+function powersPublicToken(token) {
+  return token && token.layer !== "secreta" && token.layer !== "secret";
+}
+function visivelPoder(member, room, record, time = Date.now()) {
+  const e = record.event, master = ehMestre(member);
+  if (e.studio && !normalizarPlugins(room.plugins).vfxstudio) return false;
+  if (!member || member.kicked || time >= e.startedAt + e.duration || record.revoked.has(member.id)) return false;
+  if (record.masterOnly && !master) return false;
+  if (!master) {
+    if (room.curtain) return false;
+    if (record.publicRevoked && e.scope !== "gm") return false;
+    if (powersVisionRestricted(room) && !(e.scope === "gm" && member.id === e.actorId && !e.targetId))
+      return false;
+  }
+  return e.scope === "table" || e.actorId === member.id ||
+    (e.scope === "gm" && master) ||
+    (e.scope === "selected" && record.recipients.has(member.id));
+}
+function powersPayload(member, room, record) {
+  if (!visivelPoder(member, room, record)) return null;
+  record.delivered.add(member.id);
+  return record.event;
+}
+function poderesAtivosPara(member, room) {
+  if (!normalizarPlugins(room.plugins).vfx) return [];
+  const data = powersRooms.get(room);
+  if (!data || data.sceneKey !== nevoaCenaAtiva(room)) return [];
+  return [...data.active.values()]
+    .filter((record) => ![record.event.originId, record.event.targetId].some((id) => {
+      if (!id) return false;
+      const token = room.tokens.find((t) => t.id === id);
+      return !token || (!ehMestre(member) && !powersPublicToken(token));
+    }))
+    .map((rec) => powersPayload(member, room, rec)).filter(Boolean);
+}
+function stopPoder(room, data, record, reason, who = null) {
+  if (!who) {
+    data.active.delete(record.event.id);
+    clearTimeout(record.timer);
+  }
+  const e = record.event;
+  const payload = { kind: "stop", version: POWERS_RULES_VERSION, room: room.code, scene: e.scene, id: e.id, reason };
+  broadcast(room, "powers", (m, client) => client.powersVerified &&
+    (who ? who.has(m.id) : record.delivered.has(m.id)) ? payload : null);
+}
+function reconciliarPoderes(room, action) {
+  const data = powersRooms.get(room);
+  if (!data) return;
+  const key = nevoaCenaAtiva(room);
+  const changed = key !== data.sceneKey || action === "campaign.import" || action === "scene.load" || action === "scene.restore";
+  const plugin = normalizarPlugins(room.plugins).vfx;
+  if (changed || !plugin || action === "room.delete") {
+    for (const rec of data.active.values()) stopPoder(room, data, rec, changed ? "scene" : "disabled");
+    if (changed) { data.sceneKey = key; data.scene = uid(); }
+    return;
+  }
+  const restricted = powersVisionRestricted(room);
+  for (const rec of data.active.values()) {
+    const e = rec.event;
+    if (e.studio && !normalizarPlugins(room.plugins).vfxstudio) { stopPoder(room, data, rec, "disabled"); continue; }
+    if (Date.now() >= e.startedAt + e.duration) { stopPoder(room, data, rec, "expired"); continue; }
+    const caster = membro(room, e.actorId);
+    const origin = e.originId && room.tokens.find((t) => t.id === e.originId);
+    const target = e.targetId && room.tokens.find((t) => t.id === e.targetId);
+    if (!caster || caster.kicked || (e.originId && !origin) || (e.targetId && !target) ||
+        (origin && !ehMestre(caster) && origin.ownerId !== caster.id) ||
+        (!rec.masterOnly && (origin && !powersPublicToken(origin) || target && !powersPublicToken(target)))) {
+      stopPoder(room, data, rec, "anchor"); continue;
+    }
+    if (restricted && e.scope !== "gm") rec.publicRevoked = true;
+    const lost = new Set([...rec.delivered].filter((id) => !rec.revoked.has(id) && !visivelPoder(membro(room, id), room, rec)));
+    if (lost.size) {
+      for (const id of lost) rec.revoked.add(id);
+      stopPoder(room, data, rec, "visibility", lost);
+    }
+  }
+}
+function parametroPoder(value, fallback, lo, hi) {
+  if (value === undefined) return fallback;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < lo || value > hi)
+    throw bad("Parâmetro visual fora do limite.");
+  return value;
+}
+function pontoPoder(value) {
+  if (!isObj(value) || typeof value.x !== "number" || typeof value.y !== "number")
+    throw bad("Ponto de poder inválido.");
+  const x = coordenadaMapa(value.x), y = coordenadaMapa(value.y);
+  if (x === null || y === null) throw bad("Ponto de poder fora do mapa.");
+  return { x, y };
+}
+function idInstanciaPoder(value) {
+  return typeof value === "string" && /^[a-zA-Z0-9_-]{12,90}$/.test(value) ? value : null;
+}
+function acaoPoder(room, member, type, payload) {
+  if (member.role === "espectador") throw forbidden("Espectador só assiste.");
+  const master = ehMestre(member);
+  reconciliarPoderes(room);
+  const data = powersRoom(room);
+  if (type === "powers.stop") {
+    const id = idInstanciaPoder(payload.id);
+    if ((payload.id != null && !id) ||
+        [!!id, payload.allOwn === true, payload.scene === true].filter(Boolean).length !== 1)
+      throw bad("Escolha qual efeito quer encerrar.");
+    if (payload.scene === true && !master) throw forbidden("Só o mestre limpa a cena.");
+    const targets = [...data.active.values()].filter((rec) => {
+      const e = rec.event;
+      return payload.scene === true || (payload.allOwn === true && e.actorId === member.id) ||
+        (id === e.id && (master || e.actorId === member.id));
+    });
+    if (id && !targets.length) throw notFound("Esse efeito não está ativo.");
+    for (const target of targets) stopPoder(room, data, target, "stopped");
+    return { stopped: targets.length };
+  }
+  exigirPlugin(room, "vfx");
+  if (payload.scene != null && payload.scene !== data.scene)
+    throw new HttpError(409, "A cena mudou. Confirme o poder de novo.", "poderes_cena_alterada");
+  const id = idInstanciaPoder(payload.id);
+  if (!id) throw bad("Identificador do efeito inválido.");
+  const time = Date.now();
+  for (const [key, seen] of data.seen) if (time - seen.at >= POWERS_AUDIT_TTL) data.seen.delete(key);
+  if (data.seen.has(id)) {
+    if (data.seen.get(id).owner !== member.id) throw bad("Identificador do efeito indisponível.");
+    return { id, duplicate: true };
+  }
+  const variationId = str(payload.variationId, 20);
+  let variant, studio;
+  if (variationId === StudioId) {
+    exigirPlugin(room, "vfxstudio");
+    try { studio = readScene(payload.studio); } catch (e) { throw bad(e.message || "Receita do Estúdio inválida."); }
+    variant = {powerId:"ESTUDIO", form:studio.form, times:[0,studio.durationMs,0], authored:true, canHold:false};
+  } else variant = variacoesPoder().get(variationId);
+  if (!variant) throw bad("Variação de poder desconhecida.");
+  if (variationId === "P905.04" && !master) throw forbidden("Só o mestre apresenta a aparição.");
+  const scope = payload.scope;
+  if (!["gm", "selected", "table"].includes(scope)) throw bad("Escolha quem pode ver o poder.");
+  const recipients = new Set();
+  if (scope === "selected") {
+    if (!Array.isArray(payload.recipients) || !payload.recipients.length || payload.recipients.length > 64)
+      throw bad("Selecione quem pode ver este poder.");
+    for (const id of payload.recipients) {
+      if (typeof id !== "string" || !id || id.length > 80 || !room.members.some((m) => m.id === id && !m.kicked))
+        throw bad("Participante inválido.");
+      recipients.add(id);
+    }
+  }
+  const grounded = powersVisionRestricted(room);
+  if (grounded && scope !== "gm")
+    throw forbidden("A névoa, visão ou cortina da cena impede compartilhar esse poder. Use uma prévia local ou compartilhe só com o mestre.");
+  if (!master && room.curtain) throw forbidden("A cortina está fechada.");
+  const tokenFor = (key) => {
+    if (payload[key] == null) return null;
+    const t = typeof payload[key] === "string" && payload[key].length <= 80
+      ? room.tokens.find((item) => item.id === payload[key]) : null;
+    if (!t || !tokenVisivel(member, room, t)) throw forbidden("Âncora indisponível.");
+    return t;
+  };
+  const originToken = tokenFor("originId");
+  if (!master && (!originToken || originToken.ownerId !== member.id || !powersPublicToken(originToken)))
+    throw forbidden("Escolha um token visível que você controla.");
+  if (!master && grounded && payload.targetId != null)
+    throw forbidden("Não é possível verificar a visibilidade do alvo. Use apenas um ponto escolhido por você.");
+  const targetToken = tokenFor("targetId");
+  const masterOnly = !!(originToken && !powersPublicToken(originToken) || targetToken && !powersPublicToken(targetToken));
+  if (masterOnly && scope !== "gm") throw forbidden("Uma âncora secreta não pode ser compartilhada.");
+  if (payload.points != null && (!Array.isArray(payload.points) || payload.points.length > 96))
+    throw bad("Use até 96 pontos para o efeito.");
+  const points = (payload.points || []).map(pontoPoder);
+  if (!originToken && !points.length) throw bad("Escolha a origem do poder.");
+  const origin = originToken ? pontoPoder(originToken) : points[0];
+  const target = targetToken ? pontoPoder(targetToken) : null;
+  const speed = parametroPoder(payload.speed, 1, .2, 4);
+  const persistent = payload.persistent === true;
+  if (payload.persistent !== undefined && typeof payload.persistent !== "boolean")
+    throw bad("Persistência visual inválida.");
+  if (persistent && !(variant.authored ? variant.canHold : POWERS_STABLE_FORMS.has(variant.form)))
+    throw bad("Essa forma é momentânea e não pode ficar ativa.");
+  const baseDuration = Math.max(100, Math.round(variant.times.reduce((a, b) => a + b, 0) / speed));
+  const duration = Math.round(parametroPoder(payload.duration,
+    persistent ? Math.max(300000, baseDuration) : Math.min(120000, baseDuration), persistent ? 1000 : 100, persistent ? 900000 : 120000));
+  const colors = payload.colors;
+  if (colors !== undefined && (!Array.isArray(colors) || colors.length !== 3 ||
+      colors.some((c) => typeof c !== "string" || !/^#[a-f0-9]{6}$/i.test(c))))
+    throw bad("A paleta precisa de três cores hexadecimais.");
+  const e = { kind: "start", version: POWERS_RULES_VERSION, room: room.code, scene: data.scene,
+    id, powerId: variant.powerId, variationId, ...(studio ? {studio} : {}),
+    originId: originToken?.id || null, targetId: targetToken?.id || null,
+    origin, target, points,
+    radius: parametroPoder(payload.radius, 64, 2, 4096),
+    angle: parametroPoder(payload.angle, 0, -3600, 3600), arc: parametroPoder(payload.arc, 1.05, 0, 360),
+    colors: colors?.map((c) => c.toLowerCase()) || undefined,
+    opacity: parametroPoder(payload.opacity, 1, 0, 1),
+    intensity: parametroPoder(payload.intensity, 1, 0, 3),
+    speed, scope, persistent, startedAt: time, duration, seed: crypto.randomBytes(4).readUInt32BE(), actorId: member.id };
+  const recent = (data.last.get(member.id) || []).filter((t) => time - t < 1000);
+  if (recent.length >= 6) throw new HttpError(429, "Aguarde antes de lançar outro poder.", "poderes_rapidos");
+  if (data.active.size >= 48 || [...data.active.values()].filter((r) => r.event.actorId === member.id).length >= 12)
+    throw new HttpError(429, "Muitos efeitos ativos. Encerre um antes.", "poderes_lotados");
+  if (data.seen.size >= 8192)
+    throw new HttpError(429, "A cena atingiu o limite de comandos de efeitos. Aguarde.", "poderes_lotados");
+  data.last.set(member.id, recent.concat(time));
+  data.seen.set(id, { at: time, owner: member.id });
+  const record = { event: e, recipients, masterOnly, delivered: new Set(), revoked: new Set(), publicRevoked: false };
+  record.timer = setTimeout(() => stopPoder(room, data, record, "expired"), duration);
+  record.timer.unref();
+  data.active.set(id, record);
+  broadcast(room, "powers", (m, client) => client.powersVerified ? powersPayload(m, room, record) : null);
+  return { id, duplicate: false };
+}
+
+function estadoPara(member, room, powersVerified = false) {
   const mestre = ehMestre(member);
   const cortina = room.curtain && !mestre;
   return {
@@ -2112,6 +2603,10 @@ function estadoPara(member, room) {
     shop: lojaPara(member, room),
     areas: areasPara(member, room),
     vfxPins: vfxPinsPara(member, room),
+    powersScene: powersRoom(room).scene,
+    powersServerTime: Date.now(),
+    powersTransport: powersVerified,
+    powersActive: powersVerified ? poderesAtivosPara(member, room) : [],
     drawings: desenhosPara(member, room),
     props: propsPara(member, room),
     plugins: pluginsPara(member, room),
@@ -2149,7 +2644,7 @@ function broadcast(room, event, montar) {
   for (const client of [...clients]) {
     const member = membro(room, client.memberId);
     if (!member || member.kicked) continue;
-    let payload = montar(member);
+    let payload = montar(member, client);
     if (payload === null || payload === undefined) continue;
     if (payload.sheet && payload.ownerId && !podeVerFicha(member, payload.sheet, payload.ownerId)) {
       // Um delta null retira a versão anteriormente pública da interface.
@@ -2252,6 +2747,22 @@ function sortearRolagem(member, payload) {
   return roll;
 }
 
+function gravarRolagemOficial(room,roll){
+  room.rolls.push(roll);
+  if(room.rolls.length>MAX_ROLLS)room.rolls.splice(0,room.rolls.length-MAX_ROLLS);
+  actionRolls.get(room)?.push(roll);
+}
+function somarCriticos(owner,rolls,member){
+  const counts=normalizeCriticals(owner.criticals),ids=new Set();
+  for(const roll of rolls){
+    if(roll.authorId!==member.id||ids.has(roll.id))continue;
+    ids.add(roll.id);
+    const scored=criticalFaces(roll);
+    counts.critical+=scored.critical;counts.fumble+=scored.fumble;
+  }
+  owner.criticals=normalizeCriticals(counts);
+}
+
 function registrarRolagem(room, member, roll, textoChat) {
   roll.revision = room.revision;
   // Crítico com efeito (plugin): 20/1 natural no d20 ganha destaque.
@@ -2259,8 +2770,7 @@ function registrarRolagem(room, member, roll, textoChat) {
     const d20s = roll.dice.filter((g) => g.sides === 20).flatMap((g) => g.results);
     roll.crit = d20s.includes(20) ? "critico" : d20s.includes(1) ? "falha" : null;
   }
-  room.rolls.push(roll);
-  if (room.rolls.length > MAX_ROLLS) room.rolls.splice(0, room.rolls.length - MAX_ROLLS);
+  gravarRolagemOficial(room,roll);
   const msg = {
     id: uid(), kind: "roll", authorId: member.id, authorName: member.name,
     text: textoChat || roll.label || "Rolagem", rollId: roll.id,
@@ -2513,7 +3023,7 @@ function aplicarAcao(room, member, type, payload) {
   switch (type) {
 
     case "plugin.enableAll": {
-      room.plugins = Object.fromEntries(Object.keys(PLUGINS).map((k) => [k, true]));
+      room.plugins = Object.fromEntries(Object.keys(PLUGINS).filter((k) => k !== "vfxstudio" || room.plugins?.vfxstudio).map((k) => [k, true]));
       return { resposta: { plugins: pluginsPara(member, room) }, evento: "plugins",
         montar: (m) => ({ plugins: pluginsPara(m, room) }) };
     }
@@ -2977,9 +3487,9 @@ function aplicarAcao(room, member, type, payload) {
         resposta: { curtain: on },
         evento: type,
         // Ao liberar, manda o estado filtrado inteiro: a cena retida chega de uma vez.
-        montar: (m) => (on && !ehMestre(m)
+        montar: (m, client) => (on && !ehMestre(m)
           ? pingCortina()
-          : { curtain: on, state: estadoPara(m, room) }),
+          : { curtain: on, state: estadoPara(m, room, client?.powersVerified) }),
       };
     }
 
@@ -3222,8 +3732,7 @@ function aplicarAcao(room, member, type, payload) {
       }
       if (roll) {
         roll.revision = room.revision;
-        room.rolls.push(roll);
-        if (room.rolls.length > MAX_ROLLS) room.rolls.splice(0, room.rolls.length - MAX_ROLLS);
+        gravarRolagemOficial(room,roll);
       }
       const msg = {
         id: uid(), kind: "spell", authorId: member.id, authorName: member.name,
@@ -4539,7 +5048,7 @@ function aplicarAcao(room, member, type, payload) {
       importarCampanha(room, member, payload.campaign ?? payload);
       return { resposta: { imported: true, name: room.name },
         evento: "campaign",
-        montar: (m) => ({ state: estadoPara(m, room) }) };
+        montar: (m, client) => ({ state: estadoPara(m, room, client?.powersVerified) }) };
     }
 
     case "equipment.add":
@@ -5487,17 +5996,18 @@ function vagas(room) {
 }
 
 async function rotaApi(req, res, url, partes) {
-  if (req.method === "POST" && storageBlocked) {
+  if (["POST","PATCH","DELETE"].includes(req.method) && storageBlocked) {
     throw new HttpError(503, "Salvamento indisponível. Avise o responsável pelo Frontiers; nenhum dado foi substituído.", "storage_blocked");
   }
   // GET /api/health
   if (partes.length === 2 && partes[1] === "health" && req.method === "GET") {
     return responderJson(res, 200, {
-      ok: true, service: "frontiers-vtt", version: VERSION, rooms: rooms.size,
+      ok: true, service: "frontiers-vtt", version: VERSION, release: RELEASE, rooms: rooms.size,
+      studioGenerationConfigured: process.env.VFX_AI_ENABLE==="1"&&Boolean(String(process.env.OPENAI_API_KEY||"").trim())&&Boolean(String(process.env.VFX_AI_ROOMS||"").trim()),
       persistence: {
         dataDir: DATA_DIR, origin: DATA_DIR_ORIGEM,
         fileExists: fs.existsSync(DATA_FILE),
-        roomsLoaded, loadError, lastSavedAt, dirty,
+        roomsLoaded, loadError, lastSavedAt, dirty, backupBeforeUpgrade,
         writeProtected: storageBlocked, usingDeclaredVolume: dentroDoVolume(DATA_DIR, RAILWAY_MOUNT),
       },
     });
@@ -5535,23 +6045,165 @@ async function rotaApi(req, res, url, partes) {
     }
     if (rooms.size >= 1000) throw new HttpError(503, "Muitas mesas abertas agora.", "lotado");
     const room = novaSala(name, pub);
+    const owner=contaDaSessao(req);
     const mestre = { id: uid(), name: autorNome, role: "mestre", joinedAt: now(), kicked: false };
+    if(owner)mestre.profileOwnerId=owner.id;
+    const powersSeat = emitirSegredoPoder(mestre);
     room.members.push(mestre);
     rooms.set(room.code, room);
     dirty = true;
     try {
       await garantirPersistido();
     } catch (err) {
+      reconciliarPoderes(room, "room.delete");
       rooms.delete(room.code);
       throw err;
     }
+    cookiePoder(req, res, room, powersSeat);
     return responderJson(res, 201, {
       ok: true, code: room.code, hostKey: room.hostKey,
       memberId: mestre.id, role: "mestre", revision: room.revision,
     });
   }
 
+  if(partes[1]==="account"&&req.method!=="GET"){
+    const site=req.headers["sec-fetch-site"],origin=req.headers.origin;
+    if(site==="cross-site"||site==="same-site")throw forbidden("Abra a conta pelo Frontiers.");
+    if(origin){let host;try{host=new URL(origin).host;}catch{throw forbidden("Origem inválida.");}
+      if(host!==req.headers.host)throw forbidden("Abra a conta pelo Frontiers.");
+    }
+  }
+  if(partes[1]==="account"&&partes[2]==="profile"){
+    const owner=contaOu401(req);
+    if(partes.length===4&&partes[3]==="social"){
+      if(req.method==="GET")return responderJson(res,200,{ok:true,social:socialOps().view(owner.id)});
+      if(req.method==="POST"){
+        const body=await lerCorpo(req);
+        if(typeof body.action!=="string"||body.action.length>28)throw bad("Ação social inválida.");
+        const payload=isObj(body.payload)?body.payload:{};
+        const out=await studioSerial(async()=>{
+          const before=socialState, changes=new Map();
+          const ops=socialOps(changes);
+          const result=ops.decide(owner.id,body.action,payload);
+          const next=ops.stateOf();
+          const changed=JSON.stringify(next)!==JSON.stringify(before);
+          if(changed||changes.size){
+            socialState=next;
+            const old=new Map();
+            for(const [key,nextList] of changes){
+              old.set(key,studioPersonal.get(key));
+              studioPersonal.set(key,nextList);
+            }
+            await studioPersist(()=>{
+              socialState=before;
+              for(const [key,prior] of old){if(prior)studioPersonal.set(key,prior);else studioPersonal.delete(key);}
+            });
+          }
+          return {result,social:socialOps().view(owner.id)};
+        });
+        return responderJson(res,200,{ok:true,...out});
+      }
+      throw notFound("Rota social inválida.");
+    }
+    if(partes.length===3&&req.method==="GET")return responderJson(res,200,{ok:true,profile:perfilPara(owner)});
+    if(partes.length===3&&req.method==="PATCH"){
+      const body=await lerCorpo(req);
+      const name=profileName(body.displayName,40);if(!name)throw bad("Escolha um nome no perfil.");
+      await perfilSerial(async()=>{
+        const old={displayName:owner.displayName,profile:owner.profile};
+        owner.displayName=name;owner.profile=normalizeProfile(body);
+        await studioPersist(()=>Object.assign(owner,old));
+      });
+      return responderJson(res,200,{ok:true,profile:perfilPara(owner)});
+    }
+    if(partes.length===5&&partes[3]==="vfx"&&partes[4]==="import-guest"&&req.method==="POST"){
+      const guest=guestProfile(req);
+      const copied=await studioSerial(async()=>{
+        const incoming=guest?studioPersonal.get(guest)||[]:[];
+        if(!incoming.length)return 0;
+        const key="a:"+owner.id,old=studioPersonal.get(key)||[];
+        const existing=new Set(old.map(x=>x.id)),add=incoming.filter(x=>!existing.has(x.id));
+        if(old.length+add.length>PERSONAL_VFX_MAX)throw new HttpError(409,"A biblioteca da conta está cheia.");
+        studioPersonal.set(key,[...add,...old]);studioPersonal.delete(guest);
+        await studioPersist(()=>{studioPersonal.set(guest,incoming);if(old.length)studioPersonal.set(key,old);else studioPersonal.delete(key);});
+        return add.length;
+      });
+      return responderJson(res,200,{ok:true,copied});
+    }
+    if(partes.length===4&&partes[3]==="password"&&req.method==="POST"){
+      const body=await lerCorpo(req),current=String(body.current||""),next=String(body.newPassword||"");
+      if(current.length>128||next.length<8||next.length>128)throw bad("Informe a senha atual e uma nova de 8 a 128 caracteres.");
+      limitarTentativasConta(req,owner.username);
+      await perfilSerial(async()=>{
+        if(!await senhaConfere(current,owner.passwordHash))throw forbidden("A senha atual não confere.");
+        const previous=owner.passwordHash,keep=hashTokenSessao(tokenConta(req));
+        const closed=[...sessoesConta].filter(([id,v])=>v.accountId===owner.id&&id!==keep);
+        owner.passwordHash=await hashSenha(next);
+        for(const [id] of closed)sessoesConta.delete(id);
+        await studioPersist(()=>{owner.passwordHash=previous;for(const row of closed)sessoesConta.set(...row);});
+      });
+      return responderJson(res,200,{ok:true});
+    }
+    if(partes.length===5&&partes[3]==="vfx"&&req.method==="DELETE"){
+      await studioSerial(async()=>{
+        const key="a:"+owner.id,old=studioPersonal.get(key)||[];
+        const next=old.filter(x=>x.id!==partes[4]);
+        if(old.length===next.length)throw notFound("Efeito não encontrado.");
+        if(next.length)studioPersonal.set(key,next);else studioPersonal.delete(key);
+        await studioPersist(()=>studioPersonal.set(key,old));
+      });
+      return responderJson(res,200,{ok:true});
+    }
+    if(partes[3]==="rooms"&&partes.length>=5){
+      const room=salaOu404(partes[4]);
+      if(!profileSeat(room,owner))throw notFound("Esta mesa não está no seu perfil.");
+      if(partes.length===6&&partes[5]==="favorite"&&req.method==="PATCH"){
+        const body=await lerCorpo(req);
+        if(typeof body.favorite!=="boolean")throw bad("Informe se quer favoritar a mesa.");
+        await perfilSerial(async()=>{
+          if(!profileSeat(room,owner))throw notFound("Essa mesa não está no seu perfil.");
+          const old=owner.favoriteRooms||[];
+          owner.favoriteRooms=body.favorite?[...new Set([room.code,...old])]:old.filter(code=>code!==room.code);
+          await studioPersist(()=>{owner.favoriteRooms=old;});
+        });
+        return responderJson(res,200,{ok:true,profile:perfilPara(owner)});
+      }
+      if(partes.length===6&&partes[5]==="resume"&&req.method==="POST")
+        return responderJson(res,200,await perfilSerial(()=>resumeProfileSeat(req,res,room,owner)));
+      if(partes.length===5&&req.method==="PATCH"){
+        const body=await lerCorpo(req);
+        await perfilSerial(async()=>{
+          if(!ehMestre(profileSeat(room,owner)))throw forbidden("Só o mestre pode editar a mesa.");
+          const name=profileName(body.name,80);
+          if(!name||!Object.hasOwn(TABLE_KINDS,body.kind))throw bad("Informe o nome e tipo da mesa.");
+          const old={name:room.name,profileKind:room.profileKind,revision:room.revision};
+          room.name=name;room.profileKind=body.kind;room.revision++;
+          await studioPersist(()=>Object.assign(room,old));
+          broadcast(room,"state",(m,c)=>estadoPara(m,room,c.powersVerified));
+        });
+        return responderJson(res,200,{ok:true,profile:perfilPara(owner)});
+      }
+      if(partes.length===6&&partes[5]==="session"&&req.method==="POST"){
+        await perfilSerial(async()=>{
+          const seat=profileSeat(room,owner);
+          if(!ehMestre(seat))throw forbidden("Só o mestre pode registrar sessão.");
+          const clients=[...(sseClients.get(room.code)||[])].filter(c=>c.powersVerified&&!c.res.destroyed);
+          if(!clients.some(c=>c.memberId===seat.id))throw forbidden("Abra a mesa como mestre antes de registrar a sessão.");
+          const old=room.profileSessions||[],at=Date.now();
+          if(old[0]&&at-old[0].at<10*60*1000)throw new HttpError(409,"Uma sessão acabou de ser registrada para esta mesa.");
+          if(old.length>=1000)throw new HttpError(409,"O histórico desta mesa atingiu o limite.");
+          const attendees=[...new Set(clients.map(c=>membro(room,c.memberId)).filter(m=>m&&!m.kicked&&m.role!=="espectador").map(m=>m.id))];
+          room.profileSessions=[{id:uid(),at,attendees},...old];
+          await studioPersist(()=>{room.profileSessions=old;});
+        });
+        return responderJson(res,200,{ok:true,profile:perfilPara(owner)});
+      }
+    }
+    throw notFound("Rota de perfil inválida.");
+  }
+
   // /api/account/... — conta opcional da biblioteca (entrar na mesa não pede)
+  if(partes[1]==="account" && req.method!=="GET" && req.headers["sec-fetch-site"]==="cross-site")throw forbidden("Abra a conta pelo Frontiers.");
   if (partes[1] === "account") {
     if (partes.length === 3 && partes[2] === "register" && req.method === "POST") {
       const body = await lerCorpo(req);
@@ -5575,7 +6227,8 @@ async function rotaApi(req, res, url, partes) {
       dirty = true;
       try { await garantirPersistido(); }
       catch (err) { accounts.delete(username); throw err; }
-      const sessao = criarSessaoConta(conta);
+      const sessao = await criarSessaoConta(conta);
+      studioAttachAccount(req,res,sessao.token);
       return responderJson(res, 201, { ok: true, ...sessao, account: contaPublica(conta) });
     }
     if (partes.length === 3 && partes[2] === "login" && req.method === "POST") {
@@ -5593,17 +6246,22 @@ async function rotaApi(req, res, url, partes) {
       if (!conta || !confere) {
         throw new HttpError(401, "Usuário ou senha não conferem.", "login_invalido");
       }
-      const sessao = criarSessaoConta(conta);
+      const sessao = await criarSessaoConta(conta);
+      studioAttachAccount(req,res,sessao.token);
       return responderJson(res, 200, { ok: true, ...sessao, account: contaPublica(conta) });
     }
     if (partes.length === 3 && partes[2] === "logout" && req.method === "POST") {
-      const cabecalho = String(req.headers.authorization || "");
-      const token = cabecalho.startsWith("Bearer ") ? cabecalho.slice(7).trim() : "";
-      if (token) sessoesConta.delete(hashTokenSessao(token));
+      const token=tokenConta(req),hash=token?hashTokenSessao(token):null;
+      if(hash&&sessoesConta.has(hash)){
+        const old=sessoesConta.get(hash);sessoesConta.delete(hash);dirty=true;
+        try{await garantirPersistido();}catch(e){sessoesConta.set(hash,old);throw e;}
+      }
+      studioAttachAccount(req,res,null);
       return responderJson(res, 200, { ok: true });
     }
     if (partes.length === 3 && partes[2] === "me" && req.method === "GET") {
       const conta = contaOu401(req);
+      studioAttachAccount(req,res,tokenConta(req));
       return responderJson(res, 200, { ok: true, account: contaPublica(conta) });
     }
     if (partes.length === 3 && partes[2] === "library" && req.method === "POST") {
@@ -5657,8 +6315,29 @@ async function rotaApi(req, res, url, partes) {
     const room = salaOu404(partes[2]);
     const acao = partes[3];
 
+    if(acao==="restore-seat"&&req.method==="POST"){
+      if(["cross-site","same-site"].includes(req.headers["sec-fetch-site"]))throw forbidden("Abra pelo Frontiers.");
+      const body=await lerCorpo(req),m=membro(room,str(body.memberId,80)),secret=String(body.hostKey||"");
+      if(!m||m.kicked||!ehMestre(m)||secret.length!==room.hostKey.length||
+         !crypto.timingSafeEqual(Buffer.from(digest(secret),"hex"),Buffer.from(digest(room.hostKey),"hex")))throw forbidden("Não consegui confirmar o lugar original do mestre.");
+      await perfilSerial(async()=>{
+        const before=m.powersSeatHash,history=m.powersSeatHashes;
+        const token=emitirSegredoPoder(m);
+        await studioPersist(()=>{m.powersSeatHash=before;m.powersSeatHashes=history;});
+        cookiePoder(req,res,room,token);
+      });
+      return responderJson(res,200,{ok:true});
+    }
+
     if (acao === "join" && req.method === "POST") {
       const body = await lerCorpo(req);
+      const owner=contaDaSessao(req);
+      const seat=owner?profileSeat(room,owner):null;
+      if(seat){
+        const resumed=await perfilSerial(()=>resumeProfileSeat(req,res,room,owner));
+        return responderJson(res,200,resumed);
+      }
+      if(owner&&room.members.some(x=>x.profileOwnerId===owner.id&&x.kicked))throw forbidden("Você foi removido desta mesa.");
       const name = str(body.name, 40);
       if (!name) throw bad("Informe seu nome para entrar.");
       // Expulso não volta: sem login, o bloqueio é pelo memberId e pelo nome.
@@ -5677,6 +6356,8 @@ async function rotaApi(req, res, url, partes) {
         throw new HttpError(409, "Sem vagas de jogador nesta mesa.", "sem_vagas");
       }
       const member = { id: uid(), name, role, joinedAt: now(), kicked: false };
+      if(owner)member.profileOwnerId=owner.id;
+      const powersSeat = emitirSegredoPoder(member);
       room.members.push(member);
       room.revision += 1;
       dirty = true;
@@ -5688,6 +6369,7 @@ async function rotaApi(req, res, url, partes) {
         throw err;
       }
       avisarPresenca(room);
+      cookiePoder(req, res, room, powersSeat);
       return responderJson(res, 200, {
         ok: true, code: room.code, memberId: member.id, role, revision: room.revision,
       });
@@ -5695,7 +6377,7 @@ async function rotaApi(req, res, url, partes) {
 
     if (acao === "state" && req.method === "GET") {
       const member = membroOu403(room, url.searchParams.get("member") || url.searchParams.get("memberId"));
-      const state = estadoPara(member, room);
+      const state = estadoPara(member, room, sessaoPoderConfirmada(req, member));
       if (url.searchParams.get("format") === "compact") return responderJson(res, 200, { ok: true, state });
       // Estado no topo e também em .state, para o cliente ler do jeito que preferir.
       return responderJson(res, 200, { ok: true, ...state, state });
@@ -5703,6 +6385,10 @@ async function rotaApi(req, res, url, partes) {
 
     if (acao === "events" && req.method === "GET") {
       const member = membroOu403(room, url.searchParams.get("member") || url.searchParams.get("memberId"));
+      const powersVerified = sessaoPoderConfirmada(req, member);
+      const guest = powersVerified ? ensureStudioGuest(req,res) : null;
+      const client = { res, memberId: member.id, powersVerified, studioGuest:guest,
+        studioSession: powersVerified ? studioSessionHash(req) : null };
       res.writeHead(200, {
         "Content-Type": "text/event-stream; charset=utf-8",
         "Cache-Control": "no-cache, no-transform",
@@ -5710,7 +6396,6 @@ async function rotaApi(req, res, url, partes) {
         "X-Accel-Buffering": "no",
         "X-Content-Type-Options": "nosniff",
       });
-      const client = { res, memberId: member.id };
       if (!sseClients.has(room.code)) sseClients.set(room.code, new Set());
       const ativos = sseClients.get(room.code);
       const primeiraConexao = ![...ativos].some((c) => c.memberId === member.id);
@@ -5718,7 +6403,7 @@ async function rotaApi(req, res, url, partes) {
       // Primeiro evento: estado completo já filtrado para esta pessoa.
       // Estado completo direto no topo (embrulho {state:{...}} fazia o
       // cliente sobrescrever o estado bom e token/chat/diário sumirem).
-      enviarSse(client, "state", estadoPara(member, room));
+      enviarSse(client, "state", estadoPara(member, room, client.powersVerified));
       if (primeiraConexao) avisarPresenca(room);
       const heartbeat = setInterval(() => {
         try { res.write(": ping\n\n"); } catch { /* fecha no close */ }
@@ -5740,6 +6425,55 @@ async function rotaApi(req, res, url, partes) {
       const payload = isObj(body.payload) ? body.payload : {};
       const clientId = typeof body.clientId === "string" && body.clientId
         ? body.clientId.slice(0, 120) : null;
+
+      if (type==="profile.link") {
+        if(req.headers["sec-fetch-site"]==="cross-site"||!sessaoPoderConfirmada(req,member))throw forbidden("Abra a mesa com sua sessão original para vincular.");
+        const owner=contaOu401(req);
+        await perfilSerial(async()=>{
+          if(member.kicked||member.profileOwnerId&&member.profileOwnerId!==owner.id)throw forbidden("Este lugar já pertence a outra conta.");
+          const existing=profileSeat(room,owner);
+          if(existing&&existing!==member)throw new HttpError(409,"Sua conta já tem um lugar nesta mesa. Volte pela lista do Perfil.");
+          if(!member.profileOwnerId){
+            member.profileOwnerId=owner.id;
+            await studioPersist(()=>{delete member.profileOwnerId;});
+          }
+        });
+        return responderJson(res,200,{ok:true});
+      }
+      if (type.startsWith("studio.library.")) {
+        exigirPlugin(room,"vfx");
+        exigirPlugin(room,"vfxstudio");
+        if (req.headers["sec-fetch-site"] === "cross-site" || !sessaoPoderConfirmada(req,member)) throw forbidden("Entre de novo para acessar a biblioteca.");
+        return responderJson(res,200,{ok:true,type,...await studioLibraryAction(req,res,room,member,type,payload)});
+      }
+      if (type === "studio.availability" || type === "studio.generate") {
+        exigirPlugin(room, "vfx");
+        exigirPlugin(room, "vfxstudio");
+        const master = ehMestre(member);
+        if (member.role === "espectador" || (!master && room.curtain)) throw forbidden("Estúdio indisponível nesta cena.");
+        const verified = sessaoPoderConfirmada(req, member);
+        const capability = studioAvailability(room.code);
+        if (type === "studio.availability") {
+          return responderJson(res, 200, {ok:true, type, verified, available:verified && capability.available && (master || capability.players)});
+        }
+        if (!verified) throw forbidden("Entre de novo na mesa pra confirmar sua sessão.");
+        if (req.headers["sec-fetch-site"] === "cross-site") throw forbidden("Abra o Estúdio pela mesa.");
+        if (Object.keys(payload).length!==1 || typeof payload.idea !== "string") throw bad("Envie somente a descrição do efeito.");
+        if ((room.studioLibrary?.length||0)>=ROOM_VFX_MAX) throw new HttpError(409,"Biblioteca da mesa cheia. O mestre precisa remover um efeito antes de gerar outro.");
+        try {
+          const recipe = await generateStudio(payload.idea,{room:room.code,actor:member.id,master});
+          const entry = await studioSerial(()=>studioSaveRoom(room,recipe));
+          return responderJson(res, 200, {ok:true,type,recipe,entry});
+        } catch (e) {
+          throw new HttpError(e.status || 502, e.message || "A IA não respondeu.", "studio_ia");
+        }
+      }
+      if (type === "powers.play" || type === "powers.stop") {
+        if (!sessaoPoderConfirmada(req, member))
+          throw new HttpError(403, "Esta sessão não está verificada para compartilhar poderes. Você pode usar a prévia local ou entrar novamente com seu navegador.", "poderes_sessao_ausente");
+        const result = acaoPoder(room, member, type, payload);
+        return responderJson(res, 200, { ok: true, type, ...result });
+      }
 
       // Idempotência: mesmo clientId não aplica duas vezes (nem após reiniciar).
       const chave = clientId ? `${member.id}:${clientId}` : null;
@@ -5795,12 +6529,21 @@ async function rotaApi(req, res, url, partes) {
       }));
       room.revision += 1;
       let resultado;
+      // Count only official actions by the authenticated owner of this seat.
+      const rollActions=["roll","spell.use","initiative.add","initiative.rollMine","groupRoll.rollMine","macro.use","ability.use"];
+      const candidate=member.profileOwnerId&&rollActions.includes(type)&&sessaoPoderConfirmada(req,member)?contaDaSessao(req):null;
+      const rollOwner=candidate?.id===member.profileOwnerId?candidate:null,newRolls=[];
+      if(rollOwner)actionRolls.set(room,newRolls);
       try {
         resultado = aplicarAcao(room, member, type, payload);
       } catch (err) {
         room.revision -= 1; // ação recusada não consome revisão
         throw err;
+      } finally {
+        if(rollOwner)actionRolls.delete(room);
       }
+      if(rollOwner&&newRolls.length&&(type!=="initiative.add"||resultado.resposta.entry?.memberId===member.id))somarCriticos(rollOwner,newRolls,member);
+      reconciliarPoderes(room, type);
       let expiraram = [];
       if (vinculadosAntes.length || (room.vfxPins || []).some((p) => p.lifetime)) {
         room.vfxPins = vfxPersistentesAtivos(room);
@@ -5911,6 +6654,7 @@ async function rotaEstatica(req, res, url) {
 // -------------------------------------------------------------------- servidor
 
 carregar();
+await protectUpgrade();
 
 const server = http.createServer(async (req, res) => {
   try {
