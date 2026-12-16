@@ -2,6 +2,13 @@
 (function () {
   'use strict';
   var pairs = [
+    ['PRANCHETA DA MESA','TABLE SETUP'],
+    ['O mapa ainda está vazio.','The map is empty.'],
+    ['Por onde quer começar?','Where would you like to start?'],
+    ['O mestre ainda está montando o mapa…','The GM is still setting up the map…'],
+    ['🗺 Importar mapa','🗺 Import map'],
+    ['♟ Adicionar token','♟ Add token'],
+    ['▦ Usar grade vazia','▦ Use a blank grid'],
     ['PACOTE DE ARTE · 01','ART PACK · 01'],
     ['Observatório do Eclipse','Eclipse Observatory'],
     ['Um mapa ilustrado e quatro personagens prontos para uma sessão. Baixe as artes e use o importador do Frontiers para colocar o mapa na mesa.','An illustrated map and four ready-to-play characters. Download the artwork and use the Frontiers importer to add the map to your table.'],
@@ -679,6 +686,9 @@
     ["Faixa desvinculada. A fila da mesa não mudou.","Track unlinked. The table queue stayed the same."],
     ["Suavizar troca de faixa neste aparelho","Fade between tracks on this device"],
     ["participante on-line","participant online"],["participantes on-line","participants online"],
+    ["▶ Iniciar combate","▶ Start combat"],
+    ["Começar pelo maior resultado de iniciativa","Start with the highest initiative result"],
+    ["Crie uma habilidade em Mais › Mais ferramentas › Personagens › Habilidades e magias para preencher os espaços.","Create an ability under More › More tools › Characters › Abilities and spells to fill the slots."],
     ["Trilha do YouTube, dados 3D e Estúdio de VFX. No modo rápido, você descreve o efeito e o Estúdio monta a animação a partir de modelos, sem IA.","YouTube soundtrack, 3D dice and VFX Studio. In quick mode, describe an effect to build an animation from templates without AI."]
   );
   var en = new Map(pairs), pt = new Map(pairs.map(function(p){return [p[1],p[0]];}));

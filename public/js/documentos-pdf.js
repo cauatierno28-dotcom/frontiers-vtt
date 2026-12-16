@@ -107,7 +107,7 @@
     const controller=new AbortController(), signal=controller.signal;
     leitura=controller;
     const key='fv:pdf-page:'+JSON.stringify([context.code,context.memberId,target,info.updatedAt,info.size]);
-    let page=1,pages=0,zoom=1,frameReady=false,bytes=null,sent=false;
+    let page=1,pages=0,zoom=1,frameReady=false,bytes=null,sent=false,readerState='loading';
     try{page=Math.max(1,Math.floor(Number(localStorage.getItem(key))||1));}catch(_){}
     if(linkedPage)page=linkedPage;
     const toolbar=el('div',null,'room-pdf-reader-controls');
@@ -148,7 +148,7 @@
       remove.disabled=true;
     }
     function saveMark(){
-      if(!pages)return;const name=label.value.trim()||T('Página ','Page ')+page;
+      if(readerState!=='ready'||!pages)return;const name=label.value.trim()||T('Página ','Page ')+page;
       bookmarks=bookmarks.filter(x=>x.page!==page).slice(-39);
       bookmarks.push({page,label:name});saveMarks();redrawMarks();marks.value=String(page);remove.disabled=false;label.value='';
     }
@@ -160,22 +160,37 @@
       searchId++;searching=false;cancel.hidden=true;searchInfo.textContent='';hits.replaceChildren();
       iv.contentWindow?.postMessage({type:'cancel-search',channel},'*');
     }
-    query.addEventListener('input',cancelSearch);
+    query.addEventListener('input',()=>{if(readerState==='ready')cancelSearch();});
     searchForm.addEventListener('submit',ev=>{
-      ev.preventDefault();const term=query.value.trim();if(!pages||!term)return;
+      ev.preventDefault();
+      if(readerState!=='ready')return;
+      const term=query.value.trim();
+      if(!term){searchInfo.textContent=T('Digite o que você quer buscar.','Enter a search term.');query.focus();return;}
       cancelSearch();searching=true;cancel.hidden=false;searchInfo.textContent=T('Buscando texto no PDF…','Searching PDF text…');
       iv.contentWindow.postMessage({type:'search',channel,query:term,request:searchId},'*');
     });
     searchForm.append(query,find,cancel);
     tools.append(searchForm,label,keep,marks,remove);
-    if(target===null)tools.append(button(T('Copiar link desta página','Copy page link'),async()=>{
-      if(!pages)return;
+    let linkButton=null;
+    if(target===null){
+      linkButton=button(T('Copiar link desta página','Copy page link'),async()=>{
+      if(readerState!=='ready'||!pages)return;
       const link=new URL('/sala/'+encodeURIComponent(context.code),location.origin);
       link.hash=new URLSearchParams({pdf:'book',page:String(page),v:version(info)}).toString();
       try{await navigator.clipboard.writeText(link.href);status.textContent=T('Link do livro copiado. Só abre para quem tem acesso à mesa.','Book link copied. Table access is still required.');}
       catch(_){const field=el('input');field.readOnly=true;field.value=link.href;field.setAttribute('aria-label',T('Link da página','Page link'));
         status.replaceChildren(field);field.focus();field.select();}
-    }));
+      });
+      tools.append(linkButton);
+    }
+    const load=el('div',null,'room-pdf-reader-load');
+    const loadInfo=el('p',T('Carregando PDF. A busca libera quando a página aparecer.',
+      'Loading the PDF. Search becomes available when the page appears.'));
+    loadInfo.setAttribute('role','status');
+    const retry=button(T('Tentar abrir o PDF de novo','Retry opening the PDF'),()=>{
+      startReading(context,target,info,download,page);
+    });
+    retry.hidden=true;load.append(loadInfo,retry);
     const iv=el('iframe',null,'room-pdf-reader-frame');
     iv.title=T('Leitura do PDF','PDF reader');
     iv.setAttribute('sandbox','allow-scripts');
@@ -187,18 +202,34 @@
     function goto(n){
       if(!active()||!pages)return;
       page=Math.max(1,Math.min(pages,n));count.textContent=page+' / '+pages;
-      prev.disabled=page<=1;next.disabled=page>=pages;
+      syncControls();
       iv.contentWindow.postMessage({type:'page',channel,page,zoom},'*');
     }
     function mag(n){
-      if(!pages)return;
-      zoom=Math.max(.5,Math.min(2.5,n));size.textContent=Math.round(zoom*100)+'%';
-      down.disabled=zoom<=.5;up.disabled=zoom>=2.5;goto(page);
+      if(readerState!=='ready'||!pages)return;
+      zoom=Math.max(.5,Math.min(2.5,n));size.textContent=Math.round(zoom*100)+'%';goto(page);
     }
-    for(const b of [prev,next,down,up,reset])b.disabled=true;
-    let timer=setTimeout(()=>failed(T('O leitor não iniciou. Baixe o PDF ou tente novamente.','The reader did not start. Download the PDF or try again.')),18000);
-    function failed(note){if(!active())return;clearTimeout(timer);status.textContent=note;}
-    status.textContent=T('Carregando PDF…','Loading PDF…');
+    function syncControls(){
+      const ready=readerState==='ready';
+      prev.disabled=!ready||page<=1;next.disabled=!ready||page>=pages;
+      down.disabled=!ready||zoom<=.5;up.disabled=!ready||zoom>=2.5;reset.disabled=!ready;
+      query.disabled=find.disabled=label.disabled=keep.disabled=marks.disabled=!ready;
+      remove.disabled=!ready||!marks.value;
+      if(linkButton)linkButton.disabled=!ready;
+      tools.setAttribute('aria-busy',String(readerState==='loading'));
+    }
+    syncControls();
+    let timer=setTimeout(()=>failed(T('O leitor demorou para iniciar. Tente novamente ou baixe o PDF.',
+      'The reader took too long to start. Retry or download the PDF.')),18000);
+    function failed(note){
+      if(!active())return;
+      clearTimeout(timer);
+      readerState='unavailable';syncControls();
+      searchId++;searching=false;cancel.hidden=true;
+      hits.replaceChildren();searchInfo.textContent='';
+      load.hidden=false;retry.hidden=false;loadInfo.textContent=note;
+    }
+    status.textContent='';
     window.addEventListener('message',ev=>{
       if(!active()||ev.source!==iv.contentWindow||ev.origin!=='null'||!ev.data)return;
       const d=ev.data;
@@ -206,7 +237,7 @@
       if(d.channel!==channel)return;
       if(d.type==='close'){dialog.close();return;}
       if(d.type==='loaded'&&Number.isInteger(d.pages)&&d.pages>0){
-        pages=d.pages;down.disabled=up.disabled=reset.disabled=false;redrawMarks();goto(page);
+        pages=d.pages;redrawMarks();goto(page);
       }else if((d.type==='search-result'||d.type==='search-error')&&searching&&d.request===searchId){
         searching=false;cancel.hidden=true;hits.replaceChildren();
         if(d.type==='search-error'){searchInfo.textContent=T('Não consegui pesquisar o texto.','Could not search this text.');return;}
@@ -215,8 +246,9 @@
           T('Sem resultados no texto pesquisável. PDFs digitalizados podem não ter texto.','No searchable text matches. Scanned PDFs may not contain text.'))+
           (d.checked<pages?T(' Busca parcial por limite de leitura.',' Partial scan due to search limits.'):'');
         for(const n of valid)hits.append(button(T('Página ','Page ')+n,()=>goto(n)));
-      }else if(d.type==='painted'){
-        clearTimeout(timer);status.textContent='';
+      }else if(d.type==='painted'&&Number.isInteger(d.page)&&d.page>=1&&d.page<=pages){
+        clearTimeout(timer);
+        if(readerState!=='ready'){readerState='ready';load.hidden=true;syncControls();}
         if(d.page===page)try{localStorage.setItem(key,String(page));}catch(_){}
       }else if(d.type==='error'){
         failed(d.code==='password'?T('PDF protegido por senha. Baixe para abrir no seu leitor.','Password-protected PDF. Download it to open in your reader.'):
@@ -227,7 +259,7 @@
     const observer=new ResizeObserver(()=>{if(iv.clientWidth!==width){width=iv.clientWidth;goto(page);}});
     observer.observe(iv);
     signal.addEventListener('abort',()=>{clearTimeout(timer);observer.disconnect();bytes=null;iv.remove();},{once:true});
-    content.replaceChildren(toolbar,tools,searchInfo,hits,iv);
+    content.replaceChildren(toolbar,load,tools,searchInfo,hits,iv);
     fetch(address(context,target),{credentials:'same-origin',cache:'no-store',redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(14000)])}).then(async r=>{
       const limit=target===null?MaxBook:MaxSheet;
       const length=Number(r.headers.get('content-length'));
@@ -235,7 +267,8 @@
       const data=await r.arrayBuffer();
       if(data.byteLength>limit||!data.byteLength)throw new Error('pdf');
       if(active()){bytes=data;send();}
-    }).catch(()=>failed(T('Não consegui carregar o PDF. Confira o acesso ou use Baixar PDF.','Could not load the PDF. Check access or use Download PDF.')));
+    }).catch(()=>failed(T('Não consegui carregar o PDF. Confira o acesso, tente novamente ou baixe o arquivo.',
+      'Could not load the PDF. Check access, retry, or download the file.')));
   }
 
   const chooseLabel=(available,book)=>available?T('Substituir PDF','Replace PDF'):

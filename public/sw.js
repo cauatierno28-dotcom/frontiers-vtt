@@ -2,12 +2,12 @@
    Regra (lição do cache velho): versão nova assume na hora (skipWaiting +
    clients.claim), caches antigos são apagados, /api/ NUNCA é guardado e
    navegação/HTML é rede-primeiro. Cache só como reserva offline do shell. */
-var VERSION = 'fvtt-v110-primeira-sessao';
+var VERSION = 'fvtt-v111-correcoes';
 var SHELL = [
   '/js/mesa-demo.js?v=110',
   '/js/primeiros-passos.js?v=110',
   '/css/primeiros-passos.css?v=110',
-  '/css/mesa-mobile-110.css?v=110',
+  '/css/mesa-mobile-110.css?v=111',
   '/js/mais-essencial.js?v=110',
   '/css/mais-essencial.css?v=110',
   '/css/mesa-fluxo.css?v=109',
@@ -15,8 +15,8 @@ var SHELL = [
   '/',
   '/css/backup-portatil.css?v=109',
   '/js/backup-portatil.js?v=109',
-  '/css/documentos-pdf.css?v=109',
-  '/js/documentos-pdf.js?v=109',
+  '/css/documentos-pdf.css?v=111',
+  '/js/documentos-pdf.js?v=111',
   '/css/app.css?v=109',
   '/css/atalhos.css?v=1',
   '/css/fog-tools.css?v=96',
@@ -37,12 +37,12 @@ var SHELL = [
   '/css/sala-acesso.css?v=109',
   '/css/sala-wizard.css?v=109',
   '/css/mesa-preparo.css?v=109',
-  '/js/mesa-preparo.js?v=109',
+  '/js/mesa-preparo.js?v=111',
   '/js/assets.js?v=3',
   '/js/qr.js?v=1',
   '/js/efeitos-visuais.js?v=3',
   '/js/vfx-moldes.js?v=2',
-  '/js/mesa.js?v=110',
+  '/js/mesa.js?v=111',
   '/js/poderes-vfx-dirigidos.js?v=1',
   '/js/poderes-invocacoes.js?v=1',
   '/js/poderes-materiais.js?v=1',
@@ -68,7 +68,7 @@ var SHELL = [
   '/art/token-familiar.webp',
   '/art/token-cavaleiro.webp',
   '/css/frontiers-105.css?v=106',
-  '/js/idioma.js?v=110',
+  '/js/idioma.js?v=111',
   '/art/selo-frontiers.svg',
   '/js/perfil.js?v=109',
   '/js/ficha.js?v=110',

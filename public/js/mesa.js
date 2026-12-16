@@ -464,8 +464,8 @@
     empty.hidden = !!(mapImg || (st.map && st.map.blank === true) ||
       (st.tokens || []).length || (st.props || []).length);
     if (!empty.hidden) $('#empty-map-text').textContent = isMaster()
-      ? 'Por onde quer começar?'
-      : 'O mestre ainda está montando o mapa…';
+      ? UI('Por onde quer começar?')
+      : UI('O mestre ainda está montando o mapa…');
     $('#empty-map-actions').hidden = empty.hidden || !isMaster();
   }
 
@@ -2944,8 +2944,10 @@
       }).join('') + '</ol>';
     }
     if (master && ini.entries.length) {
+      var inicioChamado = Boolean(ini.call && !ini.turnId);
       html += '<div class="hub-row"><button type="button" class="btn primary" id="ini-next" ' +
-        ("title=\"" + UI("Passar para o próximo turno") + "\">" + UI("▶ Próximo turno") + "</button>") +
+        ('title="' + UI(inicioChamado ? "Começar pelo maior resultado de iniciativa" : "Passar para o próximo turno") + '">' +
+          UI(inicioChamado ? "▶ Iniciar combate" : "▶ Próximo turno") + '</button>') +
         '<button type="button" class="btn" id="ini-npcs" ' +
         ("title=\"" + UI("Rolar pelos seus tokens e NPCs") + "\">" + UI("⚄ Meus tokens/NPCs") + "</button>") +
         ("<button type=\"button\" class=\"btn ghost\" id=\"ini-clear\" title=\"" + UI("Limpar a iniciativa") + "\">" + UI("Limpar") + "</button></div>");
@@ -4860,7 +4862,7 @@
       });
       $('#ability-hotbar-hint').textContent = list.length
         ? 'Escolha uma habilidade por espaço. Para atacar, selecione o token antes de tocar no atalho.'
-        : 'Crie uma habilidade em Mais › Personagens › Habilidades e magias para preencher os espaços.';
+        : UI('Crie uma habilidade em Mais › Mais ferramentas › Personagens › Habilidades e magias para preencher os espaços.');
     }
     hotbarButtons.forEach(function (btn, i) {
       var item = byId.get(hotbarSlots[i]), empty = 'Configurar atalho ' + (i + 1);
@@ -5246,10 +5248,11 @@
     if (!data?.some(function (x) { return x.id === id; })) return false;
     if (kind === 'bestiary' && !pluginOn('bestiary')) return false;
     var attr = kind === 'asset' ? 'data-library-use' : 'data-bestiary-spawn';
-    hubSearch = ''; hubGroup = '';
+    hubSearch = '';
+    hubGroup = kind === 'asset' ? 'Campanha' : 'Personagens'; // Reveals the actual advanced section.
     openDrawer('more');
     var control = $$('[' + attr + ']').find(function (x) { return x.getAttribute(attr) === id; });
-    if (!control) return false;
+    if (!control || control.closest('[hidden]')) return false;
     var row = control.closest('.library-row,.ini-row') || control.parentElement;
     row.tabIndex = -1;
     row.focus({ preventScroll: true });
@@ -5875,7 +5878,7 @@
   }
   function exportSectionHtml() {
     if (!pluginOn('export') || !isMaster()) return '';
-    return '<section class="hub-section"><h3>📦 Campanha</h3>' +
+    return '<section class="hub-section" data-hub-group="Campanha"><h3>📦 Campanha</h3>' +
       '<p class="muted" style="margin:.2rem 0">Exporta cenas prontas, o retorno da última troca, fila da trilha, fichas, pistas, loja e plugins. ' +
       'Só para o mestre: o arquivo inclui a névoa e conteúdo secreto da campanha. Não inclui senha, sessão, chat nem nota pessoal.</p>' +
       '<div class="hub-row"><button type="button" class="btn primary" id="campaign-export">Exportar campanha</button>' +
@@ -5957,7 +5960,8 @@
     }
     var cur = entries[i], turns=ini.turns||entries.map(function(e){return {ids:[e.id]};});
     var turnIndex=turns.findIndex(function(t){return t.ids.indexOf(cur.id)>=0;});
-    var thisTurn=turns[turnIndex], nextTurn=turns.length>1 ? turns[(turnIndex+1)%turns.length] : null;
+    var thisTurn=turns[turnIndex], nextTurn=ini.nextTurn;
+    if (nextTurn === undefined) nextTurn = turns.length>1 ? turns[(turnIndex+1)%turns.length] : null;
     var next=nextTurn&&entries.find(function(e){return e.id===nextTurn.ids[0];});
     var mine = !isSpectator() && (ini.myTurn === true || (ini.myTurn === undefined &&
       entries.some(function(e){return (thisTurn?thisTurn.ids:[cur.id]).indexOf(e.id)>=0&&e.ownerId===me().id;})));
@@ -6513,6 +6517,8 @@
     box.insertBefore(busca, box.firstChild);
     var sections = $$('.hub-section', box);
     function grupoDe(sec) {
+      var fixed = HUB_GROUPS.findIndex(function (g) { return g[0] === sec.dataset.hubGroup; });
+      if (fixed !== -1) return fixed;
       var h = sec.querySelector('h3'); var t = h ? (window.FrontiersIdioma?.source(h.textContent)||h.textContent) : '';
       for (var i = 0; i < HUB_GROUPS.length; i++) if (HUB_GROUPS[i][1].test(t)) return i;
       return HUB_GROUPS.length;
@@ -7635,15 +7641,27 @@
     }
     if(window.ResizeObserver)new ResizeObserver(resizeStage).observe(stage);
     else window.addEventListener('resize',resizeStage);
+    var keyboardFocus=null, keyboardHeight=0;
     function keyboardLayout(){
       var v=window.visualViewport,r=table.getBoundingClientRect();
       var active=document.activeElement;
-      var typingMore=active&&active.closest('#drawer-more')&&active.matches('input:not([type=checkbox]):not([type=radio]):not([type=file]),textarea,[contenteditable=true]')&&
-        window.matchMedia('(max-width:680px) and (orientation:portrait)').matches;
-      var writing=(active&&active.closest('#chat-form'))||typingMore;
+      var portrait=window.matchMedia('(max-width:680px) and (orientation:portrait)').matches;
+      var pane=portrait&&active?.matches('input:not([type=checkbox]):not([type=radio]):not([type=file]),textarea,[contenteditable=true]')&&active.closest('#drawer-more,#trilha-panel');
+      var writing=(active&&active.closest('#chat-form'))||pane;
       var shrink=v&&writing&&Math.abs(v.scale-1)<.03&&mobile.matches?Math.max(0,r.bottom-v.offsetTop-v.height):0;
       table.classList.toggle('touch-keyboard',shrink>65);
       if(v){table.style.setProperty('--mobile-keyboard',shrink+'px');table.style.setProperty('--mobile-visual-height',v.height+'px');}
+      if(!pane||shrink<=65){keyboardFocus=null;keyboardHeight=0;return;}
+      if(keyboardFocus===active&&keyboardHeight===v.height)return;
+      keyboardFocus=active;keyboardHeight=v.height;
+      requestAnimationFrame(function(){
+        if(document.activeElement!==active||keyboardFocus!==active||pane.hidden)return;
+        var box=pane.getBoundingClientRect(),field=active.getBoundingClientRect();
+        var head=pane.querySelector('.drawer-head'), top=head?Math.max(box.top,head.getBoundingClientRect().bottom):box.top;
+        var bottom=Math.min(box.bottom,v.height+v.offsetTop);
+        if(field.bottom>bottom-10)pane.scrollTop+=Math.ceil(field.bottom-bottom+10);
+        else if(field.top<top+10)pane.scrollTop-=Math.ceil(top+10-field.top);
+      });
     }
     if(window.visualViewport){
       ['resize','scroll'].forEach(function(name){window.visualViewport.addEventListener(name,keyboardLayout);});
@@ -7921,12 +7939,13 @@
     });
     window.addEventListener('frontiers:language', function () {
       if (!App.state()) return;
-      renderTop(); renderConditionPanel();
+      renderTop(); renderConditionPanel(); renderEmptyMap();
       var clueBadge = $('#handout-pop-body .clue-kind');
       var article = clueBadge && clueBadge.closest('.clue-card');
       var key = article && Object.keys(CLUE_KINDS).find(function (k) { return article.classList.contains('clue-' + k); });
       if (key) clueBadge.textContent = UI(CLUE_KINDS[key]);
       combatMarkup = null; renderCombatBar();
+      hotbarOptionsSignature = null; renderAtalhos();
       if (!$('#drawer-more').hidden) buildHub(true);
       if (!$('#drawer-initiative').hidden) renderInitiative(true);
     });

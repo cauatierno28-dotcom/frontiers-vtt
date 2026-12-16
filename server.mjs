@@ -74,8 +74,8 @@ const community = createCommunity(DATA_DIR, { reviewers: process.env.FRONTIERS_C
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
 const VERSION = "1.0.0";
-const RELEASE = "v110";
-const PRE_UPGRADE_DB = path.join(DATA_DIR,"frontiers-v2.pre-v110.json");
+const RELEASE = "v111";
+const PRE_UPGRADE_DB = path.join(DATA_DIR,"frontiers-v2.pre-v111.json");
 let backupBeforeUpgrade = false;
 async function protectUpgrade(){
   if(!RAILWAY_MOUNT||storageBlocked||!fs.existsSync(DATA_FILE))return;
@@ -93,7 +93,7 @@ async function protectUpgrade(){
     const fh=await fsp.open(PRE_UPGRADE_DB,"r");try{await fh.sync();}finally{await fh.close();}
     const dh=await fsp.open(DATA_DIR,"r");try{await dh.sync();}finally{await dh.close();}
     backupBeforeUpgrade=true;
-  }catch(e){storageBlocked=true;loadError="pre_v110_backup_failed";console.error("[frontiers] backup antes da atualização indisponível; escrita bloqueada",e.code||"erro");}
+  }catch(e){storageBlocked=true;loadError="pre_v111_backup_failed";console.error("[frontiers] backup antes da atualização indisponível; escrita bloqueada",e.code||"erro");}
 }
 const FORMAT = "frontiers-v2";
 
@@ -771,11 +771,11 @@ function iniciativaSigilo(room, entry) {
   if (entry.secret) return true;
   return !!(entry.tokenId && room.tokens.find((t) => t.id === entry.tokenId)?.layer === "secreta");
 }
-function iniciativaTurnos(room) {
+function iniciativaTurnos(room, dissolver = null) {
   const slots = [], byGroup = new Map();
   for (const e of iniciativaOrdenada(room)) {
     // Uma criatura que fica secreta durante a sessão não arrasta a iniciativa pública.
-    const id = str(e.groupId, 80);
+    const id = !dissolver?.has(e.groupId) ? str(e.groupId, 80) : null;
     const key = id ? id + ":" + iniciativaSigilo(room, e) : null;
     let slot = key && byGroup.get(key);
     if (!slot) {
@@ -789,22 +789,52 @@ function iniciativaTurnos(room) {
 function iniciativaAtivos(room) {
   return iniciativaTurnos(room).find((slot) => slot.some((e) => e.id === room.initiative.turnId)) || [];
 }
+// Registra quem já terminou a vez, em vez de deduzir por um índice que
+// pode mudar ao sair um token, dissolver um grupo ou rolar depois do início.
+function iniciativaJaAgiu(room, slots = iniciativaTurnos(room)) {
+  const ini = room.initiative;
+  if (Array.isArray(ini.actedEntryIds)) return new Set(ini.actedEntryIds);
+  // Salas anteriores já em combate: preserva a posição de turno legada.
+  const current = slots.findIndex((slot) => slot.some((e) => e.id === ini.turnId));
+  return new Set(ini.advanced && current > 0
+    ? slots.slice(0, current).flat().map((e) => e.id)
+    : []);
+}
+function iniciativaNovoTurno(room, acted, { completeRound = true } = {}) {
+  const ini = room.initiative;
+  const slots = iniciativaTurnos(room);
+  const next = slots.find((slot) => slot.some((e) => !acted.has(e.id)));
+  ini.actedEntryIds = ini.entries.filter((e) => acted.has(e.id)).map((e) => e.id);
+  if (next) {
+    ini.turnId = next.find((e) => !acted.has(e.id)).id;
+  } else if (slots.length && completeRound) {
+    const pending = new Set(ini.pendingUngroup || []);
+    for (const e of ini.entries) if (pending.has(e.groupId)) { delete e.groupId; delete e.groupName; }
+    ini.pendingUngroup = [];
+    ini.actedEntryIds = [];
+    ini.round += 1;
+    ini.turnId = iniciativaTurnos(room)[0][0].id;
+  } else {
+    ini.turnId = null;
+    ini.actedEntryIds = [];
+  }
+  if (room.moveLimit) room.moveLimit.used = {};
+  armarTimerTurno(room);
+}
 function removerDaIniciativa(room, remover) {
   const ini = room.initiative, slots = iniciativaTurnos(room);
-  const i = slots.findIndex((slot) => slot.some((e) => e.id === ini.turnId));
-  const antigo = slots[i] || [];
+  const antigo = iniciativaAtivos(room);
+  if (!ini.entries.some(remover)) return;
+  const acted = iniciativaJaAgiu(room, slots);
   ini.entries = ini.entries.filter((e) => !remover(e));
-  if (ini.entries.some((e) => e.id === ini.turnId)) return;
-  if (ini.turnId == null) return;
+  ini.actedEntryIds = ini.entries.filter((e) => acted.has(e.id)).map((e) => e.id);
+  if (ini.entries.some((e) => e.id === ini.turnId) || ini.turnId == null) return;
   const membro = antigo.find((e) => ini.entries.includes(e));
   if (membro) {
     ini.turnId = membro.id;
     if (ini.timer?.turnId) ini.timer.turnId = membro.id;
   } else {
-    const novos = iniciativaTurnos(room);
-    ini.turnId = novos[Math.min(Math.max(0,i), novos.length-1)]?.[0]?.id ?? null;
-    if (room.moveLimit) room.moveLimit.used = {};
-    armarTimerTurno(room);
+    iniciativaNovoTurno(room, acted, { completeRound: ini.advanced === true });
   }
 }
 function entradaVisivel(member, room, entry) {
@@ -852,6 +882,17 @@ function iniciativaPara(member, room) {
   const call = room.initiative.call, timer = clone(normalizarTimerTurno(room));
   if (!turnoVisivel) { timer.endsAt = null; timer.turnId = null; }
   else if (timer.turnId) timer.turnId = turno;
+  let seguintes = [], proximoNome = null;
+  if (turnoVisivel) {
+    const acted = iniciativaJaAgiu(room, slots);
+    const jaFeitos = new Set([...acted, ...slots[i].map((e) => e.id)]);
+    const next = slots.find((slot) => slot.some((e) => !jaFeitos.has(e.id)));
+    const dissolver = new Set(room.initiative.pendingUngroup || []);
+    const candidato = next || iniciativaTurnos(room, dissolver)[0] || [];
+    const outroTurno = candidato.length !== slots[i].length || candidato.some((e) => !slots[i].includes(e));
+    if (outroTurno) seguintes = candidato.filter((e) => entradaVisivel(member, room, e));
+    if (seguintes.length > 1) proximoNome = str(seguintes[0].groupName, 48) || "Grupo";
+  }
   const entries = [], groups = [], publicTurns = [];
   for (const vis of visiveis) {
     if (!vis.length) continue;
@@ -867,11 +908,11 @@ function iniciativaPara(member, room) {
   return {
     timer, round:room.initiative.round, turnId:turno, activeEntryIds:ativos.map((e)=>e.id),
     turns:publicTurns, groups, entries,
+    nextTurn: seguintes.length ? { ids: seguintes.map((e) => e.id), ...(proximoNome ? { name: proximoNome } : {}) } : null,
     ...(ehMestre(member) ? { pendingUngroup:Array.isArray(room.initiative.pendingUngroup) ? room.initiative.pendingUngroup : [] } : {}),
     ...(turnoVisivel && member.role === "jogador" ? (() => {
       const owns=e=>e && (e.ownerId===member.id||e.memberId===member.id);
-      const next=slots.length>1 ? visiveis[(i+1)%slots.length] : [];
-      return { myTurn:ativos.some(owns), myNextTurn:next.some(owns) };
+      return { myTurn:ativos.some(owns), myNextTurn:seguintes.some(owns) };
     })() : {}),
     // Chamado do mestre: quem ainda não rolou fica pendente, visível p/ todos.
     call: call ? {
@@ -909,7 +950,16 @@ function criarEntradaIniciativa(room, autor, { token, name, ownerId, memberId, s
     secret, createdAt: now(),
   };
   ini.entries.push(entry);
-  if (!ini.turnId) { ini.turnId = iniciativaOrdenada(room)[0].id; armarTimerTurno(room); }
+  // Num chamado coletivo, os resultados chegam sem iniciar o relógio.
+  // Na entrada manual, mantém a prévia do primeiro turno da ordem.
+  if (!ini.call && (!ini.turnId || !ini.advanced)) {
+    const first = iniciativaTurnos(room)[0]?.[0]?.id;
+    if (first && first !== ini.turnId) {
+      ini.turnId = first;
+      if (room.moveLimit) room.moveLimit.used = {};
+      armarTimerTurno(room);
+    }
+  }
   return { entry, msg, roll };
 }
 
@@ -2315,6 +2365,8 @@ function importarCampanha(destino, member, bruto) {
   room.initiative = { round: intIn(ini.round ?? 1, 1, 9999) ?? 1,
     turnId: entries.some((e) => e.id === ini.turnId) ? ini.turnId : null, entries, advanced: ini.advanced === true || Number(ini.round) > 1,
     pendingUngroup: [...new Set(lista(ini.pendingUngroup, 60).filter((id)=>typeof id==="string" && entries.some((e)=>e.groupId===id)))],
+    ...(Array.isArray(ini.actedEntryIds) ? { actedEntryIds: [...new Set(lista(ini.actedEntryIds, 60)
+      .filter((id) => typeof id === "string" && entries.some((e) => e.id === id)))] } : {}),
     // A rodada é retomada, mas não relançamos um relógio antigo do backup.
     call: null, timer: { on: false, seconds: intIn(ini.timer?.seconds ?? 60, 10, 600) ?? 60,
       endsAt: null, turnId: null } };
@@ -3917,7 +3969,7 @@ function aplicarAcao(room, member, type, payload) {
         if (!original) throw notFound("Cena não encontrada.");
         const name = typeof payload.name === "string" && payload.name.length <= 64 ? str(payload.name, 64) : "";
         if (!name) throw bad("Dê um nome para a cópia da cena (até 64 caracteres).");
-        if (scenes.some((s) => semAcento(s.name) === semAcento(name))) throw bad("Já existe uma cena com esse nome.");
+        if (scenes.some((s) => semAcento(s.name) === semAcento(name))) throw new HttpError(400, "Já existe uma cena com esse nome.", "cena_nome_repetido");
         if (scenes.length >= MAX_CENAS_PRONTAS) throw bad("A mesa chegou ao limite de cenas prontas.");
         const bytes = tamanhoCena(original.board);
         if (bytes > CENA_BYTES || scenes.reduce((n, s) => n + tamanhoCena(s.board), 0) + bytes > CENAS_BYTES)
@@ -4663,7 +4715,9 @@ function aplicarAcao(room, member, type, payload) {
 
     case "initiative.group":
     case "initiative.ungroup": {
-      const ini = room.initiative, slots = iniciativaTurnos(room), current = slots.findIndex((slot)=>slot.some((e)=>e.id===ini.turnId));
+      const ini = room.initiative, slots = iniciativaTurnos(room);
+      const acted = iniciativaJaAgiu(room, slots);
+      const active = new Set(iniciativaAtivos(room).map((e) => e.id));
       let scheduled = false;
       if (type === "initiative.group") {
         const ids = payload.entryIds;
@@ -4676,7 +4730,7 @@ function aplicarAcao(room, member, type, payload) {
           throw bad("Selecione apenas tokens ainda não agrupados na iniciativa.");
         if (entries.some((e)=>iniciativaSigilo(room,e)!==iniciativaSigilo(room,entries[0])))
           throw bad("Agrupe somente entradas com a mesma visibilidade.");
-        if (ini.advanced && entries.some((e)=>slots.findIndex((slot)=>slot.includes(e))<current))
+        if (ini.advanced && entries.some((e) => acted.has(e.id)))
           throw bad("Algumas entradas já agiram. Agrupe somente o turno atual e os próximos.");
         const id = uid();
         for (const e of entries) { e.groupId=id; e.groupName=name; }
@@ -4688,13 +4742,14 @@ function aplicarAcao(room, member, type, payload) {
       } else {
         const entries = ini.entries.filter((e)=>e.groupId && e.groupId===payload.id);
         if (!entries.length) throw notFound("Grupo não encontrado.");
-        if (ini.advanced && entries.some((e)=>slots.findIndex((slot)=>slot.includes(e))<=current)) {
+        if (ini.advanced && entries.some((e) => acted.has(e.id) || active.has(e.id))) {
           ini.pendingUngroup = [...new Set([...(Array.isArray(ini.pendingUngroup) ? ini.pendingUngroup : []), payload.id])];
           scheduled = true;
         } else {
           for (const e of entries) { delete e.groupId; delete e.groupName; }
         }
       }
+      ini.actedEntryIds = [...acted];
       return { resposta:{initiative:iniciativaPara(member,room),scheduled},evento:"initiative",
         montar:(m)=>({initiative:iniciativaPara(m,room),moveLimit:moveLimitPara(m,room)}) };
     }
@@ -4703,17 +4758,14 @@ function aplicarAcao(room, member, type, payload) {
       const ini = room.initiative;
       const ordem = iniciativaTurnos(room);
       if (!ordem.length) throw bad("Ninguém na iniciativa ainda.");
-      const idx = ordem.findIndex((slot) => slot.some((e)=>e.id===ini.turnId));
-      if (idx < 0) ini.turnId = ordem[0][0].id;
-      else if (idx === ordem.length - 1) {
-        const pending = new Set(Array.isArray(ini.pendingUngroup) ? ini.pendingUngroup : []);
-        for (const e of ini.entries) if (pending.has(e.groupId)) { delete e.groupId; delete e.groupName; }
-        ini.pendingUngroup = [];
-        ini.turnId = iniciativaTurnos(room)[0][0].id; ini.round += 1;
-      } else ini.turnId = ordem[idx + 1][0].id;
+      const acted = iniciativaJaAgiu(room, ordem);
+      // Primeiro clique após o chamado abre a rodada, mesmo em salas
+      // antigas que ainda guardavam a primeira resposta como turno ativo.
+      if (!ini.call || ini.advanced) {
+        for (const entry of iniciativaAtivos(room)) acted.add(entry.id);
+      }
       ini.advanced = true;
-      if (room.moveLimit) room.moveLimit.used = {}; // movimento renova no turno
-      armarTimerTurno(room); // novo turno, contagem nova (se ligado)
+      iniciativaNovoTurno(room, acted);
       return {
         resposta: { initiative: iniciativaPara(member, room) },
         evento: "initiative",

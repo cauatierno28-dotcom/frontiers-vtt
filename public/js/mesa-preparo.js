@@ -93,6 +93,21 @@
   function previewLabel(name) {
     return name ? tx('Prévia de ' + name, 'Preview ' + name) : tx('Prévia / duplicar', 'Preview / duplicate');
   }
+  const sceneNameKey = name => String(name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const duplicateNameNote = () => tx('Já existe uma cena com esse nome.', 'A scene already has that name.');
+  function duplicateError(error) {
+    if (error?.data?.code === 'cena_nome_repetido') return duplicateNameNote();
+    const errors = [
+      ['Já existe uma cena com esse nome.', 'A scene already has that name.'],
+      ['Cena não encontrada.', 'Scene not found.'],
+      ['Dê um nome para a cópia da cena (até 64 caracteres).', 'Give the duplicate a name (up to 64 characters).'],
+      ['A mesa chegou ao limite de cenas prontas.', 'This table has reached its prepared scene limit.'],
+      ['Essa cópia ultrapassaria o espaço da biblioteca de cenas.', 'This duplicate would exceed the scene library storage limit.'],
+      ['Abra a mesa no lugar original de mestre para preparar cenas.', 'Open the table in the original GM seat to prepare scenes.'],
+    ];
+    const match = errors.find(([pt]) => pt === error?.message);
+    return match ? tx(...match) : tx('Não consegui duplicar a cena.', 'Could not duplicate the scene.');
+  }
   async function openScene(id, from) {
     if (!show('scene', from)) return;
     title.textContent = tx('Prévia da cena', 'Scene preview');
@@ -130,7 +145,14 @@
       form.addEventListener('submit', async e => {
         e.preventDefault();
         const name = input.value.trim();
-        if (!name || !unchanged() || submit.disabled) return;
+        if (!unchanged() || submit.disabled) return;
+        if (!name) {
+          status.textContent = tx('Dê um nome para a cópia da cena (até 64 caracteres).', 'Give the duplicate a name (up to 64 characters).');
+          input.focus(); return;
+        }
+        if (App.state()?.preparedScenes?.scenes?.some(s => sceneNameKey(s.name) === sceneNameKey(name))) {
+          status.textContent = duplicateNameNote(); input.focus(); return;
+        }
         submit.disabled = true;
         status.textContent = tx('Salvando…','Saving…');
         try {
@@ -140,7 +162,7 @@
           status.textContent = tx('Cópia salva. A cena original e a cena ativa continuam iguais.', 'Duplicate saved. The original and the active scene are unchanged.');
           App.refresh?.().catch(() => {});
         } catch (e) {
-          if (unchanged()) status.textContent = e.message || tx('Não consegui duplicar a cena.', 'Could not duplicate the scene.');
+          if (unchanged()) { status.textContent = duplicateError(e); input.focus(); }
         } finally { submit.disabled = false; }
       });
     } catch (e) {

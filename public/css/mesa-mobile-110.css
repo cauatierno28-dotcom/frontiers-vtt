@@ -66,6 +66,11 @@
     bottom:calc(var(--mobile-keyboard,0px) + .25rem);
     max-height:calc(var(--mobile-visual-height,100dvh) - var(--safe-t,0px) - 1rem);
   }
+  #table.touch-keyboard #trilha-panel:not([hidden]){
+    bottom:calc(var(--mobile-keyboard,0px) + .25rem);
+    max-height:min(52dvh,calc(var(--mobile-visual-height,100dvh) - var(--safe-t,0px) - .65rem));
+    overflow:auto;
+  }
   #table #drawer-more .table-utility{gap:.3rem .5rem;padding-block:.22rem}
   #table #drawer-more .hub-tabs{
     display:flex;flex-wrap:wrap;gap:.3rem;overflow:visible;padding-bottom:.4rem;
