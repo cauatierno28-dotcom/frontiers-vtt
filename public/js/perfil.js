@@ -20,12 +20,69 @@ function bind(id,fn){
  const button=content.querySelector(id);if(!button)return;
  button.onclick=async()=>{button.disabled=true;try{await fn();}catch(err){notice(err.message);}finally{button.disabled=false;}};
 }
+const loginLabels={google:"Google",discord:"Discord"};
+let providerList;
+function providerPanel(mode,linked=[]){
+ const section=document.createElement('section'),title=document.createElement('h3');
+ section.className='pf-providers';
+ title.textContent=mode==='link'?'Logins conectados':'Ou use outro login';
+ section.append(title);
+ const row=document.createElement('div');row.className='profile-row';section.append(row);
+ const msg=document.createElement('p');msg.className='muted';section.append(msg);
+ const guide=mode==='register'?'Use esta opção só se ainda não tem uma conta do Frontiers.':
+   mode==='link'?'Conecte outro login ao mesmo perfil. Suas mesas, amizades e estatísticas não mudam.':
+   'Já usa senha no Frontiers? Entre com ela primeiro e conecte outro login em Meu perfil.';
+ function paint(ps){
+  row.replaceChildren();
+  for(const p of Object.keys(loginLabels)){
+   if(!ps.includes(p)&&!linked.includes(p))continue;
+   const name=loginLabels[p],b=document.createElement('button');b.type='button';b.className='btn';
+   b.textContent=linked.includes(p)?name+' conectado':(mode==='link'?'Conectar ':mode==='register'?'Criar com ':'Entrar com ')+name;
+   b.disabled=linked.includes(p);
+   b.addEventListener('click',async()=>{
+    b.disabled=true;notice('Abrindo '+name+'…');
+    try{const r=await App.socialLogin('/start',{provider:p,mode,returnTo:location.pathname});location.assign(r.redirect);}
+    catch(err){notice(err.message);b.disabled=false;}
+   });
+   row.append(b);
+  }
+  msg.textContent=ps.length?guide:'Google e Discord ainda não estão configurados nesta versão. O acesso com senha e como convidado continua normal.';
+ }
+ if(providerList)paint(providerList);
+ else{App.socialLogin().then(r=>{providerList=r.providers;paint(providerList);}).catch(()=>paint([]));}
+ return section;
+}
+async function resumeSocial(outcome){
+ if(!dialog.open)dialog.showModal();
+ if(outcome!=='voltar'){
+  await load();
+  const m={cancelado:'Login cancelado. Nada foi alterado.',expirado:'A confirmação expirou. Tente de novo.',falhou:'Não deu para confirmar o login. Tente de novo.'};
+  notice(m[outcome]||'Não deu para concluir o login.');return;
+ }
+ content.textContent='Conferindo retorno do login…';
+ let p;
+ try{p=(await App.socialLogin('/pending')).pending;}
+ catch(err){await load();notice(err.message);return;}
+ if(!p||!Object.hasOwn(loginLabels,p.provider)){await load();notice('A confirmação expirou. Comece o login de novo.');return;}
+ const name=loginLabels[p.provider],creating=p.mode==='register';
+ content.innerHTML='<section class="pf-providers"><h3>'+e(p.mode==='link'?'Conectar '+name:creating?'Criar conta com '+name:'Entrar com '+name)+'</h3>'+
+  '<p class="muted">'+(p.mode==='link'?'Confirme para usar esse login na conta atual, sem criar outra.':creating?'Escolha um usuário para seus amigos encontrarem. Se já tem conta, volte e conecte o login a ela.':'Confirme para voltar às mesas salvas na conta conectada.')+'</p>'+
+  '<form id="pf-social-finish">'+(creating?'<label>Usuário<input name="username" minlength="3" maxlength="24" autocomplete="username" required></label><label>Nome no perfil<input name="displayName" maxlength="40" autocomplete="nickname"></label>':'')+
+  '<div class="profile-row"><button type="submit" class="btn primary">'+(p.mode==='link'?'Confirmar vínculo':creating?'Criar perfil':'Confirmar entrada')+'</button><button type="button" class="btn" id="pf-social-cancel">Voltar</button></div></form></section>';
+ bindForm('#pf-social-finish',async v=>{
+   const r=await App.socialLogin('/finish',v);
+   if(r.mode==='link')tab='settings';else{await App.refreshAccount();tab='rooms';}
+   await load();notice(r.mode==='link'?name+' conectado ao mesmo perfil.':'Você entrou com '+name+'.');
+ });
+ bind('#pf-social-cancel',async()=>{await App.socialLogin('/cancel',{});await load();notice('Login cancelado.');});
+}
 function auth(mode='login'){
  const register=mode==='register';
  content.innerHTML='<section><p class="muted">Entre para guardar suas mesas e seus VFX. Convidados ainda podem usar o link da mesa sem conta.</p><form id="pf-login"><label>Usuário<input name="username" required minlength="3" maxlength="24" autocomplete="username"></label>'+
   (register?'<label>Nome no perfil<input name="displayName" maxlength="40" autocomplete="nickname"></label>':'')+
   '<label>Senha<input name="password" type="password" required minlength="8" maxlength="128" autocomplete="'+(register?'new-password':'current-password')+'"></label><button type="submit" class="btn primary">'+(register?'Criar minha conta':'Entrar')+'</button></form><button type="button" class="btn" id="pf-switch">'+(register?'Já tenho conta':'Criar uma conta')+'</button></section>';
  if(!content.querySelector('#pf-guest')){const guest=document.createElement('button');guest.type='button';guest.className='btn';guest.id='pf-guest';guest.textContent='Continuar como convidado';content.querySelector('section').append(guest);}
+ content.querySelector('section').append(providerPanel(register?'register':'login'));
  bind('#pf-guest',()=>dialog.close());
  bind('#pf-switch',()=>{notice('');auth(register?'login':'register');});
  bindForm('#pf-login',async v=>{
@@ -61,7 +118,9 @@ function draw(p){
   '<div class="profile-list">'+(vfx||'<p class="muted">Você ainda não recebeu cópias.</p>')+'</div><button type="button" class="btn" id="pf-import">Trazer VFX de convidado deste navegador</button></section>'+
   '<section data-profile-panel="friends"'+shownAttr('friends')+' id="pf-social"></section><section data-profile-panel="awards"'+shownAttr('awards')+' id="pf-awards"></section>'+
   '<section data-profile-panel="settings"'+shownAttr('settings')+'><details open><summary>Personalizar perfil</summary><form id="pf-edit"><label>Nome de exibição<input name="displayName" required maxlength="40" value="'+e(p.displayName)+'"></label><label>Bio<textarea name="bio" maxlength="160">'+e(p.custom.bio)+'</textarea></label><div class="pf-filters"><label>Símbolo<select name="icon" aria-label="Símbolo do perfil">'+options(icons.map(x=>[x,x]),p.custom.icon)+'</select></label><label>Cor do perfil<select name="color" aria-label="Cor do perfil">'+options(Object.entries(colors),p.custom.color)+'</select></label></div><button type="submit" class="btn">Salvar perfil</button></form></details>'+
-  '<details><summary>Alterar senha</summary><form id="pf-pass"><label>Senha atual<input name="current" required type="password" autocomplete="current-password"></label><label>Nova senha<input name="newPassword" required minlength="8" maxlength="128" type="password" autocomplete="new-password"></label><p class="muted">Outros aparelhos vão precisar entrar de novo.</p><button type="submit" class="btn">Alterar senha</button></form></details><footer><button type="button" class="btn" id="pf-logout">Sair da conta</button></footer></section>';
+  (p.signIn?.password!==false?'<details><summary>Alterar senha</summary><form id="pf-pass"><label>Senha atual<input name="current" required type="password" autocomplete="current-password"></label><label>Nova senha<input name="newPassword" required minlength="8" maxlength="128" type="password" autocomplete="new-password"></label><p class="muted">Outros aparelhos vão precisar entrar de novo.</p><button type="submit" class="btn">Alterar senha</button></form></details>':'')+'<footer><button type="button" class="btn" id="pf-logout">Sair da conta</button></footer></section>';
+ const settingsPanel=content.querySelector('[data-profile-panel=settings]');
+ settingsPanel.insertBefore(providerPanel('link',p.signIn?.linked||[]),settingsPanel.querySelector('footer'));
  function changeTab(next){
    tab=next;
    content.querySelectorAll('[data-profile-tab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.profileTab===next)));
@@ -197,5 +256,11 @@ async function load(){
 }
 document.querySelectorAll('[data-open-profile]').forEach(b=>b.onclick=()=>{notice('');content.textContent='Carregando…';if(!dialog.open)dialog.showModal();load();});
 dialog.querySelector('.profile-close').onclick=()=>dialog.close();
+const socialOutcome=new URLSearchParams(location.search).get('login-social');
+if(socialOutcome){
+ const here=new URL(location.href);here.searchParams.delete('login-social');history.replaceState(null,'',here.pathname+here.search+here.hash);
+ resumeSocial(socialOutcome);
+}
+
 window.addEventListener('frontiers:studio-library',()=>{if(dialog.open&&!content.querySelector('input:focus,textarea:focus,select:focus'))load();});
 })();

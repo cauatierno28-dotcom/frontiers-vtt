@@ -1,3 +1,5 @@
+import {createOAuth,normalizarOAuth} from './lib/oauth.mjs';
+import {tipoRaster,LIMITE_IMAGEM_DATA} from './public/js/mapas-formato.mjs';
 import {createVfxLocally} from './lib/vfx-local.mjs';
 import {normalizeCriticals,criticalFaces} from './lib/criticos.mjs';
 import {loadSocial,useSocial} from './lib/social.mjs';
@@ -60,8 +62,8 @@ const DATA_FILE = arquivoDados(DATA_DIR);
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
 const VERSION = "1.0.0";
-const RELEASE = "v96";
-const PRE_UPGRADE_DB = path.join(DATA_DIR,"frontiers-v2.pre-v88.json");
+const RELEASE = "v104";
+const PRE_UPGRADE_DB = path.join(DATA_DIR,"frontiers-v2.pre-v104.json");
 let backupBeforeUpgrade = false;
 async function protectUpgrade(){
   if(!RAILWAY_MOUNT||storageBlocked||!fs.existsSync(DATA_FILE))return;
@@ -79,7 +81,7 @@ async function protectUpgrade(){
     const fh=await fsp.open(PRE_UPGRADE_DB,"r");try{await fh.sync();}finally{await fh.close();}
     const dh=await fsp.open(DATA_DIR,"r");try{await dh.sync();}finally{await dh.close();}
     backupBeforeUpgrade=true;
-  }catch(e){storageBlocked=true;loadError="pre_v88_backup_failed";console.error("[frontiers] backup antes da atualização indisponível; escrita bloqueada",e.code||"erro");}
+  }catch(e){storageBlocked=true;loadError="pre_v104_backup_failed";console.error("[frontiers] backup antes da atualização indisponível; escrita bloqueada",e.code||"erro");}
 }
 const FORMAT = "frontiers-v2";
 
@@ -381,6 +383,7 @@ const MAX_BIBLIOTECA_ITENS = 200;
 const MAX_BIBLIOTECA_BYTES = 24 * 1024 * 1024;
 const MAX_ITEM_BIBLIOTECA = 8.5 * 1024 * 1024;
 const SESSAO_CONTA_MS = 30 * 24 * 60 * 60 * 1000;
+const oauth = createOAuth();
 
 function usernameValido(v) {
   if (typeof v !== "string") return null;
@@ -537,11 +540,12 @@ function normalizarConta(bruto) {
   if (!isObj(bruto)) return null;
   const id = str(bruto.id, 80);
   const username = usernameValido(bruto.username);
-  if (!id || !username || typeof bruto.passwordHash !== "string" ||
-      !bruto.passwordHash.startsWith("scrypt$")) return null;
+  const external=normalizarOAuth(bruto.oauth);
+  const passwordHash=typeof bruto.passwordHash==="string"&&bruto.passwordHash.startsWith("scrypt$")?bruto.passwordHash:null;
+  if (!id || !username || (!passwordHash&&!Object.keys(external).length)) return null;
   return { id, username,
     displayName: str(bruto.displayName, 40) || username,
-    passwordHash: bruto.passwordHash,
+    passwordHash, oauth:external,
     createdAt: typeof bruto.createdAt === "string" ? bruto.createdAt : now(),
     library: normalizarBiblioteca(bruto.library), profile:normalizeProfile(bruto.profile),
     criticals:normalizeCriticals(bruto.criticals),
@@ -573,6 +577,7 @@ function perfilPara(owner){
   linked.sort((a,b)=>b.lastVisited-a.lastVisited||b.code.localeCompare(a.code));
   const effects=studioPersonal.get("a:"+owner.id)||[];
   return {displayName:owner.displayName,username:owner.username,custom:normalizeProfile(owner.profile),
+    signIn:{password:Boolean(owner.passwordHash),linked:Object.keys(owner.oauth||{})},
     criticals:normalizeCriticals(owner.criticals),
     rooms:linked,vfx:effects.map(x=>({id:x.id,name:x.recipe.name,material:x.recipe.material,createdAt:x.createdAt}))};
 }
@@ -2501,7 +2506,7 @@ function reconciliarPoderes(room, action) {
   const data = powersRooms.get(room);
   if (!data) return;
   const key = nevoaCenaAtiva(room);
-  const changed = key !== data.sceneKey || action === "campaign.import" || action === "scene.open" || action === "scene.return";
+  const changed = key !== data.sceneKey || action === "campaign.import" || action === "scene.open" || action === "scene.return" || action === "scene.importMap.open";
   const plugin = normalizarPlugins(room.plugins).vfx;
   if (changed || !plugin || action === "room.delete") {
     for (const rec of data.active.values()) stopPoder(room, data, rec, changed ? "scene" : "disabled");
@@ -2904,7 +2909,7 @@ function registrarRolagem(room, member, roll, textoChat) {
 // -------------------------------------------------------------------- ações
 
 const ACOES_MESTRE = new Set([
-  "scene.save", "scene.open", "scene.return", "scene.remove",
+  "scene.save", "scene.importMap", "scene.open", "scene.return", "scene.remove",
   "map.set", "curtain", "walls.set", "vision.set", "handout.add", "handout.reveal", "vfx.pin.add", "vfx.pin.remove",
   "handout.remove", "secret.add", "secret.reveal", "secret.remove",
   "weather", "music", "ambience", "calendar", "journal.summary", "public", "kick",
@@ -3140,6 +3145,34 @@ function listaCenasProntas(room) {
     scenes: listaCenas(room).map(({ id, name, savedAt, board }) =>
       ({ id, name, savedAt, tokens: board.tokens.length, hasMap: Boolean(board.map?.image), hasTrilha: Boolean(board.trilha) })),
   };
+}
+function tabuleiroDeMapaImportado(payload, room) {
+  const img = payload.image;
+  const match = typeof img === "string" && img.length <= LIMITE_IMAGEM_DATA &&
+    img.match(/^data:(image\/(?:webp|png|jpeg));base64,([A-Za-z0-9+/]+={0,2})$/);
+  if (!match || tipoRaster(Buffer.from(match[2].slice(0,16),"base64")) !== match[1])
+    throw bad("O novo mapa precisa ser uma imagem PNG, WebP ou JPEG válida.");
+  const g = payload.grid;
+  if (!isObj(g) || !Number.isFinite(g.size) || g.size < 8 || g.size > 512 ||
+      [g.offsetX,g.offsetY].some((n) => !Number.isFinite(n) || Math.abs(n)>512))
+    throw bad("A grade precisa ter entre 8 e 512 pixels por casa.");
+  function segs(list, limit, door=false) {
+    if (!Array.isArray(list) || list.length > limit) throw bad("Há muitos trechos de parede ou portas.");
+    return list.map((item) => {
+      const {x1,y1,x2,y2}=item||{};
+      if ([x1,y1,x2,y2].some((n)=>!Number.isFinite(n)||n< -128||n>3000) ||
+          Math.hypot(x2-x1,y2-y1) < (door?12:.001)) throw bad("Parede ou porta fora do tamanho permitido.");
+      return {x1,y1,x2,y2,...(door?{id:uid(),open:item.open===true,x:(x1+x2)/2,y:(y1+y2)/2}:{})};
+    });
+  }
+  const existing = room.map?.grid;
+  const meters = num(existing?.metersPerCell);
+  return {map:{image:img,grid:{size:g.size,offsetX:g.offsetX,offsetY:g.offsetY,visible:g.visible!==false,
+    metersPerCell:meters !== null && meters >= 0.1 && meters <= 100 ? meters : 1.5,
+    diagonal:existing?.diagonal === "one-cell" ? "one-cell" : "euclidean"}},
+    tokens:[], walls:segs(payload.walls,2000), doors:segs(payload.doors,500,true),
+    vision:payload.vision===true, visionShared:false, fog:{on:payload.fog===true,cells:[]},fogScene:chaveNevoaImagem(img),
+    props:[],drawings:[],areas:[],terrain:[],vfxPins:[],weather:null};
 }
 function capturarMesa(room, salvarTrilha = false) {
   return {
@@ -3626,20 +3659,23 @@ function aplicarAcao(room, member, type, payload) {
       };
     }
 
+    case "scene.importMap":
     case "scene.save":
     case "scene.open":
     case "scene.return":
     case "scene.remove": {
       const scenes = listaCenas(room);
-      if (type === "scene.save") {
+      if (type === "scene.save" || type === "scene.importMap") {
         const name = str(payload.name, 64);
         if (!name) throw bad("Dê um nome para a cena.");
         if (scenes.length >= MAX_CENAS_PRONTAS) throw bad("A mesa chegou ao limite de cenas prontas.");
-        const board = capturarMesa(room, payload.withMusic === true);
+        const board = type === "scene.importMap" ? tabuleiroDeMapaImportado(payload, room) : capturarMesa(room, payload.withMusic === true);
         const bytes = tamanhoCena(board);
         if (bytes > CENA_BYTES || scenes.reduce((n, scene) => n + tamanhoCena(scene.board), 0) + bytes > CENAS_BYTES)
           throw bad("Essa biblioteca de cenas ficaria grande demais. Use mapas menores ou remova uma cena antiga.");
-        room.preparedScenes = [...scenes, { id: uid(), name, savedAt: now(), board }];
+        const scene = { id: uid(), name, savedAt: now(), board };
+        if (type === "scene.importMap" && payload.open === true) abrirMesaPronta(room, board, scene.id);
+        room.preparedScenes = [...scenes, scene];
       } else if (type === "scene.return") {
         const last = room.sceneReturn;
         if (!last?.board) throw notFound("Não há uma montagem anterior guardada.");
@@ -3653,7 +3689,7 @@ function aplicarAcao(room, member, type, payload) {
           if (room.activePreparedSceneId === scene.id) room.activePreparedSceneId = null;
         }
       }
-      const moveu = type === "scene.open" || type === "scene.return";
+      const moveu = type === "scene.open" || type === "scene.return" || (type === "scene.importMap" && payload.open === true);
       return {
         resposta: { preparedScenes: listaCenasProntas(room), boardEpoch: room.boardEpoch ?? null },
         evento: "state",
@@ -6331,6 +6367,71 @@ async function rotaApi(req, res, url, partes) {
       if(host!==req.headers.host)throw forbidden("Abra a conta pelo Frontiers.");
     }
   }
+  if(partes[1]==="account"&&partes[2]==="oauth"){
+    res.setHeader("Cache-Control","no-store");
+    res.setHeader("Referrer-Policy","no-referrer");
+    if(req.method==="GET"&&partes.length===5&&partes[4]==="callback"){
+      res.statusCode=303;res.setHeader("Location",await oauth.callback(req,res,url,partes[3]));res.end();return;
+    }
+    if(req.method==="GET"&&partes.length===3){
+      return responderJson(res,200,{ok:true,providers:oauth.available(req)});
+    }
+    if(req.method==="GET"&&partes.length===4&&partes[3]==="pending"){
+      const p=oauth.get(req)?.rec;
+      return responderJson(res,200,{ok:true,pending:p?{provider:p.provider,mode:p.mode}:null});
+    }
+    if(req.method!=="POST"||partes.length!==4)throw notFound("Rota de login desconhecida.");
+    if(!oauth.allowedPost(req))throw forbidden("Abra o login por este endereço do Frontiers.");
+    if(!["start","finish","cancel"].includes(partes[3]))throw notFound("Rota de login desconhecida.");
+    if(partes[3]==="start"){
+      const body=await lerCorpo(req,8192);if(!isObj(body))throw bad("Pedido de login inválido.");
+      const owner=contaDaSessao(req),tok=tokenConta(req);
+      let redirect;
+      try{redirect=oauth.start(req,res,{provider:body.provider,mode:body.mode,returnTo:body.returnTo,
+        owner:owner?.id,sessionHash:tok?hashTokenSessao(tok):null});}
+      catch(e){throw bad(e.message);}
+      return responderJson(res,200,{ok:true,redirect});
+    }
+    if(partes[3]==="cancel"){oauth.clear(res,oauth.get(req)?.k);return responderJson(res,200,{ok:true});}
+    const body=await lerCorpo(req,8192);if(!isObj(body))throw bad("Pedido de login inválido.");
+    const result=await perfilSerial(async()=>{
+      const selected=oauth.get(req);
+      if(!selected)throw bad("A confirmação expirou. Comece o login de novo.");
+      const {k,rec:p}=selected,owner=contaDaSessao(req),tok=tokenConta(req);
+      const matches=[...accounts.values()].filter(a=>a.oauth?.[p.provider]===p.subject);
+      const existing=matches[0];
+      if(matches.length>1)throw new HttpError(409,"Este vínculo precisa ser revisado antes de entrar.");
+      if(p.mode==="link"){
+        if(!owner||owner.id!==p.owner||!tok||hashTokenSessao(tok)!==p.sessionHash)throw forbidden("A conta mudou. Volte ao perfil e conecte de novo.");
+        if(existing&&existing.id!==owner.id)throw new HttpError(409,"Este login já está conectado a outra conta do Frontiers.");
+        if(owner.oauth?.[p.provider]&&owner.oauth[p.provider]!==p.subject)
+          throw new HttpError(409,"Já existe um login desse tipo conectado a esta conta.");
+        const before=owner.oauth;owner.oauth={...before,[p.provider]:p.subject};
+        await studioPersist(()=>{owner.oauth=before;});
+        oauth.clear(res,k);
+        return {mode:"link"};
+      }
+      if(owner)throw forbidden("Saia da conta atual antes de usar outro login.");
+      if(p.mode==="login"&&!existing)throw new HttpError(409,"Este login ainda não está conectado. Entre com usuário e senha para vinculá-lo, ou escolha Criar uma conta.");
+      if(p.mode==="register"&&existing)throw new HttpError(409,"Já existe uma conta com esse login. Use a opção Entrar.");
+      let account=existing,added=false;
+      if(p.mode==="register"){
+        const username=usernameValido(body.username);
+        if(!username)throw bad("Escolha um usuário com 3 a 24 letras, números, pontos, hífens ou sublinhados.");
+        if(accounts.has(username))throw new HttpError(409,"Esse usuário já existe. Escolha outro ou entre na sua conta.");
+        if(accounts.size>=PROFILES_MAX)throw new HttpError(503,"O limite de contas foi atingido.");
+        account={id:uid(),username,displayName:profileName(body.displayName,40)||username,passwordHash:null,
+          oauth:{[p.provider]:p.subject},createdAt:now(),library:[]};
+        accounts.set(username,account);added=true;
+      }
+      let session;
+      try{session=await criarSessaoConta(account);}
+      catch(e){if(added)accounts.delete(account.username);throw e;}
+      studioAttachAccount(req,res,session.token);oauth.clear(res,k);
+      return {mode:p.mode};
+    });
+    return responderJson(res,200,{ok:true,...result});
+  }
   if(partes[1]==="account"&&partes[2]==="profile"){
     const owner=contaOu401(req);
     if(partes.length===4&&partes[3]==="social"){
@@ -6474,18 +6575,16 @@ async function rotaApi(req, res, url, partes) {
         throw bad("Senha deve ter de 8 a 128 caracteres.");
       }
       limitarTentativasConta(req, username);
-      if (accounts.has(username)) {
-        throw new HttpError(409, "Esse usuário já existe. Entra com ele ou escolhe outro.",
-          "usuario_existe");
-      }
-      const conta = { id: uid(), username,
-        displayName: str(body.displayName ?? body.name, 40) || username,
-        passwordHash: await hashSenha(senha), createdAt: now(), library: [] };
-      accounts.set(username, conta);
-      dirty = true;
-      try { await garantirPersistido(); }
-      catch (err) { accounts.delete(username); throw err; }
-      const sessao = await criarSessaoConta(conta);
+      const pass = await hashSenha(senha);
+      const {conta,sessao}=await perfilSerial(async()=>{
+        if(accounts.has(username))throw new HttpError(409,"Esse usuário já existe. Entra com ele ou escolhe outro.","usuario_existe");
+        if(accounts.size>=PROFILES_MAX)throw new HttpError(503,"O limite de contas foi atingido.");
+        const conta={id:uid(),username,displayName:str(body.displayName??body.name,40)||username,
+          passwordHash:pass,createdAt:now(),library:[]};
+        accounts.set(username,conta);dirty=true;
+        try{return {conta,sessao:await criarSessaoConta(conta)};}
+        catch(e){accounts.delete(username);throw e;}
+      });
       studioAttachAccount(req,res,sessao.token);
       return responderJson(res, 201, { ok: true, ...sessao, account: contaPublica(conta) });
     }
@@ -6836,7 +6935,7 @@ async function rotaApi(req, res, url, partes) {
         if(rollOwner)actionRolls.delete(room);
       }
       if(rollOwner&&newRolls.length&&(type!=="initiative.add"||resultado.resposta.entry?.memberId===member.id))somarCriticos(rollOwner,newRolls,member);
-      reconciliarPoderes(room, type);
+      reconciliarPoderes(room, type === "scene.importMap" && payload.open === true ? "scene.importMap.open" : type);
       let expiraram = [];
       if (vinculadosAntes.length || (room.vfxPins || []).some((p) => p.lifetime)) {
         room.vfxPins = vfxPersistentesAtivos(room);

@@ -1,0 +1,88 @@
+/* Luz do Horizonte: decorative motion is isolated from the table renderer. */
+#home{isolation:isolate}
+.h-luz-ambiente{position:absolute;z-index:-1;pointer-events:none;inset:0;overflow:hidden}
+.h-luz-ambiente i{position:absolute;width:min(78vw,730px);height:min(57vw,410px);display:block;border-radius:50%;opacity:.52;
+  background:radial-gradient(ellipse at center,#9271b836 0%,#546ba61a 42%,transparent 69%);}
+.h-luz-ambiente i:first-child{top:-11%;right:-15%}
+.h-luz-ambiente i:last-child{top:26%;left:-24%;height:min(59vw,510px);
+  background:radial-gradient(ellipse at center,#e2a37018 0%,#c58e7d12 38%,transparent 69%)}
+.home-head .home-kicker i{box-shadow:0 0 12px #edb87692}
+.home-chart{border-color:#998066;box-shadow:0 18px 45px #060914a6,0 0 0 1px #f2c6901a,0 0 33px #b998e41a}
+.h-carta{position:relative;overflow:hidden;isolation:isolate}
+.h-carta::before{content:"";position:absolute;z-index:1;pointer-events:none;inset:0;
+  background:radial-gradient(ellipse at 62% -16%,#f6bd7d49,transparent 57%),radial-gradient(ellipse at 14% 70%,#7bc7ce29,transparent 61%);
+  opacity:.67}
+.h-carta-luz{position:absolute;z-index:2;inset:0;width:100%;height:100%;pointer-events:none}
+.h-rota{stroke-linecap:round;stroke-dasharray:7 100;stroke-dashoffset:10;opacity:0}
+.h-rota-halo{stroke:#ffc17b;stroke-width:8;stroke-opacity:.26}
+.h-rota-ponto{stroke:#fff4c3;stroke-width:2.2;stroke-opacity:.98}
+.h-marco circle{fill:none;stroke:#ffd68e;stroke-width:1.4;opacity:.54;transform-box:fill-box;transform-origin:center}
+.h-marco .h-marco-centro{fill:#fff0c5;stroke:none;opacity:.84}
+.h-faisca path{stroke:#e8c989;stroke-width:1;opacity:.28}
+.h-guia{width:5px;height:5px;display:inline-block;margin-inline:1px 5px;background:#f2c38c;transform:rotate(45deg);box-shadow:0 0 10px #f2c38c9a;border-radius:1px}
+[data-feixe]{position:relative;isolation:isolate}
+[data-feixe]::before{content:"";position:absolute;z-index:3;inset:0;pointer-events:none;border-radius:inherit;opacity:0;
+  background:radial-gradient(180px 125px at var(--feixe-x,50%) var(--feixe-y,50%),#f6cb943d,#c2a8e017 54%,transparent 100%)}
+[data-feixe][data-iluminado]::before{opacity:.7}
+[data-feixe] .path-head>svg{box-shadow:inset 0 0 12px #c4a2ff12}
+#card-create .path-head>svg{box-shadow:inset 0 0 12px #eaba7e24,0 0 16px #eaba7e19}
+#home .path-card.open .path-head>svg{box-shadow:inset 0 0 12px #eaba7e29,0 0 17px #eaba7e39}
+.home-foot{align-items:center}
+.h-motion-button{display:inline-flex;align-items:center;align-self:flex-start;justify-content:flex-start;gap:.42rem;color:#d9d4e0;
+  background:#171f30;border:1px solid #505b73;border-radius:999px;min-height:34px;padding:.2rem .56rem;text-align:left;font-size:.72rem;line-height:1.23}
+.h-motion-button i{position:relative;flex:none;width:23px;height:13px;border-radius:99px;background:#272b3e;border:1px solid #64728b}
+.h-motion-button i::after{content:"";position:absolute;top:2px;left:2px;width:7px;height:7px;border-radius:50%;background:#a4afc4}
+.h-motion-button[aria-pressed=true] i{border-color:#b89776;background:#443546}
+.h-motion-button[aria-pressed=true] i::after{transform:translateX(10px);background:#ffcf95;box-shadow:0 0 7px #ffbd7988}
+.h-motion-button:not(:disabled):hover{border-color:#ceac86}
+.h-motion-button:disabled{cursor:default}
+#table-motion{margin:0 .6rem .4rem;min-height:36px}
+#table :is(.nav-btn.active,.icon-btn[aria-pressed=true]){box-shadow:inset 0 -2px 0 #d2a87594,0 0 13px #f3ca8f19}
+#table #combat-bar.own-turn{background:linear-gradient(125deg,#403244,#292d44 74%)}
+#table .token.selected{outline-offset:3px}
+#table #powers-panel .pw-studio-head{box-shadow:inset 0 1px 0 #f2d1a129,0 0 20px #be91e915}
+#table #conn-dot.on{position:relative}
+#table #conn-dot.on::before{position:absolute;inset:-3px;border:1px solid #b3eed8;content:"";border-radius:50%;opacity:0;pointer-events:none}
+@media(max-width:600px){
+ .home-chart img{object-position:center}
+ .h-motion-button{min-height:44px}
+ .h-luz-ambiente i:first-child{top:-4%}
+ #table-motion{min-height:44px}
+}
+@media(prefers-reduced-motion:no-preference){
+ html:not([data-h-motion=reduce]) .h-luz-ambiente i:first-child{animation:luz-horizonte 16s ease-in-out infinite alternate}
+ html:not([data-h-motion=reduce]) .h-luz-ambiente i:last-child{animation:luz-horizonte 21s ease-in-out -7s infinite alternate-reverse}
+ html:not([data-h-motion=reduce]) .h-carta::before{animation:luz-atlas 11s ease-in-out infinite alternate}
+ html:not([data-h-motion=reduce]) .h-rota{animation:luz-viajante 7.8s cubic-bezier(.48,.13,.51,.93) infinite}
+ html:not([data-h-motion=reduce]) .h-marco circle:first-child{animation:luz-marco 4.2s cubic-bezier(.23,.62,.32,1) infinite}
+ html:not([data-h-motion=reduce]) .h-marco-b circle:first-child{animation-delay:1s}
+ html:not([data-h-motion=reduce]) .h-marco-c circle:first-child{animation-delay:2s}
+ html:not([data-h-motion=reduce]) .h-faisca path{animation:luz-faisca 6s ease-in-out .6s infinite alternate}
+ html:not([data-h-motion=reduce]) .path-head>svg,
+ html:not([data-h-motion=reduce]) [data-feixe]::before{transition:transform .18s ease-out,opacity .25s ease}
+ html:not([data-h-motion=reduce]) .path-head:hover>svg{transform:translateY(-2px)}
+ html:not([data-h-motion=reduce]) .path-head:active>svg{transform:scale(.93)}
+ html:not([data-h-motion=reduce]) .h-motion-button i::after{transition:transform .15s ease-out}
+ html:not([data-h-motion=reduce]) #table .nav-btn.active svg{animation:luz-acao .21s ease-out}
+ html:not([data-h-motion=reduce]) #table .token.selected:not(.dragging){animation:luz-selecao .28s ease-out}
+ html:not([data-h-motion=reduce]) #table #conn-dot.on::before{animation:luz-conexao .5s ease-out}
+ html:not([data-h-motion=reduce]) :is(#profile-dialog,#mapas-importar)[open]{animation:luz-painel .16s ease-out}
+ @keyframes luz-horizonte{from{transform:translate3d(-5%,0,0);opacity:.35}to{transform:translate3d(7%,12%,0);opacity:.75}}
+ @keyframes luz-atlas{0%{opacity:.33}100%{opacity:.84}}
+ @keyframes luz-viajante{0%,7%{stroke-dashoffset:9;opacity:0}12%{opacity:1}68%{stroke-dashoffset:-99;opacity:.9}73%,100%{stroke-dashoffset:-107;opacity:0}}
+ @keyframes luz-marco{0%{transform:scale(.68);opacity:0}18%{opacity:.82}56%,100%{transform:scale(2);opacity:0}}
+ @keyframes luz-faisca{0%{opacity:.13}65%{opacity:.42}100%{opacity:.77}}
+ @keyframes luz-acao{0%{transform:scale(.88)}67%{transform:scale(1.1)}100%{transform:scale(1)}}
+ @keyframes luz-selecao{0%{outline-offset:0;outline-color:#ffd992}100%{outline-offset:3px}}
+ @keyframes luz-conexao{0%{transform:scale(.75);opacity:1}100%{transform:scale(1.7);opacity:0}}
+ @keyframes luz-painel{from{opacity:.52;transform:translateY(6px)}to{opacity:1;transform:none}}
+}
+html[data-h-inativo] :is(.h-luz-ambiente i,.h-rota,.h-marco circle,.h-faisca path),html[data-h-inativo] .h-carta::before{animation-play-state:paused!important}
+html[data-h-motion=reduce] :is(.home-chart,.home-intro,.path-body,.drawer,.fch-gaveta,.dados-bandeja,
+ .msg,#combat-bar,.btn,.nav-btn){animation:none!important;transition:none!important}
+@media(prefers-reduced-motion:reduce){
+ :is(.home-chart,.home-intro,.path-body,.drawer,.fch-gaveta,.dados-bandeja,
+ .msg,#combat-bar,.btn,.nav-btn){animation:none!important;transition:none!important}
+}
+
+html[data-h-motion=reduce] .path-head::after{transition:none!important}

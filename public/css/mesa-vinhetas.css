@@ -1,0 +1,30 @@
+/* Accents belong to the panel, never a blocking overlay over the map. */
+#table :is(#light-panel,#react-bar){--vinheta-tinta:#ffd49b}
+#table :is(#measure-tools,#trilha-panel,#scrawl-painel){--vinheta-tinta:#adede6}
+#table :is(#fog-tools,#powers-panel,#npc-panel){--vinheta-tinta:#d7b8ff}
+#table #hp-panel{--vinheta-tinta:#b4eed5}
+#table :is(#draw-tools,#condition-panel){--vinheta-tinta:#ead0ff}
+#table #drawer-more>.mesa-pulso[data-tom=plugins]{--vinheta-tinta:#dfb7ff}
+@media(prefers-reduced-motion:no-preference){
+ html:not([data-h-motion=reduce]) body:not(.live-mode) #table
+ :is(#light-panel,#measure-tools,#fog-tools,#draw-tools,#hp-panel,#condition-panel,#npc-panel,#react-bar,#trilha-panel,#scrawl-painel,#powers-panel,#ability-hotbar-editor,.drawer):not([hidden])::before,
+ html:not([data-h-motion=reduce]) body:not(.live-mode) #table #drawer-more>.mesa-pulso[data-tom=plugins]{
+   content:"";position:absolute;inset:0 1px auto;height:19px;pointer-events:none;z-index:5;
+   border-radius:inherit;clip-path:inset(0 round 10px);opacity:0;
+   background:
+     linear-gradient(90deg,transparent 4%,var(--vinheta-tinta,#f1c996) 39%,transparent 94%) top / 100% 1px no-repeat,
+     radial-gradient(ellipse at 33% -48%,color-mix(in srgb,var(--vinheta-tinta,#f1c996) 38%,transparent),transparent 70%);
+   animation:mesa-vinheta-entrada .23s ease-out both;
+ }
+ html:not([data-h-motion=reduce]) body:not(.live-mode) #table #drawer-more>.mesa-pulso[data-tom=plugins]{
+   inset:0 1px auto;
+   background:
+     linear-gradient(90deg,transparent,var(--vinheta-tinta) 52%,transparent) top / 100% 1px no-repeat,
+     radial-gradient(ellipse at 63% -40%,#cf9afc55,transparent 70%);
+ }
+ @keyframes mesa-vinheta-entrada{
+   0%{opacity:0;transform:translateY(-2px) scaleX(.76)}
+   29%{opacity:.97}
+   100%{opacity:0;transform:translateY(0) scaleX(1)}
+ }
+}

@@ -1,0 +1,111 @@
+/* Constelação — tabletop motion isolated from all game surfaces. */
+#table .mesa-identidade{background:linear-gradient(118deg,#40364aee,#20293bf5 58%,#1a2335);
+  box-shadow:inset 0 1px #f3ca9d2e,0 5px 20px #0a0e1bc8}
+#table #main-nav .nav-btn.active{background:radial-gradient(ellipse at 50% 3%,#6952717a,transparent 78%),#31283f;
+ border-color:#dcb082;box-shadow:inset 0 -2px #eed1a39c,inset 0 0 12px #ecc49725,0 0 11px #db9c7d19}
+#table .ini-row.current .ini-total{color:#ffe0ab;text-shadow:0 0 11px #f8c68179}
+#table .mesa-arranque-selo{background:radial-gradient(ellipse at 50% 54%,#68496a73,#292139 74%);color:#ffdda6}
+#table .mesa-arranque{box-shadow:0 16px 54px #030716aa,0 0 46px #92619d28,inset 0 1px #e9c48c55}
+#table .mesa-turno-selo{box-shadow:inset 0 0 10px #e7a36a46,0 0 10px #dcaa6f31}
+#table #combat-bar.own-turn{box-shadow:inset 0 1px #ffe0ae69,0 0 22px #e9a27254,0 4px 21px #0808159c}
+#table .token.ini-current{box-shadow:0 0 0 5px #ddaf7945,0 0 25px #f5b86c64}
+#table .token.ini-current::before{content:"";position:absolute;z-index:2;inset:-8%;pointer-events:none;border-radius:50%;
+ border:2px solid transparent;border-top-color:#fff0ba;border-right-color:#d8a67a;
+ box-shadow:0 -3px 9px #ffe09d4d}
+#table .token.ini-current::after{content:"";position:absolute;z-index:2;inset:-14%;pointer-events:none;border:1px dashed #f4ce8c79;border-radius:50%}
+#table .token.ini-current.dragging::before,#table .token.ini-current.dragging::after{display:none}
+.token>.mesa-pulso{container-type:inline-size;isolation:isolate;overflow:visible}
+.mesa-pulso-nucleo{position:absolute;inset:-12%;border-radius:50%;pointer-events:none;
+ background:radial-gradient(circle,transparent 37%,color-mix(in srgb,currentColor 19%,transparent) 63%,transparent 78%)}
+.mesa-faiscas{position:absolute;pointer-events:none;inset:0;color:inherit;container-type:inline-size}
+.mesa-faiscas>i{position:absolute;left:50%;top:50%;width:6%;height:6%;min-width:2px;min-height:2px;
+ border-radius:24%;background:currentColor;box-shadow:0 0 7px currentColor;opacity:0;transform:rotate(var(--p-r,45deg))}
+.mesa-faiscas>i:nth-child(2n){width:4%;height:4%}
+.mesa-faiscas[data-tom=cura]>i{border-radius:50%}
+.mesa-faiscas[data-tom=dano]>i{width:6%;height:2.8%;border-radius:0}
+#table .mesa-token-num{box-shadow:0 0 11px color-mix(in srgb,currentColor 26%,transparent),0 3px 8px #0b0d1b99}
+#mesa-cues{
+ position:absolute;z-index:43;left:50%;top:calc(7.55rem + var(--safe-t));transform:translateX(-50%);
+ max-width:min(85vw,25rem);pointer-events:none
+}
+.mesa-cartela{position:relative;display:flex;align-items:center;gap:.55rem;min-width:0;max-width:100%;overflow:hidden;
+ padding:.35rem .72rem .38rem .48rem;border-radius:12px;background:linear-gradient(112deg,#33283ff8,#202c43f5);border:1px solid #c19e79;
+ box-shadow:0 8px 26px #050914b8,0 0 18px #cd9a7b3e;color:#ffe2b4}
+.mesa-cartela[data-tipo=cena]{color:#cff8ed;background:linear-gradient(120deg,#2d454ff8,#202c43f5);border-color:#82aaa5;box-shadow:0 8px 24px #09101fbd,0 0 16px #85d2c34a}
+.mesa-cartela-selo{display:grid;place-items:center;width:27px;height:27px;flex:none;background:#262134;border:1px solid currentColor;border-radius:7px;font-size:14px;font-style:normal}
+.mesa-cartela-selo::before{content:"✦"}
+.mesa-cartela>span{min-width:0}
+.mesa-cartela b,.mesa-cartela small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mesa-cartela b{font:600 15px/1.12 Georgia,serif}
+.mesa-cartela small{font-size:10px;color:#d2d7e5;margin-top:2px}
+.mesa-cartela::after{content:"";position:absolute;pointer-events:none;inset:0;
+ background:linear-gradient(108deg,transparent 30%,#fff6ce55 50%,transparent 66%);transform:translateX(-112%)}
+body.live-mode #mesa-cues,body.dados-aberto #mesa-cues,
+html[data-h-motion=reduce] #mesa-cues{display:none!important}
+#table:has(#curtain:not([hidden])) #mesa-cues{display:none}
+#table .mesa-medalha{
+ --medalha-cor:#ffe1a3;--medalha-tom:#8b5c3d;
+ position:absolute;top:28%;left:50%;width:max-content;max-width:min(88vw,330px);
+ transform:translateX(-50%);display:flex;align-items:center;justify-content:flex-start;gap:10px;
+ isolation:isolate;padding:8px 13px 8px 8px;
+ border:1px solid color-mix(in srgb,var(--medalha-cor) 74%,transparent);border-radius:14px;
+ background:radial-gradient(ellipse at 0 0,var(--medalha-tom),transparent 73%),#211d30;
+ color:var(--medalha-cor);box-shadow:0 10px 36px #08091bcc,0 0 24px color-mix(in srgb,var(--medalha-cor) 29%,transparent);
+}
+#table .mesa-medalha.crit-falha{--medalha-cor:#ffd0ca;--medalha-tom:#783f55}
+#table .mesa-medalha-dado{
+ width:47px;height:47px;flex:none;display:grid;place-items:center;font:700 22px/1 Georgia,serif;
+ background:linear-gradient(155deg,#f5ddb55c,#302941);color:inherit;text-shadow:0 2px 5px #151325;
+ clip-path:polygon(50% 0,94% 23%,94% 77%,50% 100%,6% 77%,6% 23%);
+}
+.mesa-medalha-copy{display:grid;gap:2px;min-width:0;line-height:1.12}
+.mesa-medalha-copy>small{font-size:8px;font-weight:850;letter-spacing:.14em}
+.mesa-medalha-copy>b{font:600 21px/1 Georgia,serif}
+.mesa-medalha-copy>span{font-size:10px;font-weight:620;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#eee8e1}
+#table .mesa-medalha .mesa-faiscas{inset:4px 24%}
+#table .mesa-medalha .mesa-faiscas i{width:3px;height:3px}
+body.dados-aberto #table .mesa-medalha,body.live-mode #table .mesa-medalha{display:none!important}
+.dados-bandeja .dados-total-critico{position:relative;color:#fff1be;text-shadow:0 1px 8px #f4bb629f,0 0 21px #f0a44487}
+.dados-total-critico::after{position:absolute;content:"";pointer-events:none;width:88px;inset:auto 0 -5px;height:2px;margin:auto;
+ background:linear-gradient(90deg,transparent,#ffe1a8,transparent);box-shadow:0 0 9px #ffce908c}
+@media(prefers-reduced-motion:no-preference){
+ html:not([data-h-motion=reduce]) #table .token.ini-current::before{animation:constela-orbita 5.8s linear infinite}
+ html:not([data-h-motion=reduce]) #table .token.ini-current::after{animation:constela-anel 2.8s ease-in-out infinite alternate}
+ html:not([data-h-motion=reduce]) #table .token>.mesa-pulso{animation:constela-onda .72s cubic-bezier(.17,.62,.3,1) both}
+ html:not([data-h-motion=reduce]) #table .token>.mesa-pulso[data-tom=dano]{animation:constela-impacto .60s ease-out both}
+ html:not([data-h-motion=reduce]) #table .token>.mesa-pulso[data-tom=cura]{animation:constela-cura .76s ease-out both}
+ html:not([data-h-motion=reduce]) #table .mesa-faiscas>i{animation:constela-faisca .55s cubic-bezier(.13,.57,.34,1) var(--p-d,0s) both}
+ html:not([data-h-motion=reduce]) #table .mesa-medalha .mesa-faiscas>i{animation-duration:.86s}
+ html:not([data-h-motion=reduce]) #table .mesa-medalha{animation:constela-medalha 2.7s ease-out both}
+ html:not([data-h-motion=reduce]) #table .mesa-cartela{animation:constela-cartela 2.1s cubic-bezier(.22,.58,.33,1) both}
+ html:not([data-h-motion=reduce]) #table .mesa-cartela::after{animation:constela-faixa .72s ease-out .10s both}
+ html:not([data-h-motion=reduce]) #table .mesa-arranque-selo svg{animation:constela-selo 3.8s ease-in-out infinite alternate}
+ html:not([data-h-motion=reduce]) .dados-total-critico::after{animation:constela-revelar .54s ease-out both}
+ @keyframes constela-onda{0%{opacity:.2;transform:scale(.88)}22%{opacity:1}65%{opacity:.56}100%{opacity:0;transform:scale(1.39)}}
+ @keyframes constela-impacto{0%{opacity:.74;transform:scale(.98) rotate(-7deg)}20%{opacity:1;transform:scale(1.07) rotate(1deg)}100%{opacity:0;transform:scale(1.35) rotate(9deg)}}
+ @keyframes constela-cura{0%{opacity:0;transform:scale(1.38)}26%{opacity:.92}83%{opacity:.43}100%{opacity:0;transform:scale(.98)}}
+ @keyframes constela-faisca{0%{opacity:0;transform:translate(0,0) rotate(var(--p-r)) scale(.45)}22%{opacity:.9}100%{opacity:0;transform:translate(var(--p-x),var(--p-y)) rotate(calc(var(--p-r) + 40deg)) scale(.24)}}
+ @keyframes constela-orbita{to{transform:rotate(360deg)}}
+ @keyframes constela-anel{from{opacity:.46}to{opacity:.92}}
+ @keyframes constela-cartela{0%{opacity:0;transform:translateY(-8px) scale(.97)}14%,82%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-5px)}}
+ @keyframes constela-medalha{0%{opacity:0;transform:translateX(-50%) translateY(10px) scale(.85)}13%,85%{opacity:1;transform:translateX(-50%) scale(1)}100%{opacity:0;transform:translateX(-50%) translateY(-8px) scale(.99)}}
+ @keyframes constela-faixa{from{transform:translateX(-112%)}to{transform:translateX(111%)}}
+ @keyframes constela-selo{from{transform:rotate(-3deg);opacity:.78}to{transform:rotate(5deg);opacity:1}}
+ @keyframes constela-revelar{from{opacity:0;scale:.35 1}to{opacity:1;scale:1}}
+}
+html[data-h-inativo] #table .token.ini-current::before,
+html[data-h-inativo] #table .token.ini-current::after,
+html[data-h-inativo] #table .mesa-arranque-selo svg{animation-play-state:paused}
+html[data-h-motion=reduce] #table .mesa-medalha{animation:none!important}
+@media(prefers-reduced-motion:reduce){#table .mesa-medalha{animation:none!important}}
+@media(max-width:680px),(pointer:coarse) and (max-height:520px){
+ #mesa-cues{top:calc(7.10rem + var(--safe-t));max-width:calc(100vw - 118px)}
+ .mesa-cartela{gap:5px;padding:3px 6px}
+ .mesa-cartela-selo{width:22px;height:22px}
+ .mesa-cartela b{font-size:12px}
+ .mesa-cartela small{font-size:9px}
+ #table .mesa-medalha{top:29%;padding:6px 9px 6px 5px;gap:6px}
+ .mesa-medalha-copy>b{font-size:17px}
+ #table .mesa-medalha-dado{width:39px;height:39px;font-size:19px}
+ #table .token.ini-current::after{display:none}
+}

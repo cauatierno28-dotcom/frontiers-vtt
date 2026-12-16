@@ -127,6 +127,9 @@
   async function getProfile(suffix, method, data) {
     return accountFetch('/api/account/profile'+(suffix||''),{method:method||'GET',...(data?{body:JSON.stringify(data)}:{})});
   }
+  function socialLogin(suffix, data) {
+    return accountFetch('/api/account/oauth'+(suffix||''),{method:data?'POST':'GET',...(data?{body:JSON.stringify(data)}:{})});
+  }
   async function resumeProfileRoom(code) {
     const result=await getProfile('/rooms/'+encodeURIComponent(code)+'/resume','POST',{});
     disconnectEvents();state=null;
@@ -1140,6 +1143,7 @@
       };
     },
     getProfile:getProfile,
+    socialLogin:socialLogin,
     resumeProfileRoom:resumeProfileRoom,
     refreshAccount:loadAccount,
     registerAccount: registerAccount,

@@ -1,0 +1,81 @@
+/* Session controls for narrow and short touch displays. Keep the desktop workbench. */
+.touch-only{display:none!important}
+body.live-mode :is(#main-nav,#trilha-toggle,#trilha-panel,#nav-tip,#draw-text-form,#vfx-aim-help){display:none!important}
+@media(max-width:680px),(pointer:coarse) and (max-height:520px){
+ #table{--m-left:max(.4rem,env(safe-area-inset-left,0px));--m-right:max(.4rem,env(safe-area-inset-right,0px));
+   --m-nav:calc(4.15rem + var(--safe-b));--m-tray:calc(7.55rem + var(--safe-b));}
+ #table.has-ability-hotbar{--m-tray:calc(10.5rem + var(--safe-b))}
+ #table-top{left:var(--m-left);right:var(--m-right);gap:.3rem;top:calc(.36rem + var(--safe-t));}
+ #room-chip{padding-inline:.5rem;gap:.25rem;font-size:.8rem}
+ #presence{min-width:0}
+ #sync-room{padding:.34rem;min-width:44px;justify-content:center}
+ #sync-label,.vfx-open-label,#nav-tip{display:none!important}
+ #table .icon-btn{width:44px;height:44px;min-width:44px;min-height:44px;border-radius:12px}
+ #table .icon-btn svg{width:21px;height:21px}
+ #table #main-nav{width:min(27rem,calc(100% - var(--m-left) - var(--m-right)));padding:.22rem;
+   bottom:calc(.34rem + var(--safe-b));display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:2px;border-radius:15px;}
+ #main-nav .nav-btn{width:100%;min-width:0;height:48px;grid-template-rows:24px 1fr;align-content:center;gap:1px;padding:.22rem .1rem;border-radius:11px}
+ #main-nav .nav-btn svg{width:21px;height:21px}
+ #main-nav .nav-btn::before{content:attr(data-label);grid-row:2;font-size:clamp(9px,2.65vw,11px);line-height:1.15;white-space:nowrap}
+ #table [data-label]::after{display:none}
+ #chat-badge{top:0;right:1px;font-size:.67rem;min-width:16px;height:16px;padding:0 3px}
+ #table :is(#zoom-box,#measure-box){top:calc(3.48rem + var(--safe-t));gap:.2rem;}
+ #zoom-box{right:var(--m-right)}#measure-box{left:var(--m-left)}
+ #table #combat-bar{max-width:calc(100vw - 2 * max(3.5rem,env(safe-area-inset-left,0px),env(safe-area-inset-right,0px)));top:calc(3.48rem + var(--safe-t))}
+ #table .touch-only:not([hidden]){display:grid!important;place-items:center}
+ #table #touch-camera[aria-pressed=true]{background:#3e306b;border-color:#b8a3fb;color:#f2e9ff}
+ #table :is(#trilha-toggle,#scrawl-toggle){bottom:var(--m-nav);width:44px;height:44px}
+ #table.has-ability-hotbar :is(#trilha-toggle,#scrawl-toggle){bottom:calc(7.14rem + var(--safe-b))}
+ #table :is(#trilha-panel,#scrawl-painel){bottom:var(--m-tray);max-height:calc(100dvh - var(--m-tray) - var(--safe-t) - .4rem)}
+ #table .drawer{left:var(--m-left);right:var(--m-right);width:auto;bottom:var(--m-nav);
+   max-height:min(74dvh,calc(100dvh - var(--m-nav) - var(--safe-t) - .35rem));}
+ #table .drawer-scroll{min-height:0;padding-inline:.65rem}
+ #table .drawer-head{flex:none;padding:.35rem .65rem}
+ #table #chat-form{flex:none;padding:.4rem;gap:.35rem}
+ #table #chat-form button{min-width:44px;padding-inline:.52rem}
+ #table #chat-to{min-width:0;max-width:27%;min-height:44px;padding-inline:.25rem;font-size:12px}
+ #table #chat-input{min-height:44px;font-size:16px;padding-inline:.5rem}
+ #table.touch-keyboard #drawer-chat{bottom:calc(var(--mobile-keyboard,0px) + .25rem);
+   max-height:calc(var(--mobile-visual-height,100dvh) - var(--safe-t) - .5rem);}
+ #table.touch-keyboard #main-nav{visibility:hidden}
+ #table #ability-hotbar{bottom:var(--m-nav);max-width:calc(100% - var(--m-left) - var(--m-right))}
+ #table #ability-hotbar :is(.ability-shortcut,#ability-hotbar-config){min-width:40px}
+ #table #ability-hotbar-slots{grid-template-columns:repeat(5,minmax(39px,1fr))}
+ #table :is(#token-tools,#prop-tools,#measure-tools,#draw-tools,#fog-tools,#react-bar,#vfx-aim-help){bottom:var(--m-tray);max-width:calc(100% - var(--m-left) - var(--m-right));}
+ #table #token-tools{width:min(360px,calc(100% - var(--m-left) - var(--m-right)));padding:.32rem;gap:.25rem;
+   display:grid;grid-template-columns:repeat(6,minmax(0,1fr));max-height:32dvh;overflow:auto;overscroll-behavior:contain;}
+ #table #token-tools[hidden]{display:none!important}
+ #table #token-tools-name{max-width:none;grid-column:1/-2;align-self:center;order:-3;font-size:13px;}
+ #table #tt-close{order:-2;justify-self:end}
+ #table #tt-tap-move{min-width:0;min-height:44px;order:-1;padding:0 .15rem;font-size:11px}
+ #table :is(#tt-sheet-mobile,#tt-more-mobile){min-width:0;min-height:44px;padding:0 .18rem;font-size:11px}
+ #table #tt-more-mobile[aria-expanded=true]{border-color:#b7a2ef}
+ #table #token-tools:not(.touch-expanded) :is(#tt-light,#tt-bigger,#tt-smaller,#tt-npc,#tt-layer,#tt-remove){display:none!important}
+ #table :is(#condition-panel,#hp-panel,#light-panel,#npc-panel){bottom:calc(var(--m-tray) + 6.5rem);max-height:min(46dvh,calc(100dvh - var(--m-tray) - 6.8rem - var(--safe-t)));overflow:auto}
+ #table :is(#fog-tools,#measure-tools,#draw-tools,#prop-tools,#react-bar){flex-wrap:wrap;max-height:46dvh;overflow:auto;overscroll-behavior:contain;justify-content:center;}
+ #table #draw-tools .draw-colors{flex-wrap:wrap;justify-content:center}
+ #table #live-exit{right:var(--m-right);bottom:calc(.4rem + var(--safe-b));opacity:1;min-height:44px}
+ #table #empty-map-actions{max-width:calc(100vw - var(--m-left) - var(--m-right));flex-wrap:wrap;justify-content:center;}
+}
+@media(pointer:coarse) and (max-height:520px) and (min-width:681px){
+ #table{--m-tray:calc(4.2rem + var(--safe-b))}
+ #table.has-ability-hotbar{--m-tray:calc(7.2rem + var(--safe-b))}
+ #table :is(#scrawl-toggle,#trilha-toggle){bottom:calc(.5rem + var(--safe-b))}
+ #table.has-ability-hotbar :is(#scrawl-toggle,#trilha-toggle){bottom:calc(.5rem + var(--safe-b))}
+ #table :is(#condition-panel,#hp-panel,#light-panel,#npc-panel){bottom:calc(var(--m-nav) + .15rem);left:auto;right:var(--m-right);transform:none;max-height:65dvh}
+ #table :is(#measure-box,#zoom-box){grid-template-columns:repeat(2,minmax(0,44px))}
+}
+@media(max-width:680px),(pointer:coarse) and (max-height:520px){
+ #table.has-ability-hotbar :is(#token-tools,#prop-tools,#measure-tools,#draw-tools,#fog-tools,#react-bar,#vfx-aim-help){bottom:var(--m-tray)}
+ #table.has-ability-hotbar :is(#condition-panel,#hp-panel,#light-panel,#npc-panel){bottom:calc(var(--m-tray) + 6.5rem)}
+}
+@media(pointer:coarse) and (max-height:520px) and (min-width:681px){
+ #table.has-ability-hotbar :is(#condition-panel,#hp-panel,#light-panel,#npc-panel){bottom:calc(var(--m-nav) + .15rem)}
+}
+@media(max-width:680px),(pointer:coarse) and (max-height:520px){
+ #table :is(button,a){touch-action:manipulation}
+ #table :is(.icon-btn,.nav-btn) svg{pointer-events:none}
+}
+@media(max-width:680px),(pointer:coarse) and (max-height:520px){
+ #table:has(.drawer:not([hidden])) :is(#scrawl-toggle,#trilha-toggle,#scrawl-painel,#trilha-panel,#ability-hotbar,#token-tools,#prop-tools){display:none!important}
+}
