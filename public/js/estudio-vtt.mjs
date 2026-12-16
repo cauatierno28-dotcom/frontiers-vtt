@@ -66,8 +66,12 @@ function mount(root,bridge){
    [UI("Chuva de pedra"),'Uma chuva de pedras cai no ponto marcado, com estilhaços.']
  ])presets.append(button(label,()=>{input.value=UI(text);input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();},'btn'));
  promptGuide.append(presets);
- actions.append(gen,example);form.append(input,actions,promptGuide);
- const cap=h('p','pw-muted',UI("Verificando a sessão…"));
+ const mode=h('div','pw-studio-mode');
+ const modeTitle=h('strong','',UI("Verificando a sessão…"));
+ const cap=h('p','pw-muted');
+ mode.setAttribute('role','status');
+ mode.append(modeTitle,cap);
+ actions.append(gen,example);form.append(mode,input,actions,promptGuide);
  const plate=h('div','pw-plate pw-studio-plate'),canvas=h('canvas');canvas.setAttribute('aria-label',UI("Prévia privada da magia"));
  const replay=button(UI("Repetir prévia privada"),()=>play());replay.disabled=!state.recipe;
  plate.append(canvas,replay);
@@ -170,7 +174,7 @@ function mount(root,bridge){
  });
  libTools.append(loadEffect,saveTable,publish,confirmPublish,remove);
  library.append(libraryTitle,libraryScope,picker,libStatus,libTools,pubNotice);
- section.append(header,form,cap,title,plate,info,tools,saved,tokenPanel,library,feedback);root.replaceChildren(section);
+ section.append(header,form,title,plate,info,tools,saved,tokenPanel,library,feedback);root.replaceChildren(section);
  let libraries={table:[],personal:[]},libSeq=0,libBusy=false;
  function currentEntry(){return libraries[libraryScope.value].find(e=>e.id===picker.value);}
  function libButtons(){
@@ -254,7 +258,10 @@ function mount(root,bridge){
   gen.disabled=(!a?.available&&!a?.localAvailable)||state.busy;
   use.disabled=!state.recipe||state.busy||state.pendingIdea;
   gen.textContent=a?.available?UI("Criar com IA"):UI("Criar efeito");
-  if(a)cap.textContent=a.available?UI("A IA recebe só a descrição. A animação fica na prévia até você enviar."):!a.verified?UI("Entre novamente na mesa para confirmar sua sessão. Você ainda pode ver a prévia do exemplo."):UI("Modo rápido: cria com os modelos do Estúdio, sem IA e sem chave. Descreva o gesto e o elemento.");
+  if(a){
+   modeTitle.textContent=a.available?UI("Criar com IA"):a.localAvailable?UI("Modo rápido"):pt('Criação indisponível','Creation unavailable');
+   cap.textContent=a.available?UI("A IA recebe só a descrição. A animação fica na prévia até você enviar."):!a.verified?UI("Entre novamente na mesa para confirmar sua sessão. Você ainda pode ver a prévia do exemplo."):a.localAvailable?pt('Descreva o gesto e o elemento. O Estúdio monta a animação com modelos prontos, sem IA e sem chave. Use “Testar dois chicotes” para ver uma prévia sem enviar à mesa.','Describe the motion and element. The Studio builds the animation from templates, with no AI or key. Choose “Test two whips” to preview it without sending it to the table.'):pt('Você ainda pode testar o exemplo em uma prévia privada.','You can still try the example in a private preview.');
+  }
  }
  input.addEventListener('input',()=>{
    state.idea=input.value;

@@ -9,3 +9,4 @@
 .pw-token-favs summary{font-weight:650;color:#ede0fb;cursor:pointer}
 .pw-token-favs select{min-width:0;max-width:100%;margin:.15rem 0 .35rem}
 .pw-token-favs p{margin:.25rem 0}
+.pw-studio-mode{display:grid;gap:.22rem;padding:.62rem .72rem;border:1px solid #b695e77a;border-inline-start:3px solid #c9a3fd;border-radius:.65rem;background:#262039}.pw-studio-mode strong{color:#f0deff;font-size:.96rem}.pw-studio-mode p{margin:0}

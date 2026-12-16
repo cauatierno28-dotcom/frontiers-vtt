@@ -1,6 +1,6 @@
 .table-tour-open[hidden],.table-tour[hidden],.table-tour button[hidden]{display:none!important}
 .table-tour{
- position:absolute;z-index:46;top:calc(4.35rem + var(--safe-t,0px));right:calc(4.6rem + env(safe-area-inset-right,0px));
+ position:absolute;z-index:49;top:calc(4.35rem + var(--safe-t,0px));right:calc(4.6rem + env(safe-area-inset-right,0px));
  width:min(22rem,calc(100% - 10rem));box-sizing:border-box;padding:.65rem .75rem;
  background:#18232f;color:#f1eadc;border:1px solid #a48a65;border-radius:.8rem;box-shadow:0 12px 36px #0a0e17b8;
 }
@@ -24,4 +24,12 @@ body:has(.fch-gaveta.aberta) .table-tour-target{outline:none}
    width:calc(100% - 6.2rem);padding:.48rem .53rem;max-height:calc(100dvh - 9.7rem - var(--safe-b,0px));overflow:auto}
  .table-tour .btn{min-height:44px;padding-inline:.34rem}
  .table-tour .table-tour-close{min-width:44px}
+}
+
+.table-tour .table-tour-actions[hidden]{display:none!important}
+.table-tour-actions{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.7rem}
+.table-tour-actions .btn{flex:1 1 auto;min-height:42px;text-align:center}
+@media(max-width:720px){
+ .table-tour-actions .btn{min-height:44px}
+ .table-tour .table-tour-actions:not([hidden]) + .table-tour-controls{justify-content:space-between}
 }

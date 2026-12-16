@@ -20,8 +20,9 @@
   const nav=el('div',null,'table-tour-controls');
   const back=button(null,()=>{if(step>0)render(step-1);});
   const skip=button(null,()=>hide(true),'btn table-tour-skip');
-  const next=button(null,()=>{if(step===2)hide(true);else render(step+1);},'btn primary');
-  nav.append(back,skip,next);panel.append(header,live,nav);table.append(panel);
+  const next=button(null,()=>{if(step===3)hide(true);else {render(step+1);if(step===3)title.focus({preventScroll:true});}},'btn primary');
+  const actions=el('div',null,'table-tour-actions');actions.hidden=true;
+  nav.append(back,skip,next);panel.append(header,live,actions,nav);table.append(panel);
   function titleSetup(){
     const h=el('h2');h.id='table-tour-title';h.tabIndex=-1;
     live.append(h,el('p'));
@@ -33,7 +34,7 @@
   opener.hidden=true;opener.setAttribute('aria-controls',panel.id);opener.setAttribute('aria-expanded','false');
   $('#drawer-more .table-utility')?.append(opener);
   let step=0,lastSeat=null,currentShown=null,remembered=new Set(),timer=null,holdUntil=0,manual=false;
-  let marked=null;
+  let marked=null,suspended=null;
   function activeSeat(){
     const state=App.state?.(),code=App.roomCode?.(),id=App.memberId?.();
     if(table.hidden||!state||!code||!id||state.code!==code||state.you?.memberId!==id||
@@ -52,7 +53,44 @@
     if(marked)marked.classList.remove('table-tour-target');marked=null;
   }
   function render(n){
-    step=n;clearMarked();
+    step=n;clearMarked();actions.hidden=step!==3;
+    if(step===3){
+      progress.textContent=T('PRIMEIROS PASSOS CONCLUÍDOS','GETTING STARTED COMPLETE');
+      title.textContent=T('O que fazer agora?','What’s next?');
+      description.textContent=App.isMaster?.()?
+        T('Importe um mapa seu ou ajuste a névoa do mapa atual. Nada muda até você confirmar na ferramenta.',
+          'Import your own map or set up fog on the current map. Nothing changes until you confirm in the tool.'):
+        T('Abra sua ficha ou experimente uma rolagem quando quiser.',
+          'Open your sheet or try a roll whenever you’re ready.');
+      actions.replaceChildren();
+      if(App.isMaster?.()){
+        const map=button(T('Importar meu mapa','Import my map'),()=>{
+          if(!App.isMaster?.()||!activeSeat())return;
+          hide(false);$('#nav-map')?.focus({preventScroll:true});
+        },'btn primary');
+        map.setAttribute('data-importar-mapas','');
+        const fog=button(T('Configurar névoa','Set up fog'),()=>{
+          if(!App.isMaster?.()||!activeSeat())return;
+          const target=$('#fog-btn');if(!target||target.hidden)return;
+          hide(false);
+          if(target.getAttribute('aria-pressed')!=='true')target.click();
+          target.focus({preventScroll:true});
+        });
+        actions.append(map,fog);
+      }else{
+        for(const [pt,en,selector] of [['Abrir ficha','Open sheet','#nav-sheet'],['Abrir dados','Open dice','#nav-dice']]){
+          actions.append(button(T(pt,en),()=>{
+            if(!activeSeat()||App.isMaster?.())return;
+            const target=$(selector);if(!target||target.hidden||target.disabled)return;
+            hide(false);target.focus({preventScroll:true});target.click();
+          }));
+        }
+      }
+      back.textContent=T('Voltar','Back');back.hidden=false;skip.hidden=true;
+      next.textContent=T('Agora não','Not now');
+      dismiss.setAttribute('aria-label',T('Fechar primeiros passos','Close getting started guide'));
+      return;
+    }
     const text=[
       {title:T('Mova um token','Move a token'),description:App.isMaster?.()?
         T('Arraste um token no mapa. Se estiver vazio, use Novo token para colocar o primeiro.',
@@ -115,7 +153,7 @@
   function reconcile(){
     const key=activeSeat();opener.hidden=!key;
     if(key!==lastSeat){
-      clearTimeout(timer);timer=null;hide(false);lastSeat=key;
+      clearTimeout(timer);timer=null;hide(false);suspended=null;lastSeat=key;
     }
     schedule();
   }
@@ -135,13 +173,18 @@
     defer(ms=4500){
       holdUntil=Math.max(holdUntil,performance.now()+Math.max(0,Math.min(Number(ms)||0,30000)));
       if(!panel.hidden&&!manual){
-        remembered.delete(currentShown);
-        try{localStorage.removeItem(currentShown);}catch(_){}
+        // Pause this tab only. Keeping the saved first visit prevents a
+        // duplicate automatic guide when the browser closes during demo setup.
+        suspended={seat:currentShown,step};
         hide(false);
       }
       reconcile();
     },
-    resume(){holdUntil=0;reconcile();},
+    resume(){
+      const saved=suspended;suspended=null;holdUntil=0;
+      if(saved&&saved.seat===activeSeat()&&panel.hidden&&!blocked()){show(false);render(saved.step);}
+      reconcile();
+    },
   };
   App.onState(reconcile);
   reconcile();

@@ -2,11 +2,11 @@
    Regra (lição do cache velho): versão nova assume na hora (skipWaiting +
    clients.claim), caches antigos são apagados, /api/ NUNCA é guardado e
    navegação/HTML é rede-primeiro. Cache só como reserva offline do shell. */
-var VERSION = 'fvtt-v111-correcoes';
+var VERSION = 'fvtt-v112-primeiros-passos';
 var SHELL = [
   '/js/mesa-demo.js?v=110',
-  '/js/primeiros-passos.js?v=110',
-  '/css/primeiros-passos.css?v=110',
+  '/js/primeiros-passos.js?v=112',
+  '/css/primeiros-passos.css?v=112',
   '/css/mesa-mobile-110.css?v=111',
   '/js/mais-essencial.js?v=110',
   '/css/mais-essencial.css?v=110',
@@ -48,10 +48,10 @@ var SHELL = [
   '/js/poderes-materiais.js?v=1',
   '/js/poderes-motor.js?v=3',
   '/js/poderes-som.js?v=1',
-  '/js/poderes.js?v=109',
-  '/js/estudio-vtt.mjs?v=109',
+  '/js/poderes.js?v=112',
+  '/js/estudio-vtt.mjs?v=112',
   '/css/poderes.css?v=4',
-  '/css/estudio-vtt.css?v=109',
+  '/css/estudio-vtt.css?v=112',
   '/css/perfil.css?v=981',
   '/css/mobile.css?v=99',
   '/css/horizonte.css?v=100',
