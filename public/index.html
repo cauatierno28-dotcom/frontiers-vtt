@@ -4,8 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#131724">
-<meta name="description" content="Frontiers VTT — mesa virtual com conta opcional. Crie uma sala, compartilhe o código e jogue.">
-<title>Frontiers VTT</title>
+<meta name="description" content="Frontiers é uma mesa virtual grátis para RPG on-line: dados 3D, mapas com névoa, fichas personalizáveis e trilha compartilhada. Entre por convite sem criar conta.">
+<link rel="canonical" href="https://frontiers-vtt-production.up.railway.app/">
+<meta property="og:url" content="https://frontiers-vtt-production.up.railway.app/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Frontiers VTT | Sua mesa de RPG on-line">
+<meta property="og:description" content="Crie a mesa, compartilhe o convite e jogue RPG on-line com dados 3D, névoa de guerra e trilha para o grupo.">
+<meta property="og:image" content="https://frontiers-vtt-production.up.railway.app/art/frontiers-preview.webp">
+<script>if (/^\/sala\//.test(location.pathname)) document.documentElement.classList.add('invite-route');</script>
+<title>Frontiers VTT | Mesa virtual para RPG on-line</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/art/selo-frontiers.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/css/app.css?v=96">
@@ -26,22 +33,27 @@
 <link rel="stylesheet" href="/css/mesa-astral.css?v=102">
 <link rel="stylesheet" href="/css/mesa-constelacao.css?v=103">
 <link rel="stylesheet" href="/css/mesa-vinhetas.css?v=104">
+<link rel="stylesheet" href="/css/frontiers-105.css?v=106">
+<link rel="stylesheet" href="/css/comunidade.css?v=106">
+<script src="/js/idioma.js?v=106" defer></script>
 <script src="/js/horizonte-luz.js?v=101" defer></script>
 </head>
 <body>
 
 <!-- ============ PÁGINA INICIAL ============ -->
-<main id="home" hidden>
+<main id="home">
   <div class="h-luz-ambiente" aria-hidden="true"><i></i><i></i></div>
   <header class="home-mast">
     <a class="home-sign" href="/" aria-label="Frontiers, início"><img src="/art/selo-frontiers.svg" width="46" height="46" alt=""><span>Frontiers <small>MESA VIRTUAL</small></span></a>
-    <button type="button" class="btn home-profile" data-open-profile>Meu perfil e minhas mesas</button>
+    <div class="home-actions"><button type="button" class="btn locale-toggle" data-language-toggle lang="en">English</button>
+    <button type="button" class="btn home-profile" data-open-profile>Meu perfil e minhas mesas</button></div>
   </header>
   <section class="home-head" aria-labelledby="home-hero">
     <div class="home-intro">
       <p class="home-kicker"><i></i> RPG DE MESA ON-LINE</p>
       <h1 id="home-hero">A aventura<br> começa <em>aqui.</em></h1>
       <p class="tagline">Abra o mapa, chame o grupo e role os dados. Quem recebe o link entra sem precisar criar conta.</p>
+      <p id="site-presence" hidden><i aria-hidden="true"></i><span></span></p>
       <p class="home-meta"><span>MAPAS E NÉVOA</span><span>DADOS 3D</span><span>TRILHA DA MESA</span></p>
     </div>
     <figure class="home-chart" data-feixe aria-hidden="true">
@@ -112,23 +124,54 @@
       </button>
       <div class="path-body" id="public-body" hidden>
         <label>Seu nome<input id="public-name" autocomplete="nickname" maxlength="40" placeholder="Como te chamam na mesa?"></label>
-        <div id="public-list" class="public-list"><p class="muted">Carregando mesas…</p></div>
+        <div id="public-list" class="public-list" aria-live="polite"></div>
         <button type="button" class="btn ghost" id="public-refresh">Atualizar lista</button>
       </div>
     </article>
   </section>
 
-  <footer class="home-foot"><span>FRONTIERS VTT</span><button type="button" class="h-motion-button" id="home-motion" aria-label="Animações da interface" aria-pressed="true"><i aria-hidden="true"></i><span>Animações da interface</span></button></footer>
+  <section class="home-overview" aria-labelledby="home-overview-title">
+    <div class="overview-heading"><span>POR DENTRO DA MESA</span><h2 id="home-overview-title">Tudo pronto para a próxima sessão</h2></div>
+    <figure class="overview-shot"><img src="/art/frontiers-preview.webp" width="1240" height="720" loading="lazy" decoding="async" alt="Captura do Frontiers: mapa de masmorra, tokens e iniciativa"><figcaption>Captura real em uma mesa de demonstração do Frontiers.</figcaption></figure>
+    <div class="overview-features">
+      <article><h3>Explore sem spoilers</h3><p>Névoa e visão por token. Importe imagens ou um mapa Universal VTT com grade, paredes e portas compatíveis.</p></article>
+      <article><h3>Jogue no seu sistema</h3><p>O Frontiers não exige um livro de regras. Use fichas personalizáveis ligadas aos tokens, dados D4 a D100 e combate com confirmação do mestre. As regras específicas do seu RPG continuam com o grupo.</p></article>
+      <article><h3>Entre por convite</h3><p>Jogadores e espectadores entram sem conta. Mesas são salvas no servidor; uma conta opcional reúne suas mesas e efeitos no perfil.</p></article>
+      <article><h3>Dê vida à cena</h3><p>Trilha compartilhada do YouTube, dados 3D e um estúdio de efeitos no mapa. O mestre ativa os plugins que a sessão precisa.</p></article>
+    </div>
+  </section>
+  <details class="overview-faq">
+    <summary>Qual é o limite de uma mesa?</summary>
+    <p>O limite técnico é de 100 participantes por mesa, incluindo mestre e espectadores. O mestre pode limitar as vagas de jogador ao publicar a mesa. Isso não é uma garantia de desempenho com 100 pessoas em jogo.</p>
+  </details>
+  <section class="home-map-pack" aria-labelledby="map-pack-title">
+    <div>
+      <p class="pack-kicker">PACOTE DE ARTE · 01</p>
+      <h2 id="map-pack-title">Observatório do Eclipse</h2>
+      <p>Um mapa ilustrado e quatro personagens prontos para uma sessão. Baixe as artes e use o importador do Frontiers para colocar o mapa na mesa.</p>
+      <a class="btn primary" href="/art/observatorio-eclipse.webp" download>Baixar mapa WebP</a>
+      <a class="btn" href="/art/observatorio-eclipse.uvtt" download>Baixar UVTT com paredes</a>
+    </div>
+    <img class="pack-map" src="/art/observatorio-eclipse.webp" width="1260" height="840" loading="lazy" decoding="async" alt="Mapa de cima de um observatório de pedra com um eclipse de bronze no centro">
+    <ul class="pack-tokens" aria-label="Artes de tokens para baixar">
+      <li><a href="/art/token-arquivista.png" download><img src="/art/token-arquivista.webp" alt="" width="256" height="256" loading="lazy">Arquivista</a></li>
+      <li><a href="/art/token-constructo.png" download><img src="/art/token-constructo.webp" alt="" width="256" height="256" loading="lazy">Constructo</a></li>
+      <li><a href="/art/token-familiar.png" download><img src="/art/token-familiar.webp" alt="" width="256" height="256" loading="lazy">Familiar</a></li>
+      <li><a href="/art/token-cavaleiro.png" download><img src="/art/token-cavaleiro.webp" alt="" width="256" height="256" loading="lazy">Cavaleiro</a></li>
+    </ul>
+  </section>
+    <footer class="home-foot"><span>FRONTIERS VTT</span><button type="button" class="h-motion-button" id="home-motion" aria-label="Animações da interface" aria-pressed="true"><i aria-hidden="true"></i><span>Animações da interface</span></button></footer>
 </main>
 
 <!-- ============ PORTA DA SALA (/sala/CODE) ============ -->
 <main id="gate" hidden>
   <div class="gate-card">
     <img class="gate-seal" src="/art/selo-frontiers.svg" width="62" height="62" alt="">
+    <button type="button" class="btn locale-toggle" data-language-toggle lang="en">English</button>
     <p class="home-kicker">CONVITE DE MESA</p>
     <h1>Você chegou.</h1>
     <p class="muted">Entre na sala <code id="gate-code" class="big-code"></code></p>
-    <p id="gate-error" role="alert"></p>
+    <p id="gate-error" role="alert"></p><button type="button" class="btn" id="gate-retry" hidden>Tentar novamente</button>
     <button type="button" class="btn" data-open-profile>Entrar na minha conta</button>
     <form id="form-gate">
       <label>Seu nome<input name="player" autocomplete="nickname" maxlength="40" placeholder="Como te chamam na mesa?" required></label>
@@ -188,6 +231,7 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 1 0-5.7-5.7L12 6.6M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 1 0 5.7 5.7L12 17.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
       <span id="room-code-label"></span>
     </button>
+    <span id="table-online-count" class="chip" hidden><i aria-hidden="true"></i><span></span></span>
     <div id="presence" aria-label="Quem está na mesa"></div>
     <span id="calendar-chip" class="chip calendar-chip" hidden></span>
     <button type="button" id="music-mute" class="icon-btn" aria-label="Silenciar som da mesa" data-label="Som" hidden>
@@ -378,6 +422,9 @@
       <button type="button" class="btn" id="nav-plugins" aria-controls="more-scroll">🧩 Plugins</button>
       <button type="button" class="icon-btn" data-close-drawer aria-label="Fechar" data-label="Fechar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
     </div>
+    <div class="table-utility"><button type="button" class="btn locale-toggle" data-language-toggle lang="en">English</button>
+    <details><summary>Atalhos de teclado</summary><p>Alt + 1 Mapa · Alt + 2 Ficha · Alt + 3 Dados · Alt + 4 Iniciativa · Alt + 5 Chat · Alt + 6 Mais. Esc fecha os painéis.</p></details></div>
+    <details id="dice-diag"><summary>Medir FPS dos dados</summary><p></p><button type="button" class="btn small">Iniciar teste</button><output aria-live="polite"></output></details>
     <button type="button" class="btn profile-more" data-open-profile>Meu perfil e minhas mesas</button>
     <button type="button" class="h-motion-button" id="table-motion" aria-label="Animações da interface" aria-pressed="true"><i aria-hidden="true"></i><span>Animações da interface</span></button>
     <div class="drawer-scroll" id="more-scroll"><!-- mesa.js monta conforme o papel --></div>
@@ -498,15 +545,16 @@
   <audio id="ambience-audio" loop preload="none"></audio>
 </div>
 
-<div id="table-loading" hidden><div class="loading-card"><span role="status">Carregando mesa…</span><button type="button" class="btn" id="retry-room">Tentar novamente</button></div></div>
+<div id="table-loading" hidden><div class="loading-card"><span id="table-loading-status" role="status">Carregando mesa…</span><button type="button" class="btn" id="retry-room">Tentar novamente</button></div></div>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 
 <dialog id="profile-dialog" class="profile-dialog" aria-labelledby="profile-title">
   <header><p>FRONTIERS · CONTA</p><h2 id="profile-title">Meu perfil</h2><button type="button" class="btn profile-close" aria-label="Fechar perfil">×</button></header>
   <div id="profile-content"></div><p role="status" aria-live="polite" id="profile-status"></p>
 </dialog>
-<script src="/js/app.js?v=981" defer></script>
-<script src="/js/perfil.js?v=981" defer></script>
+<script src="/js/app.js?v=106" defer></script>
+<script src="/js/perfil.js?v=106" defer></script>
+<script src="/js/comunidade.js?v=106" defer></script>
 <script src="/js/assets.js?v=3" defer></script>
 <script src="/js/qr.js?v=1" defer></script>
 <script src="/js/efeitos-visuais.js?v=3" defer></script>
@@ -516,17 +564,18 @@
 <script src="/js/poderes-materiais.js?v=1" defer></script>
 <script src="/js/poderes-motor.js?v=3" defer></script>
 <script src="/js/poderes-som.js?v=1" defer></script>
-<script src="/js/poderes.js?v=93" defer></script>
-<script src="/js/mesa.js?v=104" defer></script>
-<script src="/js/ficha.js?v=5" defer></script>
+<script src="/js/poderes.js?v=106" defer></script>
+<script src="/js/mesa.js?v=106" defer></script>
+<script src="/js/ficha.js?v=106" defer></script>
 <script src="/js/dados-classicos.js?v=1" defer></script>
 <script src="/js/dados-especiais.js?v=1" defer></script>
 <script src="/js/dados-materiais.js?v=2" defer></script>
 <script src="/vendor/cannon.js?v=0.6.2" defer></script>
 <script src="/js/dados3d.js?v=8" defer></script>
 <script src="/js/dados-fisica.js?v=11" defer></script>
-<script src="/js/dados.js?v=18" defer></script>
-<script src="/js/trilha.js?v=1" defer></script>
+<script src="/js/dados.js?v=106" defer></script>
+<script src="/js/trilha.js?v=105" defer></script>
+<script src="/js/medir-dados.js?v=106" defer></script>
 <dialog id="mapas-importar" aria-labelledby="mapas-titulo">
   <header><h2 id="mapas-titulo">Importar e alinhar mapa</h2>
     <button id="mapas-fechar" class="btn ghost" type="button" aria-label="Fechar importador">Fechar</button>
@@ -562,7 +611,7 @@
     <button class="btn primary" type="submit" form="mapas-form" id="mapas-abrir">Salvar e abrir para a mesa</button>
   </footer>
 </dialog>
-<script src="/js/scrawl-painel.js?v=977" defer></script>
-<script type="module" src="/js/mapas-ui.mjs?v=977"></script>
+<script src="/js/scrawl-painel.js?v=106" defer></script>
+<script type="module" src="/js/mapas-ui.mjs?v=106"></script>
 </body>
 </html>

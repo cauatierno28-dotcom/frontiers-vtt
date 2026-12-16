@@ -1,0 +1,49 @@
+.invite-route #home{display:none}
+#home [hidden],#gate [hidden],#table-online-count[hidden],.dados-mapa-registro[hidden]{display:none!important}
+.home-actions,.table-utility{display:flex;gap:.45rem;align-items:center;flex-wrap:wrap}
+.locale-toggle{min-height:40px;font-size:.8rem}
+.home-overview{margin:clamp(2rem,6vw,4.2rem) 0 2rem;display:grid;gap:1rem}
+.overview-heading span{color:#dfbc76;letter-spacing:.16em;font-size:.7rem}
+.overview-heading h2{margin:.35rem 0;font-size:clamp(1.55rem,4vw,2.4rem);color:#f9eed9}
+.overview-shot{margin:0;padding:.45rem;background:#192330;border:1px solid #746959;border-radius:16px}
+.overview-shot img{display:block;width:100%;height:auto;border-radius:11px}
+.overview-shot figcaption{padding:.5rem .55rem;color:#c6cad0;font-size:.8rem}
+.overview-features{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.7rem}
+.overview-features article{border:1px solid #4e5265;border-radius:12px;background:#151c2a;padding:.85rem 1rem}
+.overview-features h3{margin:0;color:#eee3cb}.overview-features p{margin:.35rem 0;color:#c6c8d3;line-height:1.55}
+#site-presence,#table-online-count{font-variant-numeric:tabular-nums;white-space:nowrap}
+#site-presence{display:flex;gap:.45rem;align-items:center;color:#bde0cb;font-size:.88rem}
+#site-presence i,#table-online-count i{display:inline-block;width:7px;height:7px;border-radius:50%;background:#85d6aa;flex:none}
+#table-online-count{padding-inline:.52rem;gap:.34rem;color:#c8ead7;font-size:.76rem}
+#table-online-count[data-uncertain]{opacity:.72}
+#table-online-count[data-uncertain] i{background:#e8ba76}
+.table-utility{padding:.35rem .8rem;font-size:.82rem}
+.table-utility summary{cursor:pointer;min-height:36px;display:list-item;align-content:center}
+.table-utility p{line-height:1.45;margin:.2rem 0;color:#d4cfe3}
+.dados-mapa-overlay:not(.dados-mini) .dados-mapa-registro{inset:auto auto var(--dados-reg-bottom,12px) 50%;transform:translateX(-50%);max-width:min(90vw,390px);width:max-content}
+.dados-mapa-overlay.dados-reg-top:not(.dados-mini) .dados-mapa-registro{top:var(--dados-reg-top,58px);bottom:auto}
+.dados-mapa-registro span:first-child{min-width:0}
+@media(max-width:680px){
+ .overview-features{grid-template-columns:1fr}
+ #table-online-count{padding-inline:.33rem;font-size:.7rem}
+ .home-actions{justify-content:flex-end}
+}
+@media(max-width:780px),(max-height:470px){
+ body.dados-sobre-mapa #table #trilha-panel{max-height:min(50dvh,calc(100dvh - var(--safe-t,0px) - 9rem));overflow:auto}
+}
+#dice-diag{margin:.25rem .8rem .5rem;padding:.15rem .55rem .4rem;border:1px solid #5d5b6c;border-radius:8px;color:#f0eafb;font-size:.84rem}
+#dice-diag summary{cursor:pointer;min-height:36px;align-content:center}
+#dice-diag p{margin:.1rem 0 .5rem;color:#d4cfe3}
+#dice-diag output:not(:empty){display:block;margin:.5rem 0 .25rem;color:#b8e4c7}
+.home-map-pack{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.22fr);gap:1.4rem;align-items:center;margin:2rem 0 2.6rem;padding:clamp(.9rem,3vw,1.7rem);border:1px solid #675b58;border-radius:18px;background:radial-gradient(ellipse at top left,#332b3d,#151b28 78%);color:#f4edda}
+.home-map-pack .pack-kicker{margin:0;color:#e7c68c;font:.7rem/1.25 system-ui;letter-spacing:.12em}
+.home-map-pack h2{margin:.42rem 0;font-size:clamp(1.45rem,3vw,2.1rem)}
+.home-map-pack p:not(.pack-kicker){color:#d4ccd6;line-height:1.55;max-width:45ch}
+.home-map-pack .pack-map{width:100%;height:auto;display:block;border-radius:11px;border:1px solid #625c59}
+.pack-tokens{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));list-style:none;gap:.6rem;padding:0;margin:0}
+.pack-tokens a{display:grid;justify-items:center;padding:.35rem;gap:.35rem;text-align:center;text-decoration:none;color:#f3e3c6;border:1px solid #494458;border-radius:10px;background:#201d2b;min-height:44px}
+.pack-tokens a:is(:hover,:focus-visible){border-color:#dbc18c}
+.pack-tokens img{width:100%;height:auto;max-width:96px;display:block}
+@media(max-width:680px){.home-map-pack{grid-template-columns:1fr}.pack-tokens{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.overview-faq{padding:.65rem .95rem;border:1px solid #4e5265;border-radius:12px;background:#181e2a;color:#e9e4de}
+.overview-faq summary{cursor:pointer}.overview-faq p{max-width:72ch;margin:.55rem 0 .1rem;line-height:1.55;color:#c6c8d3}

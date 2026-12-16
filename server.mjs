@@ -1,3 +1,4 @@
+import {createCommunity} from './lib/comunidade.mjs';
 import {createOAuth,normalizarOAuth} from './lib/oauth.mjs';
 import {tipoRaster,LIMITE_IMAGEM_DATA} from './public/js/mapas-formato.mjs';
 import {createVfxLocally} from './lib/vfx-local.mjs';
@@ -59,11 +60,12 @@ let storageBlocked = process.env.FRONTIERS_REQUIRE_PERSISTENT === "1" &&
 let roomsLoaded = 0;
 let lastSavedAt = null;
 const DATA_FILE = arquivoDados(DATA_DIR);
+const community = createCommunity(DATA_DIR, { reviewers: process.env.FRONTIERS_COMMUNITY_REVIEWERS });
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
 const VERSION = "1.0.0";
-const RELEASE = "v104";
-const PRE_UPGRADE_DB = path.join(DATA_DIR,"frontiers-v2.pre-v104.json");
+const RELEASE = "v106";
+const PRE_UPGRADE_DB = path.join(DATA_DIR,"frontiers-v2.pre-v106.json");
 let backupBeforeUpgrade = false;
 async function protectUpgrade(){
   if(!RAILWAY_MOUNT||storageBlocked||!fs.existsSync(DATA_FILE))return;
@@ -81,7 +83,7 @@ async function protectUpgrade(){
     const fh=await fsp.open(PRE_UPGRADE_DB,"r");try{await fh.sync();}finally{await fh.close();}
     const dh=await fsp.open(DATA_DIR,"r");try{await dh.sync();}finally{await dh.close();}
     backupBeforeUpgrade=true;
-  }catch(e){storageBlocked=true;loadError="pre_v104_backup_failed";console.error("[frontiers] backup antes da atualização indisponível; escrita bloqueada",e.code||"erro");}
+  }catch(e){storageBlocked=true;loadError="pre_v106_backup_failed";console.error("[frontiers] backup antes da atualização indisponível; escrita bloqueada",e.code||"erro");}
 }
 const FORMAT = "frontiers-v2";
 
@@ -6293,6 +6295,26 @@ async function rotaApi(req, res, url, partes) {
   if (["POST","PATCH","DELETE"].includes(req.method) && storageBlocked) {
     throw new HttpError(503, "Salvamento indisponível. Avise o responsável pelo Frontiers; nenhum dado foi substituído.", "storage_blocked");
   }
+  // Community catalog does not accept room state, attached files or profile fields.
+  if (partes[1] === "community" && partes.length === 3) {
+    if (req.method === "POST" && ["cross-site", "same-site"].includes(req.headers["sec-fetch-site"])) throw forbidden("Abra a comunidade pelo Frontiers.");
+    if (req.method === "POST" && !/^application\/json(?:\s*;|$)/i.test(String(req.headers["content-type"] || ""))) {
+      throw new HttpError(415, "Envie JSON.", "community_invalid");
+    }
+    try {
+      const body = await community.handle({
+        operation: partes[2], method: req.method, account: contaDaSessao(req),
+        query: url.searchParams, readBody: () => lerCorpo(req, 4096),
+      });
+      return responderJson(res, partes[2] === "submit" ? 201 : 200, {ok:true,...body});
+    } catch (error) {
+      if (String(error.code || "").startsWith("community_")) {
+        throw new HttpError(error.status || 500, "Não foi possível concluir a operação na comunidade.", error.code);
+      }
+      throw error;
+    }
+  }
+
   // GET /api/health
   if (partes.length === 2 && partes[1] === "health" && req.method === "GET") {
     return responderJson(res, 200, {
@@ -6307,6 +6329,22 @@ async function rotaApi(req, res, url, partes) {
     });
   }
 
+  // Only aggregate active seats. Exclude hosts, spectators, and closed/duplicate streams.
+  if (partes.length === 2 && partes[1] === "presence" && req.method === "GET") {
+    const players = new Set();
+    for (const [code, streams] of sseClients) {
+      if (!streams.size) continue;
+      const room = rooms.get(code);
+      if (!room) continue;
+      const ids = new Set([...streams].map((client) => client.memberId));
+      for (const m of room.members) {
+        if (m.role === "jogador" && !m.kicked && ids.has(m.id))
+          players.add(m.profileOwnerId ? `account:${m.profileOwnerId}` : `seat:${code}:${m.id}`);
+      }
+    }
+    return responderJson(res, 200, { ok: true, activePlayers: players.size });
+  }
+
   // GET /api/public-rooms
   if (partes.length === 2 && partes[1] === "public-rooms" && req.method === "GET") {
     const lista = [...rooms.values()]
@@ -6315,6 +6353,7 @@ async function rotaApi(req, res, url, partes) {
         code: r.code, name: r.name, description: r.description || "",
         slots: r.slots ?? null, vagas: vagas(r),
         members: r.members.filter((m) => !m.kicked && m.role !== "espectador").length,
+        activePlayers: membrosPublicos(r).filter((m) => m.role === "jogador" && m.online).length,
         createdAt: r.createdAt,
       }));
     return responderJson(res, 200, { ok: true, rooms: lista });
@@ -6981,6 +7020,7 @@ const MIME = {
   ".svg": "image/svg+xml",
   ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
   ".gif": "image/gif", ".webp": "image/webp", ".ico": "image/x-icon",
+  ".uvtt": "application/json; charset=utf-8", ".xml": "application/xml; charset=utf-8",
   ".woff": "font/woff", ".woff2": "font/woff2",
   ".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".wav": "audio/wav",
   ".txt": "text/plain; charset=utf-8", ".md": "text/plain; charset=utf-8",
@@ -7033,7 +7073,12 @@ async function rotaEstatica(req, res, url) {
     throw bad("Caminho inválido.");
   }
   // Rotas de página (as únicas que devolvem HTML).
+  if (pathname === "/robots.txt") {
+    res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=600" });
+    return res.end(req.method === "HEAD" ? undefined : "User-agent: *\nDisallow: /api/\nSitemap: https://frontiers-vtt-production.up.railway.app/sitemap.xml\n");
+  }
   if (pathname === "/" || /^\/sala\/[A-Za-z0-9]{6}\/?$/.test(pathname)) {
+    if (pathname !== "/") res.setHeader("X-Robots-Tag", "noindex, nofollow");
     return servirArquivo(req, res, path.join(PUBLIC_DIR, "index.html"), url);
   }
   // Asset: caminho absoluto dentro de public/, sem escapar da pasta.

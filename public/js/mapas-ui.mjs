@@ -1,4 +1,5 @@
 import {lerUvtt,ajustarUvtt,tipoRaster,LIMITE_IMAGEM_DATA,LIMITE_ARQUIVO,LADO_MAX} from './mapas-formato.mjs?v=977';
+const T=s=>window.FrontiersIdioma?.t(s)||s;
 const $=id=>document.getElementById(id);
 const dialog=$('mapas-importar'), input=$('mapas-arquivo'),drop=$('mapas-soltar'), form=$('mapas-form'), status=$('mapas-status');
 const mapName=$('mapas-nome'), size=$('mapas-grade'), sx=$('mapas-x'), sy=$('mapas-y'), grid=$('mapas-grade-visivel'), sight=$('mapas-visao'), cover=$('mapas-nevoa'), canvas=$('mapas-previa');
@@ -10,7 +11,7 @@ let marking=false, anchor=null, dragging=null;
 function mode(mark,next=intro){
   marking=mark;anchor=null;dragging=null;
   canvas.dataset.modo=locked?'':mark?'medir':'arrastar';
-  measure.setAttribute('aria-pressed',String(mark));guide.textContent=next;
+  measure.setAttribute('aria-pressed',String(mark));guide.textContent=T(next);
 }
 function wrap(value,side){return (value%side+side)%side;}
 function coord(e){
@@ -18,7 +19,7 @@ function coord(e){
   return {x:(e.clientX-r.left)*draft.img.width/r.width,y:(e.clientY-r.top)*draft.img.height/r.height};
 }
 function fieldNumber(field,value){field.value=String(Math.round(value*100)/100);}
-function feedback(text){status.textContent=text;}
+function feedback(text){status.textContent=T(text);}
 function ready(){controls.forEach(b=>b.disabled=!draft||busy);input.disabled=busy;$('mapas-fechar').disabled=busy;}
 function clear(){draft=null;hint='';locked=false;mode(false);board.hidden=true;form.hidden=true;$('mapas-confirma').hidden=true;ready();}
 function paraGrade(field, backup){return field.value!==''&&field.validity.valid?field.valueAsNumber:backup;}
@@ -82,12 +83,12 @@ async function load(file){
       if(now!==generation||!dialog.open)return;
       const geo=uv?ajustarUvtt(uv,imageCanvas.width,imageCanvas.height):{gridSize:64,walls:[],doors:[]};
       draft={image:packed,img:imageCanvas,...geo};locked=Boolean(uv);
-      mapName.value=file.name.replace(/\.[^.]*$/,'').slice(0,64)||'Mapa importado';
+      mapName.value=file.name.replace(/\.[^.]*$/,'').slice(0,64)||T('Mapa importado');
       size.value=geo.gridSize;sx.value=sy.value='0';grid.checked=true;
       for(const field of [size,sx,sy])field.readOnly=locked;
       sight.checked=false;cover.checked=false;
-      hint=uv?geo.walls.length+' trecho(s) de parede e '+geo.doors.length+' porta(s). '+(uv.lights||uv.translucent?
-        'Luzes fixas e janelas sem bloqueio do UVTT ficam para ajustar na mesa. ':'')+'Use a visão dinâmica quando os jogadores já tiverem tokens.':
+      hint=uv?geo.walls.length+' '+T('trecho(s) de parede e')+' '+geo.doors.length+' '+T('porta(s).')+' '+(uv.lights||uv.translucent?
+        T('Luzes fixas e janelas sem bloqueio do UVTT ficam para ajustar na mesa.')+' ':'')+T('Use a visão dinâmica quando os jogadores já tiverem tokens.'):
         'Ajuste a grade na prévia. PNG/WebP/JPG não trazem paredes ou portas automáticas.';
       board.hidden=false;$('mapas-calibrar').hidden=locked;mode(false);form.hidden=false;$('mapas-confirma').hidden=false;desenhar();feedback(hint);ready();return;
     }
@@ -126,10 +127,10 @@ canvas.addEventListener('pointerdown',e=>{
   e.preventDefault();
   const p=coord(e);
   if(marking){
-    if(!anchor){anchor=p;guide.textContent='Agora clique no cruzamento vizinho, na mesma linha ou coluna.';desenhar();return;}
+    if(!anchor){anchor=p;guide.textContent=T('Agora clique no cruzamento vizinho, na mesma linha ou coluna.');desenhar();return;}
     const dx=Math.abs(p.x-anchor.x),dy=Math.abs(p.y-anchor.y),step=Math.max(dx,dy);
     if(step<8||step>512||Math.min(dx,dy)>step*.35){
-      guide.textContent='Use dois cruzamentos vizinhos na mesma linha ou coluna (8 a 512 px).';return;
+      guide.textContent=T('Use dois cruzamentos vizinhos na mesma linha ou coluna (8 a 512 px).');return;
     }
     const side=Math.round(step*100)/100;
     fieldNumber(size,side);fieldNumber(sx,wrap(anchor.x,side));fieldNumber(sy,wrap(anchor.y,side));

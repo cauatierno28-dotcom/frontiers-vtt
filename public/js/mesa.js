@@ -669,7 +669,7 @@
           sightPreviewSig = sig;
           viewer.replaceChildren();
           if (!party.length) viewer.add(new Option('Nenhum jogador na mesa', ''));
-          party.forEach(function (m) { viewer.add(new Option('Visão: ' + m.name, m.id)); });
+          party.forEach(function (m) { viewer.add(new Option(UI("Visão: ") + m.name, m.id)); });
         }
         if (!party.some(function (m) { return m.id === sightPreviewOwner; }))
           sightPreviewOwner = party.length ? party[0].id : null;
@@ -1304,7 +1304,7 @@
   }
   function renderCompass(){
     var g=grid();
-    setMesaLabel('#mesa-escala',g.visible?'1 casa · '+fmtNum(g.metersPerCell)+' m':'Grade oculta');
+    setMesaLabel('#mesa-escala',g.visible?'1 casa · '+fmtNum(g.metersPerCell)+' m':UI("Grade oculta"));
     setMesaLabel('#mesa-zoom',Math.round(view.scale*100)+'% de zoom');
   }
 
@@ -1901,47 +1901,47 @@
     panel.innerHTML =
       '<div class="light-row"><span class="light-title">🔦 Luz e visão</span>' +
       '<button type="button" class="btn' + (luz.on ? '' : ' primary') + '" id="light-toggle" ' +
-      'aria-pressed="' + luz.on + '">' + (luz.on ? 'Apagar' : 'Acender') + '</button>' +
+      'aria-pressed="' + luz.on + '">' + (luz.on ? UI("Apagar") : 'Acender') + '</button>' +
       '<button type="button" class="btn ghost" id="light-remove">Remover luz</button></div>' +
       '<label class="light-slider">Alcance: <b>' + luz.rangeM + ' m</b>' +
       '<input id="light-range" type="range" min="1.5" max="30" step="1.5" value="' + luz.rangeM + '"></label>' +
-      '<div class="light-sizes" role="group" aria-label="Tipo de luz" data-light-group="kind">' +
+      ("<div class=\"light-sizes\" role=\"group\" aria-label=\"" + UI("Tipo de luz") + "\" data-light-group=\"kind\">") +
       opcoes(['tocha', 'lanterna', 'sol', 'magica'], luz.kind, function (v) {
-        return { tocha: '🔥 Tocha', lanterna: '🔦 Lanterna', sol: '☀ Sol', magica: '✨ Mágica' }[v];
+        return { tocha: UI("🔥 Tocha"), lanterna: UI("🔦 Lanterna"), sol: UI("☀ Sol"), magica: UI("✨ Mágica") }[v];
       }) + '</div>' +
-      '<div class="light-sizes" role="group" aria-label="Ângulo da luz" data-light-group="angle">' +
+      ("<div class=\"light-sizes\" role=\"group\" aria-label=\"" + UI("Ângulo da luz") + "\" data-light-group=\"angle\">") +
       opcoes([360, 120, 90, 60, 45], luz.angle, function (v) {
-        return v === 360 ? '◯ Volta toda' : '◐ Cone ' + v + '°';
+        return v === 360 ? UI("◯ Volta toda") : '◐ Cone ' + v + '°';
       }) + '</div>' +
       (luz.angle < 360
-        ? '<label class="light-slider">Direção do cone: <b>' + luz.direction + '°</b>' +
+        ? ("<label class=\"light-slider\">" + UI("Direção do cone:") + " <b>") + luz.direction + '°</b>' +
           '<input id="light-direction" type="range" min="0" max="359" step="5" value="' + luz.direction + '"></label>' +
-          '<div class="light-sizes"><button type="button" class="light-size" id="light-rot-l">↺ Girar -15°</button>' +
-          '<button type="button" class="light-size" id="light-rot-r">↻ Girar +15°</button></div>'
+          ("<div class=\"light-sizes\"><button type=\"button\" class=\"light-size\" id=\"light-rot-l\">" + UI("↺ Girar -15°") + "</button>") +
+          ("<button type=\"button\" class=\"light-size\" id=\"light-rot-r\">" + UI("↻ Girar +15°") + "</button></div>")
         : '') +
-      '<div class="light-sizes" role="group" aria-label="Borda da luz" data-light-group="edge">' +
+      ("<div class=\"light-sizes\" role=\"group\" aria-label=\"" + UI("Borda da luz") + "\" data-light-group=\"edge\">") +
       opcoes(['suave', 'pontilhada'], luz.edge, function (v) {
-        return v === 'suave' ? 'Borda suave' : 'Borda pontilhada';
+        return v === 'suave' ? UI("Borda suave") : UI("Borda pontilhada");
       }) + '</div>' +
-      '<label class="light-slider">Altura do token: <b>' + (t.heightM || 0) + ' m</b>' +
+      ("<label class=\"light-slider\">" + UI("Altura do token:") + " <b>") + (t.heightM || 0) + ' m</b>' +
       '<input id="token-height" type="range" min="0" max="15" step="0.5" value="' + (t.heightM || 0) + '"></label>' +
       (outros.length
-        ? '<p class="light-note">Distâncias: ' + outros.map(function (o) {
+        ? ("<p class=\"light-note\">" + UI("Distâncias:") + " ") + outros.map(function (o) {
             return esc(o.nome) + ' a ' + o.m.toFixed(1).replace('.', ',') + ' m';
           }).join(' · ') + '</p>'
         : '') +
-      '<p class="light-note">A luz ilumina o mapa; paredes e portas fechadas cortam o feixe. A névoa manual continua por cima.</p>' +
-      (isMaster() ? '<form id="token-sight-form"><label class="light-slider">Visão própria (m) ' +
-        '<input type="number" id="token-sight-range" min="1.5" max="60" step="0.1" placeholder="Automática" value="' +
+      ("<p class=\"light-note\">" + UI("A luz ilumina o mapa; paredes e portas fechadas cortam o feixe. A névoa manual continua por cima.") + "</p>") +
+      (isMaster() ? ("<form id=\"token-sight-form\"><label class=\"light-slider\">" + UI("Visão própria (m)") + " ") +
+        ("<input type=\"number\" id=\"token-sight-range\" min=\"1.5\" max=\"60\" step=\"0.1\" placeholder=\"" + UI("Automática") + "\" value=\"") +
         (sightRange === null ? '' : sightRange) + '"></label>' +
-        '<button class="btn small" type="submit">Salvar visão</button>' +
-        '<p class="light-note">Funciona com a Visão dinâmica ligada. Preencha para separar a visão da tocha; deixe vazio para manter o modo anterior.</p></form>' : '');
+        ("<button class=\"btn small\" type=\"submit\">" + UI("Salvar visão") + "</button>") +
+        ("<p class=\"light-note\">" + UI("Funciona com a Visão dinâmica ligada. Preencha para separar a visão da tocha; deixe vazio para manter o modo anterior.") + "</p></form>") : '');
     on('token-sight-form', 'submit', function (ev) {
       ev.preventDefault();
       var input = $('#token-sight-range');
       var value = input.value === '' ? null : input.valueAsNumber;
-      App.act('token.move', { id:t.id, sightRangeM:value }, 'Não consegui salvar a visão.')
-        .then(function () { App.toast('Alcance de visão salvo.'); }).catch(function () {});
+      App.act('token.move', { id:t.id, sightRangeM:value }, UI("Não consegui salvar a visão."))
+        .then(function () { App.toast(UI("Alcance de visão salvo.")); }).catch(function () {});
     });
     function enviar(extra, rotulo) {
       ajustarLuz(Object.assign({}, luz, extra, { on: true }), rotulo);
@@ -2194,7 +2194,16 @@
   function renderTop() {
     setMesaLabel('#room-code-label',App.roomCode()||'');
     setMesaLabel('#mesa-titulo',S().name||'Frontiers');
-    setMesaLabel('#mesa-papel',isMaster()?'MESTRE DA MESA':isSpectator()?'ESPECTADOR':'JOGADOR');
+    setMesaLabel('#mesa-papel',window.FrontiersIdioma.t(isMaster()?'MESTRE DA MESA':isSpectator()?'ESPECTADOR':'JOGADOR'));
+    var chip = $('#table-online-count');
+    var active = members().filter(function (m) { return m.online && (m.role === 'jogador' || m.role === 'player'); }).length;
+    var label = window.FrontiersIdioma.players(active);
+    if (chip.title !== label) {
+      chip.title = label;
+      chip.setAttribute('aria-label', label);
+      chip.querySelector('span').textContent = active + ' ' + window.FrontiersIdioma.t('on-line');
+    }
+    chip.hidden = false;
     var sigTopo = members().map(function (m) {
       return m.id + m.name + m.role + (m.online ? '1' : '0');
     }).join('|');
@@ -2774,7 +2783,7 @@
   function renderInitiative(force) {
     var box = $('#initiative-scroll'); if (!box) return;
     var ini = iniData(), master = isMaster(), spec = isSpectator();
-    $('#ini-round').textContent = ini.entries.length ? '· Rodada ' + ini.round : '';
+    $('#ini-round').textContent = ini.entries.length ? UI("· Rodada ") + ini.round : '';
     var naLista = {};
     ini.entries.forEach(function (e) { if (e.tokenId) naLista[e.tokenId] = 1; });
     var tokensLivres = (S().tokens || []).filter(function (t) {
@@ -2799,16 +2808,16 @@
     var foco = ativo && ativo.id && box.contains(ativo) ? ativo.id : null;
     var cursor = foco && ativo.selectionStart != null ? [ativo.selectionStart, ativo.selectionEnd] : null;
     iniSig = sig;
-    var html = '<section class="hub-section"><h3>Ordem de combate</h3>';
+    var html = ("<section class=\"hub-section\"><h3>" + UI("Ordem de combate") + "</h3>");
     if (master) {
       html += '<div class="hub-row"><button type="button" class="btn primary" id="ini-call-all" ' +
-        'title="Chama todo mundo para rolar iniciativa">⚔ Rolar iniciativa para todos</button></div>';
+        ("title=\"" + UI("Chama todo mundo para rolar iniciativa") + "\">" + UI("⚔ Rolar iniciativa para todos") + "</button></div>");
     }
     if (master) {
       var tt = turnTimer();
-      html += switchRow('ini-timer-on', 'Timer de turno',
-          'Opcional: conta o tempo da vez e avisa no fim, sem passar o turno sozinho', !!tt.on) +
-        '<label>Segundos por turno<select id="ini-timer-seconds">' +
+      html += switchRow('ini-timer-on', UI("Timer de turno"),
+          UI("Opcional: conta o tempo da vez e avisa no fim, sem passar o turno sozinho"), !!tt.on) +
+        ("<label>" + UI("Segundos por turno") + "<select id=\"ini-timer-seconds\">") +
         [30, 60, 90, 120, 180].map(function (n) {
           return '<option value="' + n + '"' + (n === tt.seconds ? ' selected' : '') + '>' + n + 's</option>';
         }).join('') + '</select></label>';
@@ -2816,62 +2825,62 @@
     html += '<p id="turn-timer" class="turn-timer" hidden></p>' +
       '<p id="turn-movement" class="turn-timer" hidden></p>';
     if (ini.call && (ini.call.pending || []).length) {
-      html += '<p class="ini-pending">⏳ Esperando rolar: ' +
+      html += ("<p class=\"ini-pending\">" + UI("⏳ Esperando rolar:") + " ") +
         ini.call.pending.map(function (m) { return esc(m.name); }).join(', ') + '</p>';
     } else if (ini.call && ini.entries.length) {
-      html += '<p class="ini-pending">✓ Todo mundo rolou.</p>';
+      html += ("<p class=\"ini-pending\">" + UI("✓ Todo mundo rolou.") + "</p>");
     }
     if (!ini.entries.length) {
-      html += '<p class="muted">Ninguém na ordem ainda.' +
-        (spec ? '' : ' Escolhe o personagem, ajusta o modificador e rola.') + '</p>';
+      html += ("<p class=\"muted\">" + UI("Ninguém na ordem ainda.")) +
+        (spec ? '' : UI(" Escolhe o personagem, ajusta o modificador e rola.")) + '</p>';
     } else {
       html += '<ol class="ini-list">' + ini.entries.map(function (e) {
         var atual = e.id === ini.turnId;
         var podeRemover = !spec && (master || !e.ownerId || e.ownerId === me().id);
         return '<li class="ini-row' + (atual ? ' current' : '') + '">' +
           '<span class="ini-turn" aria-hidden="true">' + (atual ? '▶' : '') + '</span>' +
-          '<span class="ini-total" title="Total oficial da rolagem">' + esc(e.total) + '</span>' +
+          ("<span class=\"ini-total\" title=\"" + UI("Total oficial da rolagem") + "\">") + esc(e.total) + '</span>' +
           '<span class="who"><b>' + esc(e.name) + (e.secret ? ' 🔒' : '') + '</b>' +
           '<span>d' + esc(e.sides) + (e.modifier ? (e.modifier > 0 ? ' +' : ' ') + esc(e.modifier) : '') +
-          (atual ? ' · vez dele' : '') + '</span></span>' +
+          (atual ? UI(" · vez dele") : '') + '</span></span>' +
           (podeRemover
             ? '<button type="button" class="icon-btn ini-remove" data-ini-remove="' + esc(e.id) +
-              '" aria-label="Remover ' + esc(e.name) + ' da iniciativa" data-label="Remover" title="Remover">✕</button>'
+              '" aria-label="Remover ' + esc(e.name) + (" da iniciativa\" data-label=\"" + UI("Remover") + "\" title=\"" + UI("Remover") + "\">✕</button>")
             : '') + '</li>';
       }).join('') + '</ol>';
     }
     if (master && ini.entries.length) {
       html += '<div class="hub-row"><button type="button" class="btn primary" id="ini-next" ' +
-        'title="Passar para o próximo turno">▶ Próximo turno</button>' +
+        ("title=\"" + UI("Passar para o próximo turno") + "\">" + UI("▶ Próximo turno") + "</button>") +
         '<button type="button" class="btn" id="ini-npcs" ' +
-        'title="Rolar pelos seus tokens e NPCs">⚄ Meus tokens/NPCs</button>' +
-        '<button type="button" class="btn ghost" id="ini-clear" title="Limpar a iniciativa">Limpar</button></div>';
+        ("title=\"" + UI("Rolar pelos seus tokens e NPCs") + "\">" + UI("⚄ Meus tokens/NPCs") + "</button>") +
+        ("<button type=\"button\" class=\"btn ghost\" id=\"ini-clear\" title=\"" + UI("Limpar a iniciativa") + "\">" + UI("Limpar") + "</button></div>");
     } else if (master) {
       html += '<div class="hub-row"><button type="button" class="btn" id="ini-npcs" ' +
-        'title="Rolar pelos seus tokens e NPCs">⚄ Rolar pelos meus tokens/NPCs</button></div>';
+        ("title=\"" + UI("Rolar pelos seus tokens e NPCs") + "\">" + UI("⚄ Rolar pelos meus tokens/NPCs") + "</button></div>");
     }
     if (!spec) {
-      html += '<section class="hub-section"><h3>Entrar na ordem</h3>' +
-        '<label>Personagem<select id="ini-token">' +
+      html += ("<section class=\"hub-section\"><h3>" + UI("Entrar na ordem") + "</h3>") +
+        ("<label>" + UI("Personagem") + "<select id=\"ini-token\">") +
           tokensLivres.map(function (t) {
             return '<option value="' + esc(t.id) + '">' + esc(t.name || 'Token') + '</option>';
           }).join('') +
-          '<option value="">— só o nome, sem token —</option></select></label>' +
-        '<label>Nome (se não usar token)<input id="ini-name" maxlength="60" placeholder="Ex.: ' +
-          esc(me().name || 'Meu personagem') + '"></label>' +
+          ("<option value=\"\">" + UI("— só o nome, sem token —") + "</option></select></label>") +
+        ("<label>" + UI("Nome (se não usar token)") + "<input id=\"ini-name\" maxlength=\"60\" placeholder=\"Ex.: ") +
+          esc(me().name || UI("Meu personagem")) + '"></label>' +
         '<div class="ini-form-row">' +
-          '<label>Dado<select id="ini-sides">' +
+          ("<label>" + UI("Dado") + "<select id=\"ini-sides\">") +
             [20, 6, 10, 12, 100].map(function (d) {
               return '<option value="' + d + '"' + (d === 20 ? ' selected' : '') + '>d' + d + '</option>';
             }).join('') + '</select></label>' +
-          '<label>Modificador<input id="ini-mod" type="number" min="-99" max="99" value="0"></label>' +
+          ("<label>" + UI("Modificador") + "<input id=\"ini-mod\" type=\"number\" min=\"-99\" max=\"99\" value=\"0\"></label>") +
         '</div>' +
         '<div class="hub-row"><button type="button" class="btn primary" id="ini-add" ' +
-          'title="Rolar pelo registro oficial e entrar na ordem">⚄ Rolar e entrar</button></div>' +
-        '<p class="muted" style="margin:.2rem 0">A rolagem é oficial do servidor e aparece no chat. ' +
-        'Token secreto só o mestre vê na lista.</p></section>';
+          ("title=\"" + UI("Rolar pelo registro oficial e entrar na ordem") + "\">" + UI("⚄ Rolar e entrar") + "</button></div>") +
+        ("<p class=\"muted\" style=\"margin:.2rem 0\">" + UI("A rolagem é oficial do servidor e aparece no chat.") + " ") +
+        (UI("Token secreto só o mestre vê na lista.") + "</p></section>");
     } else {
-      html += '<p class="muted">Espectador só assiste à ordem de turno.</p>';
+      html += ("<p class=\"muted\">" + UI("Espectador só assiste à ordem de turno.") + "</p>");
     }
     html += '</section>' + clocksSectionHtml() + groupSectionHtml() + macrosSectionHtml();
     box.innerHTML = html;
@@ -4880,6 +4889,7 @@
   }
 
   /* ================= hub "Mais" ================= */
+  function UI(s) { return window.FrontiersIdioma?.t(s) || s; }
   function switchRow(id, label, sub, on) {
     return '<div class="switch-row"><span class="lbl">' + esc(label) +
       (sub ? '<span class="sub">' + esc(sub) + '</span>' : '') + '</span>' +
@@ -4929,15 +4939,15 @@
   function pluginsSectionHtml() {
     if (!isMaster()) return '';
     var html = '<section class="hub-section"><h3 id="hub-plugins-heading" tabindex="-1">🧩 Plugins</h3>' +
-      '<p class="muted" style="margin:.2rem 0">Opcional por mesa. Desligado, não aparece pra ninguém nem polui a tela.</p>';
+      ("<p class=\"muted\" style=\"margin:.2rem 0\">" + UI("Opcional por mesa. Desligado, não aparece pra ninguém nem polui a tela.") + "</p>");
     var total = PLUGIN_INFO.filter(function (p) { return pluginOn(p[0]); }).length;
     var batchComplete = PLUGIN_INFO.every(function (p) { return p[0] === 'vfxstudio' || pluginOn(p[0]); });
     html += '<div class="hub-row plugin-bulk"><button type="button" class="btn primary" id="hub-plugins-all"' +
-      (batchComplete ? ' disabled' : '') + '>Ativar todos os plugins</button>' +
-      '<span class="muted">' + total + '/' + PLUGIN_INFO.length + ' ativos</span></div>' +
-      '<p class="muted">Inclui regras opcionais, como limite de movimento, peso e sobrevivência. O Estúdio IA só liga manualmente.</p>';
+      (batchComplete ? ' disabled' : '') + (">" + UI("Ativar todos os plugins") + "</button>") +
+      '<span class="muted">' + total + '/' + PLUGIN_INFO.length + (" " + UI("ativos") + "</span></div>") +
+      ("<p class=\"muted\">" + UI("Inclui regras opcionais, como limite de movimento, peso e sobrevivência. O Estúdio IA só liga manualmente.") + "</p>");
     PLUGIN_INFO.forEach(function (p) {
-      html += switchRow('hub-plugin-' + p[0], p[1], p[2], pluginOn(p[0]));
+      html += switchRow('hub-plugin-' + p[0], UI(p[1]), UI(p[2]), pluginOn(p[0]));
     });
     return html + '</section>';
   }
@@ -4946,15 +4956,15 @@
       var btn = ev.currentTarget;
       btn.disabled = true;
       try {
-        await App.act('plugin.enableAll', {}, 'Não consegui ativar todos os plugins.');
-        App.toast('Plugins liberados em lote. O Estúdio IA tem controle separado.');
+        await App.act('plugin.enableAll', {}, UI("Não consegui ativar todos os plugins."));
+        App.toast(UI("Plugins liberados em lote. O Estúdio IA tem controle separado."));
         buildHub(true);
       } catch (e) { btn.disabled = false; }
     });
     PLUGIN_INFO.forEach(function (p) {
       on('hub-plugin-' + p[0], 'click', function () {
         App.act('plugin.set', { plugin: p[0], on: !pluginOn(p[0]) },
-          'Não consegui mexer no plugin.').then(function () { buildHub(true); }).catch(function () {});
+          UI("Não consegui mexer no plugin.")).then(function () { buildHub(true); }).catch(function () {});
       });
     });
   }
@@ -4963,7 +4973,7 @@
     if (!pluginOn('worldmap')) return '';
     var wm = S().worldMap || { image: null, regions: [] };
     var master = isMaster();
-    var html = '<section class="hub-section"><h3>🌍 Mapa-múndi</h3>';
+    var html = ("<section class=\"hub-section\"><h3>" + UI("🌍 Mapa-múndi") + "</h3>");
     if (wm.image) {
       html += '<div class="worldmap-box"><img src="' + esc(wm.image) + '" alt="Mapa-múndi">' +
         (wm.regions || []).map(function (r) {
@@ -5788,7 +5798,7 @@
     }
     var cur = entries[i], next = entries.length > 1 ? entries[(i + 1) % entries.length] : null;
     var round = ini.round || 1, mine = !isSpectator() && !!cur.ownerId && cur.ownerId === me().id;
-    var currentName = cur.name || 'Personagem', nextName = next && (next.name || 'Personagem');
+    var currentName = cur.name || UI("Personagem"), nextName = next && (next.name || UI("Personagem"));
     var key = JSON.stringify([round, ini.turnId]);
     var changed = combatKey !== null && combatKey !== key;
     var abriuRodada=rodadaApresentada!==round;
@@ -5798,19 +5808,19 @@
     if (combatMarkup !== markup) {
       combatMarkup = markup;
       bar.innerHTML = '<span class="mesa-turno-selo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="m12 2 4 6 6 4-6 4-4 6-4-6-6-4 6-4 4-6Z"/><path d="m12 6 2 4 4 2-4 2-2 4-2-4-4-2 4-2 2-4Z"/></svg></span>' +
-        '<span class="mesa-turno-atual"><small>' + (mine ? 'SEU TURNO' : 'TURNO ATUAL') + '</small><span class="combat-current">' + esc(currentName) + '</span></span>' +
-        '<strong class="combat-round">Rodada ' + esc(round) + '</strong>' +
-        (next ? '<small class="combat-next"><span>Depois</span> <b>' + esc(nextName) + '</b></small>' : '');
+        '<span class="mesa-turno-atual"><small>' + (mine ? UI("SEU TURNO") : UI("TURNO ATUAL")) + '</small><span class="combat-current">' + esc(currentName) + '</span></span>' +
+        ("<strong class=\"combat-round\">" + UI("Rodada") + " ") + esc(round) + '</strong>' +
+        (next ? ("<small class=\"combat-next\"><span>" + UI("Depois") + "</span> <b>") + esc(nextName) + '</b></small>' : '');
       bar.classList.toggle('own-turn', mine);
-      bar.setAttribute('aria-label', 'Abrir iniciativa. Rodada ' + round + '. ' +
-        (mine ? 'Seu turno: ' : 'Vez de ') + currentName + (next ? '. Depois: ' + nextName : ''));
+      bar.setAttribute('aria-label', UI("Abrir iniciativa. Rodada ") + round + '. ' +
+        (mine ? UI("Seu turno: ") : UI("Vez de ")) + currentName + (next ? UI(". Depois: ") + nextName : ''));
     }
     // Anúncio e movimento significam mudança real de turno, não cada evento SSE.
     if (!changed || document.hidden || document.body.classList.contains('live-mode')) return;
-    turnAnnouncement.textContent = 'Rodada ' + round + '. ' + (mine ? 'Seu turno: ' : 'Vez de ') + currentName + '.';
+    turnAnnouncement.textContent = UI("Rodada ") + round + '. ' + (mine ? UI("Seu turno: ") : UI("Vez de ")) + currentName + '.';
     pulsoMesa(bar,'passagem');
-    if(mine)cartelaMesa('turno','É a sua vez',currentName+' · Rodada '+round);
-    else if(abriuRodada&&isMaster())cartelaMesa('rodada','Rodada '+round,currentName+' abre o turno');
+    if(mine)cartelaMesa('turno',UI("É a sua vez"),currentName+UI(" · Rodada ")+round);
+    else if(abriuRodada&&isMaster())cartelaMesa('rodada',UI("Rodada ")+round,currentName+UI(" abre o turno"));
 
   }
   function liveSectionHtml() {
@@ -5823,22 +5833,22 @@
   function cenasProntasHtml(st) {
     var dados = st.preparedScenes;
     if (!dados || !isMaster()) return '';
-    return '<section class="hub-section ready-scenes"><h3>Cenas prontas</h3>' +
-      '<p class="muted">Guarde mapa, tokens, névoa e visão. Ao abrir, a cena atual fica disponível em Voltar. Fichas e chat continuam.</p>' +
-      '<form id="ready-scene-form"><label for="ready-scene-name">Nome da cena</label>' +
-      '<div class="hub-row"><input id="ready-scene-name" maxlength="64" required placeholder="Ex.: Taverna da Ponte">' +
-      '<button type="submit" class="btn primary">Salvar montagem atual</button></div>' +
-      '<label><input type="checkbox" id="ready-scene-with-music"> Guardar a fila de música também (abre pausada)</label></form>' +
-      (dados.canReturn ? '<button type="button" class="btn ghost" id="ready-scene-back">Voltar à montagem anterior</button>' : '') +
+    return ("<section class=\"hub-section ready-scenes\"><h3>" + UI("Cenas prontas") + "</h3>") +
+      ("<p class=\"muted\">" + UI("Guarde mapa, tokens, névoa e visão. Ao abrir, a cena atual fica disponível em Voltar. Fichas e chat continuam.") + "</p>") +
+      ("<form id=\"ready-scene-form\"><label for=\"ready-scene-name\">" + UI("Nome da cena") + "</label>") +
+      ("<div class=\"hub-row\"><input id=\"ready-scene-name\" maxlength=\"64\" required placeholder=\"" + UI("Ex.: Taverna da Ponte") + "\">") +
+      ("<button type=\"submit\" class=\"btn primary\">" + UI("Salvar montagem atual") + "</button></div>") +
+      ("<label><input type=\"checkbox\" id=\"ready-scene-with-music\"> " + UI("Guardar a fila de música também (abre pausada)") + "</label></form>") +
+      (dados.canReturn ? ("<button type=\"button\" class=\"btn ghost\" id=\"ready-scene-back\">" + UI("Voltar à montagem anterior") + "</button>") : '') +
       (dados.scenes?.length ? '<ul class="ready-scene-list">' + dados.scenes.map(function (c) {
         return '<li><div><strong>' + esc(c.name) + '</strong><small>' +
-          (c.id === dados.activeId ? 'Nesta mesa · ' : '') + (c.hasMap ? 'Mapa' : 'Sem imagem') + (c.hasTrilha ? ' · Trilha' : '') + ' · ' +
+          (c.id === dados.activeId ? UI("Nesta mesa · ") : '') + (c.hasMap ? UI("Mapa") : UI("Sem imagem")) + (c.hasTrilha ? UI(" · Trilha") : '') + ' · ' +
           c.tokens + (c.tokens === 1 ? ' token' : ' tokens') + '</small></div>' +
           '<button type="button" class="btn small" data-ready-scene-open="' + esc(c.id) +
-          '" aria-label="' + esc('Abrir ' + c.name) + '">Abrir</button>' +
+          '" aria-label="' + esc(UI("Abrir ") + c.name) + ("\">" + UI("Abrir") + "</button>") +
           '<button type="button" class="btn small ghost" data-ready-scene-remove="' + esc(c.id) +
-          '" aria-label="' + esc('Remover cópia de ' + c.name) + '">Remover</button></li>';
-      }).join('') + '</ul>' : '<p class="muted">Nenhuma cena salva nesta mesa ainda.</p>') + '</section>';
+          '" aria-label="' + esc(UI("Remover cópia de ") + c.name) + ("\">" + UI("Remover") + "</button></li>");
+      }).join('') + '</ul>' : ("<p class=\"muted\">" + UI("Nenhuma cena salva nesta mesa ainda.") + "</p>")) + '</section>';
   }
   function wireCenasProntas() {
     var st = S(), dados = st.preparedScenes, sec = $('.ready-scenes');
@@ -5846,7 +5856,7 @@
     function run(type, payload, feedback) {
       if (cenaProntaOcupada) return;
       if (fogDraft || fogPrepareName || fogSaving || fogRegionBusy || fogQueue.length || fogAck.length) {
-        App.toast('Aguarde a névoa ser salva antes de usar as cenas prontas.'); return;
+        App.toast(UI("Aguarde a névoa ser salva antes de usar as cenas prontas.")); return;
       }
       cenaProntaOcupada = true;
       $$('button', sec).forEach(function (b) { b.disabled = true; });
@@ -5854,7 +5864,7 @@
         return App.refresh().catch(function () {});
       }).then(function () {
         buildHub(true); App.toast(feedback);
-      }).catch(function (e) { App.toast(e.message || 'Não consegui atualizar as cenas.'); })
+      }).catch(function (e) { App.toast(e.message || UI("Não consegui atualizar as cenas.")); })
         .finally(function () {
           cenaProntaOcupada = false;
           $$('button', sec).forEach(function (b) { b.disabled = false; });
@@ -5863,8 +5873,8 @@
     on('ready-scene-form', 'submit', function (event) {
       event.preventDefault();
       var nome = $('#ready-scene-name').value.trim();
-      if (!nome) { App.toast('Dê um nome para a cena.'); return; }
-      run('scene.save', { name: nome, withMusic: $('#ready-scene-with-music').checked }, 'Cena salva nesta mesa.');
+      if (!nome) { App.toast(UI("Dê um nome para a cena.")); return; }
+      run('scene.save', { name: nome, withMusic: $('#ready-scene-with-music').checked }, UI("Cena salva nesta mesa."));
     });
     $$('[data-ready-scene-open]', sec).forEach(function (b) {
       b.addEventListener('click', function () {
@@ -5935,23 +5945,23 @@
     if (pluginOn('vfx') && (S().vfxPins || []).length) html += '<section class="hub-section"><h3>Efeitos fixados no mapa</h3>' + vfxPinsHtml() + '</section>';
     html += abilitiesSectionHtml();
     if (master && pluginOn('bestiary')) {
-      html += '<section class="hub-section"><h3>🐉 Bestiário</h3>' +
-        '<p class="muted" style="margin:.2rem 0">Monstros teus, privados. Um toque põe na mesa com vida e defesa.</p>' +
+      html += ("<section class=\"hub-section\"><h3>" + UI("🐉 Bestiário") + "</h3>") +
+        ("<p class=\"muted\" style=\"margin:.2rem 0\">" + UI("Monstros teus, privados. Um toque põe na mesa com vida e defesa.") + "</p>") +
         ((S().bestiary || []).length ? (S().bestiary || []).map(function (b) {
           return '<div class="ini-row"><span class="who"><b>' + esc(b.name) + '</b><span>♥ ' +
             esc(b.hpMax) + (b.defense != null ? ' · 🛡 ' + esc(b.defense) : '') +
             (b.phrase ? ' · ' + esc(b.phrase) : '') + '</span></span>' +
-            '<button type="button" class="btn small primary" data-bestiary-spawn="' + esc(b.id) + '">Pôr na mesa</button>' +
-            '<button type="button" class="btn small" data-bestiary-spawn-secret="' + esc(b.id) + '">Escondido</button>' +
+            '<button type="button" class="btn small primary" data-bestiary-spawn="' + esc(b.id) + ("\">" + UI("Pôr na mesa") + "</button>") +
+            '<button type="button" class="btn small" data-bestiary-spawn-secret="' + esc(b.id) + ("\">" + UI("Escondido") + "</button>") +
             '<button type="button" class="icon-btn danger" data-bestiary-remove="' + esc(b.id) +
-            '" aria-label="Apagar ' + esc(b.name) + '" data-label="Apagar">✕</button></div>';
-        }).join('') : '<p class="muted">Nenhum monstro guardado ainda.</p>') +
-        '<label>Nome<input id="best-name" maxlength="80" placeholder="Ex.: Dragão jovem"></label>' +
+            '" aria-label="Apagar ' + esc(b.name) + ("\" data-label=\"" + UI("Apagar") + "\">✕</button></div>");
+        }).join('') : ("<p class=\"muted\">" + UI("Nenhum monstro guardado ainda.") + "</p>")) +
+        ("<label>" + UI("Nome") + "<input id=\"best-name\" maxlength=\"80\" placeholder=\"" + UI("Ex.: Dragão jovem") + "\"></label>") +
         '<div class="ini-form-row">' +
-        '<label>Vida<input id="best-hp" type="number" min="1" max="9999" value="30"></label>' +
-        '<label>Defesa<input id="best-defense" type="number" placeholder="Ex.: 15"></label></div>' +
-        '<label>Uma frase<input id="best-phrase" maxlength="140" placeholder="Ex.: cospe fogo em área"></label>' +
-        '<div class="hub-row"><button type="button" class="btn primary" id="best-add">Guardar no bestiário</button></div></section>';
+        ("<label>" + UI("Vida") + "<input id=\"best-hp\" type=\"number\" min=\"1\" max=\"9999\" value=\"30\"></label>") +
+        ("<label>" + UI("Defesa") + "<input id=\"best-defense\" type=\"number\" placeholder=\"" + UI("Ex.: 15") + "\"></label></div>") +
+        ("<label>" + UI("Uma frase") + "<input id=\"best-phrase\" maxlength=\"140\" placeholder=\"" + UI("Ex.: cospe fogo em área") + "\"></label>") +
+        ("<div class=\"hub-row\"><button type=\"button\" class=\"btn primary\" id=\"best-add\">" + UI("Guardar no bestiário") + "</button></div></section>");
     }
     if (pluginOn('equipment') && !isSpectator()) {
       var meusEquip = (S().equipment || []).filter(function (e) { return e.ownerId === me().id; });
@@ -6003,37 +6013,37 @@
           }).join('') + '</div></section>';
     }
     if (master) {
-      html += '<section class="hub-section"><h3>Mestre</h3>' +
-        switchRow('hub-curtain', 'Cortina', 'Esconde a cena dos jogadores enquanto você prepara', !!st.curtain) +
-        switchRow('hub-vision', 'Visão dinâmica', 'Paredes e portas fechadas bloqueiam a visão dos jogadores', visionOn()) +
-        switchRow('hub-vision-shared', 'Visão do grupo', 'Com a visão dinâmica ligada, jogadores compartilham a visão dos tokens do grupo. A névoa manual tem prioridade.', st.visionShared === true) +
+      html += ("<section class=\"hub-section\"><h3>" + UI("Mestre") + "</h3>") +
+        switchRow('hub-curtain', UI("Cortina"), UI("Esconde a cena dos jogadores enquanto você prepara"), !!st.curtain) +
+        switchRow('hub-vision', UI("Visão dinâmica"), UI("Paredes e portas fechadas bloqueiam a visão dos jogadores"), visionOn()) +
+        switchRow('hub-vision-shared', UI("Visão do grupo"), UI("Com a visão dinâmica ligada, jogadores compartilham a visão dos tokens do grupo. A névoa manual tem prioridade."), st.visionShared === true) +
         '</section>';
 
-      html += '<section class="hub-section"><h3>Mapa</h3><div class="hub-row">' +
-        '<button type="button" class="btn" id="hub-map-file" data-importar-mapas>Importar mapa</button>' +
-        (st.map && st.map.image ? '<button type="button" class="btn ghost" id="hub-map-clear">Tirar mapa</button>' : '') +
+      html += ("<section class=\"hub-section\"><h3>" + UI("Mapa") + "</h3><div class=\"hub-row\">") +
+        ("<button type=\"button\" class=\"btn\" id=\"hub-map-file\" data-importar-mapas>" + UI("Importar mapa") + "</button>") +
+        (st.map && st.map.image ? ("<button type=\"button\" class=\"btn ghost\" id=\"hub-map-clear\">" + UI("Tirar mapa") + "</button>") : '') +
         '</div>' +
-        switchRow('hub-grid-visible', 'Grade visível', '', g.visible) +
-        '<label>Tamanho da grade: <b id="hub-grid-val">' + g.size + '</b>' +
+        switchRow('hub-grid-visible', UI("Grade visível"), '', g.visible) +
+        ("<label>" + UI("Tamanho da grade:") + " <b id=\"hub-grid-val\">") + g.size + '</b>' +
         '<input type="range" id="hub-grid-size" min="24" max="180" step="2" value="' + g.size + '"></label>' +
-        '<label>Metros por casa<input id="hub-grid-meters" type="number" min="0.1" max="100" step="0.5" value="' + g.metersPerCell + '"></label>' +
-        '<label>Diagonais da régua e do movimento<select id="hub-grid-diagonal">' +
-        '<option value="euclidean"' + (g.diagonal === 'euclidean' ? ' selected' : '') + '>Distância geométrica (padrão)</option>' +
-        '<option value="one-cell"' + (g.diagonal === 'one-cell' ? ' selected' : '') + '>Uma casa na diagonal</option></select></label>' +
-        '<div class="hub-row"><button type="button" class="btn ghost" id="hub-grid-reset">Zerar deslocamento da grade</button></div>' +
+        ("<label>" + UI("Metros por casa") + "<input id=\"hub-grid-meters\" type=\"number\" min=\"0.1\" max=\"100\" step=\"0.5\" value=\"") + g.metersPerCell + '"></label>' +
+        ("<label>" + UI("Diagonais da régua e do movimento") + "<select id=\"hub-grid-diagonal\">") +
+        '<option value="euclidean"' + (g.diagonal === 'euclidean' ? ' selected' : '') + (">" + UI("Distância geométrica (padrão)") + "</option>") +
+        '<option value="one-cell"' + (g.diagonal === 'one-cell' ? ' selected' : '') + (">" + UI("Uma casa na diagonal") + "</option></select></label>") +
+        ("<div class=\"hub-row\"><button type=\"button\" class=\"btn ghost\" id=\"hub-grid-reset\">" + UI("Zerar deslocamento da grade") + "</button></div>") +
         '</section>';
 
-      html += '<section class="hub-section"><h3>Camada de trabalho</h3>' +
-        segRow('hub-layer', [['map', 'Mapa'], ['tokens', 'Tokens'], ['secret', 'Secreta']], activeLayer) +
-        '<p class="muted" style="margin:.2rem 0">Token novo entra na camada escolhida. A secreta só você vê.</p></section>';
+      html += ("<section class=\"hub-section\"><h3>" + UI("Camada de trabalho") + "</h3>") +
+        segRow('hub-layer', [['map', UI("Mapa")], ['tokens', 'Tokens'], ['secret', UI("Secreta")]], activeLayer) +
+        ("<p class=\"muted\" style=\"margin:.2rem 0\">" + UI("Token novo entra na camada escolhida. A secreta só você vê.") + "</p></section>");
 
-      html += '<section class="hub-section"><h3>Paredes e portas</h3>' +
-        segRow('hub-tool', [['move', 'Mover'], ['wall', 'Parede'], ['door', 'Porta'], ['erase', 'Apagar']], tool) +
-        '<p class="muted" style="margin:.2rem 0">Parede e porta: marque dois pontos. Se a porta ficar junto da parede, ela encaixa e abre um vão. Jogador abre e fecha tocando nela.</p>' +
-        '<div class="hub-row"><button type="button" class="btn danger" id="hub-walls-clear">Apagar todas as paredes</button></div></section>';
+      html += ("<section class=\"hub-section\"><h3>" + UI("Paredes e portas") + "</h3>") +
+        segRow('hub-tool', [['move', UI("Mover")], ['wall', UI("Parede")], ['door', UI("Porta")], ['erase', UI("Apagar")]], tool) +
+        ("<p class=\"muted\" style=\"margin:.2rem 0\">" + UI("Parede e porta: marque dois pontos. Se a porta ficar junto da parede, ela encaixa e abre um vão. Jogador abre e fecha tocando nela.") + "</p>") +
+        ("<div class=\"hub-row\"><button type=\"button\" class=\"btn danger\" id=\"hub-walls-clear\">" + UI("Apagar todas as paredes") + "</button></div></section>");
 
-      html += '<section class="hub-section"><h3>Clima</h3>' +
-        segRow('hub-weather', [['none', 'Limpo'], ['rain', 'Chuva'], ['snow', 'Neve'], ['fog', 'Névoa'], ['night', 'Noite']],
+      html += ("<section class=\"hub-section\"><h3>" + UI("Clima") + "</h3>") +
+        segRow('hub-weather', [['none', UI("Limpo")], ['rain', UI("Chuva")], ['snow', UI("Neve")], ['fog', UI("Névoa")], ['night', UI("Noite")]],
           normWeather(st.weather)) + '</section>';
 
       html += calendarSectionHtml();
@@ -6317,17 +6327,19 @@
     var box = $('#more-scroll'); if (!box) return;
     var busca = document.createElement('input');
     busca.className = 'hub-search'; busca.type = 'search';
-    busca.placeholder = '🔎 Buscar no Mais…'; busca.value = hubSearch;
-    busca.setAttribute('aria-label', 'Buscar no menu Mais');
+    var T = window.FrontiersIdioma.t;
+    busca.placeholder = T('🔎 Buscar no Mais…'); busca.value = hubSearch;
+    busca.setAttribute('aria-label', T('Buscar no menu Mais'));
     box.insertBefore(busca, box.firstChild);
     var sections = $$('.hub-section', box);
     function grupoDe(sec) {
-      var h = sec.querySelector('h3'); var t = h ? h.textContent : '';
+      var h = sec.querySelector('h3'); var t = h ? (window.FrontiersIdioma?.source(h.textContent)||h.textContent) : '';
       for (var i = 0; i < HUB_GROUPS.length; i++) if (HUB_GROUPS[i][1].test(t)) return i;
       return HUB_GROUPS.length;
     }
     sections.sort(function (a, b) { return grupoDe(a) - grupoDe(b); })
       .forEach(function (sec) { box.appendChild(sec); });
+    var groups = [];
     var ultimo = -1;
     sections.forEach(function (sec) {
       var g = grupoDe(sec);
@@ -6335,19 +6347,20 @@
         ultimo = g;
         var head = document.createElement('div');
         head.className = 'hub-group';
-        head.textContent = g < HUB_GROUPS.length ? HUB_GROUPS[g][0] : 'Outros';
+        var name = g < HUB_GROUPS.length ? HUB_GROUPS[g][0] : 'Outros';
+        groups.push(name); head.textContent = T(name);
         box.insertBefore(head, sec);
       }
     });
     var tabs = document.createElement('div');
     tabs.className = 'hub-tabs';
     busca.after(tabs);
-    var grupos = [''].concat($$('.hub-group', box).map(function (head) { return head.textContent; }));
+    var grupos = [''].concat(groups);
     if (grupos.indexOf(hubGroup) < 0) hubGroup = '';
     grupos.forEach(function (nome) {
       var b = document.createElement('button');
       b.type = 'button';
-      b.textContent = nome || 'Todas';
+      b.textContent = T(nome || 'Todas');
       b.dataset.grupo = nome;
       b.addEventListener('click', function () {
         hubGroup = nome;
@@ -7700,7 +7713,20 @@
     });
     wireNavButton($('#fog-close'), function () { setFog(false); });
     wireNavButton($('#nav-chat'), function (ev) { toggleDrawer('chat', ev); });
-    wireNavButton($('#nav-more'), function (ev) { hubGroup = hubSearch = ''; toggleDrawer('more', ev); });
+    wireNavButton($('#nav-more'), function (ev) {
+      hubSearch = ''; hubGroup = isMaster() ? 'Cena' : 'Personagens'; toggleDrawer('more', ev);
+    });
+    document.addEventListener('keydown', function (ev) {
+      if (!ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.repeat ||
+          $('#table').hidden || document.querySelector('dialog[open]') ||
+          document.body.classList.contains('dados-aberto') ||
+          ev.target.closest?.('input,textarea,select,[contenteditable]:not([contenteditable=false])')) return;
+      var id = {Digit1:'map',Digit2:'sheet',Digit3:'dice',Digit4:'initiative',Digit5:'chat',Digit6:'more'}[ev.code];
+      var b = id && $('#nav-' + id);
+      if (!b || !b.getClientRects().length || b.disabled) return;
+      ev.preventDefault(); b.click();
+    });
+    window.addEventListener('frontiers:language', function () { if (App.state()) { renderTop(); combatMarkup = null; renderCombatBar(); if (!$('#drawer-more').hidden) buildHub(true); if (!$('#drawer-initiative').hidden) renderInitiative(true); } });
     on('nav-plugins', 'click', function () {
       if (!isMaster()) { App.toast('Só o mestre pode configurar os plugins desta mesa.'); return; }
       hubSearch = '';

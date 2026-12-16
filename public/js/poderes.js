@@ -1,12 +1,13 @@
 /* Biblioteca de poderes: interface, preferências, mira e execução na mesa. */
 (function(w,d){
 'use strict';
+const UI=s=>w.FrontiersIdioma?.t(s)||s;
 const M=w.FrontiersPoderesMotor,$=id=>d.getElementById(id), h=(tag,cls,text)=>{const e=d.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;};
 const clamp=(v,l,h)=>Math.min(h,Math.max(l,v)), now=()=>Date.now();
 const norm=M.normalize, stateLabels={mine:'Meus poderes',all:'Todos',favorites:'Favoritos',recent:'Recentes',crew:'Da mesa'};
 const scenes=new Map(), seen=new Map(), scheduled=new Set(), timers=new Map();
 let studioModule;
-const getStudio=()=>studioModule||(studioModule=import('/js/estudio-vtt.mjs?v=93').catch(e=>{studioModule=null;throw e;}));
+const getStudio=()=>studioModule||(studioModule=import('/js/estudio-vtt.mjs?v=106').catch(e=>{studioModule=null;throw e;}));
 let bridge, data, index, loading, scope='local', activeTab='studio', family='', power='', variant='', query='', page=0, preview=null, aim=null, raf=0, room='', member='', scene='', prevMap='', pending=0;
 let lastServerTime=0;
 let preferences={}, prefKey='', temporaryStyle=null, queue=[], activeDetails=false, presetLabel='', clockSkew=0;
@@ -31,7 +32,7 @@ function pref(){
 function save(){try{localStorage.setItem(prefKey,JSON.stringify(preferences));}catch(_){status('O navegador não permitiu salvar. A alteração vale só nesta aba.',true);}}
 function load(){
  if(index)return Promise.resolve(index);
- if(!loading) loading=Promise.all(['/data/poderes-v1.json?v=1','/data/poderes-fichas-v1.json?v=88','/data/poderes-arte-v1.json?v=1'].map(url=>fetch(url).then(r=>{if(!r.ok)throw new Error('Biblioteca indisponível.');return r.json();}))).then(([j,crew,art])=>{
+ if(!loading) loading=Promise.all(['/data/poderes-v1.json?v=1','/data/poderes-fichas-v1.json?v=88','/data/poderes-arte-v1.json?v=1'].map(url=>fetch(url).then(r=>{if(!r.ok)throw new Error(UI("Biblioteca indisponível."));return r.json();}))).then(([j,crew,art])=>{
    data={...j,art,families:[...j.families,...crew.families],powers:[...j.powers,...crew.powers],baseCount:j.powers.length};index=M.weave(data);const select=$('powers-family');select?.replaceChildren(option('Todas as famílias',''));
    for(const f of data.families)select?.append(option(f.name,f.id));bridge?.refreshHotbar();return index;
  }).catch(e=>{loading=null;throw e;});
@@ -169,26 +170,27 @@ function render(reset=false){
  if(!plugin){
    openingGeneration++;openingStudio=null;
    const card=h('section','pw-studio pw-studio-setup');
-   card.append(h('h3','', 'Estúdio de VFX'),h('p','pw-muted',bridge.master()?'Ative o Estúdio nesta mesa para criar suas próprias animações.':'O mestre precisa ativar o Estúdio nesta mesa.'));
+   card.append(h('h3','', UI("Estúdio de VFX")),h('p','pw-muted',bridge.master()?UI("Ative o Estúdio nesta mesa para criar suas próprias animações."):UI("O mestre precisa ativar o Estúdio nesta mesa.")));
    if(bridge.master()){
-    const activate=button('Ativar Estúdio nesta mesa',async()=>{
+    const activate=button(UI("Ativar Estúdio nesta mesa"),async()=>{
       activate.disabled=true;
       try{await App.api('plugin.set',{plugin:'vfxstudio',on:true});await App.refresh();if(!panel.hidden)render();}
-      catch(e){activate.disabled=false;status(e.message||'Não consegui ativar o Estúdio.',true);}
+      catch(e){activate.disabled=false;status(e.message||UI("Não consegui ativar o Estúdio."),true);}
     },'btn pw-primary');
     card.append(activate);
    }
    box.replaceChildren(card);return;
  }
- if(box.querySelector('.pw-studio-form')&&box.dataset.studioKey===room+':'+member){getStudio().then(()=>window.FrontiersVfxStudio?.refresh()).catch(()=>{});return;}
+ const locale=w.FrontiersIdioma?.lang()||'pt-BR';
+ if(box.querySelector('.pw-studio-form')&&box.dataset.studioKey===room+':'+member&&box.dataset.studioLocale===locale){getStudio().then(()=>window.FrontiersVfxStudio?.refresh()).catch(()=>{});return;}
  if(openingStudio===box)return;
  openingStudio=box;const request=++openingGeneration;
- box.replaceChildren(h('p','pw-muted','Abrindo Estúdio…'));
+ box.replaceChildren(h('p','pw-muted',UI("Abrindo Estúdio…")));
  getStudio().then(()=>{
    if(request!==openingGeneration||panel.hidden||!bridge.state().plugins?.vfxstudio)return;
-   box.dataset.studioKey=room+':'+member;
+   box.dataset.studioKey=room+':'+member;box.dataset.studioLocale=w.FrontiersIdioma?.lang()||'pt-BR';
    w.FrontiersVfxStudio.mount(box,{cast:(recipe,to)=>begin([{id:recipe.id,recipe,style:{colors:recipe.colors,size:2,rotation:0,opacity:1,intensity:1,speed:1,duration:2,quality:cheap.matches?'normal':'high',reduced:false}}],false,to)});
- }).catch(()=>{if(request===openingGeneration&&!panel.hidden)box.replaceChildren(h('p','pw-error','Não consegui abrir o Estúdio.'),button('Tentar de novo',()=>render(true)));})
+ }).catch(()=>{if(request===openingGeneration&&!panel.hidden)box.replaceChildren(h('p','pw-error',UI("Não consegui abrir o Estúdio.")),button(UI("Tentar de novo"),()=>render(true)));})
  .finally(()=>{if(request===openingGeneration)openingStudio=null;});
 }
 function previewPoints(r,W,H){
@@ -234,7 +236,7 @@ function drawPreview(canvas,r,s,start,ts,poster=false){
  if(f)M.draw(c,r,f);
  const marker=$('powers-playhead'), tag=$('powers-preview-status');
  if(marker)marker.style.setProperty('--pw-progress',String(clamp(elapsed/duration,0,1)));
- if(tag)tag.textContent=poster?'PRÉVIA PRIVADA':f?{prep:'PREPARAÇÃO',action:'AÇÃO',exit:'DISSIPAÇÃO'}[f.phase]:'PRÉVIA PRIVADA';
+ if(tag)tag.textContent=poster?UI("PRÉVIA PRIVADA"):f?{prep:UI("PREPARAÇÃO"),action:UI("AÇÃO"),exit:UI("DISSIPAÇÃO")}[f.phase]:UI("PRÉVIA PRIVADA");
  return elapsed<duration;
 }
 function playPreview(r,s){const c=$('powers-preview');if(!c)return;preview={r,s,start:performance.now(),canvas:c};kick();}
@@ -386,8 +388,8 @@ function begin(steps,persistent,to){
  if(steps.some(step=>step.id==='P905.04')&&!bridge.master()){announce('Só o mestre apresenta a aparição.');return;}
  const t=bridge.selected(), owned=t&&(bridge.master()||t.ownerId===member);
  if(!owned&&!bridge.master()){announce('Selecione um token seu no mapa antes de usar um poder.');return;}
- if(owned&&!visible(bridge.position(t))){announce('Seu token precisa estar visível para servir de origem.');return;}
- if(to!=='local'&&bridge.state().powersTransport===false){announce('Entre novamente na mesa para compartilhar. Em Só eu, você já pode usar.');return;}
+ if(owned&&!visible(bridge.position(t))){announce(UI("Seu token precisa estar visível para servir de origem."));return;}
+ if(to!=='local'&&bridge.state().powersTransport===false){announce(UI("Entre novamente na mesa para compartilhar. Em Só eu, você já pode usar."));return;}
  if(to==='selected'&&!recipientChoices.size){announce('Escolha pelo menos um participante.');return;}
  bridge.cancelLegacy();preview=null;
  plan={steps,completed:[],i:0,scope:to,recipients:[...recipientChoices],persistent,originId:owned?t.id:null,origin:owned?bridge.position(t):null};
@@ -405,7 +407,7 @@ function beginStep(){
 function guide(){
  if(!aim)return;
  const tip=aim.needOrigin?'Toque no mapa para marcar a origem do mestre.':aim.r.id==='P001.03'?'Indique o rumo do eco ou conclua para um retorno uniforme.':tips[aim.r.form];
- $('powers-aim-hint').textContent=(plan.steps.length>1?(plan.i+1)+'/'+plan.steps.length+' · ':'')+aim.r.name+' · '+tip;
+ $('powers-aim-hint').textContent=(plan.steps.length>1?(plan.i+1)+'/'+plan.steps.length+' · ':'')+aim.r.name+' · '+UI(tip);
  $('powers-undo').hidden=!['TRILHA','MURO'].includes(aim.r.form);
  $('powers-undo').disabled=!aim.points.length;
  $('powers-commit').hidden=aim.needOrigin||!['TRILHA','MURO'].includes(aim.r.form)&&aim.r.id!=='P001.03';
@@ -438,7 +440,7 @@ function complete(){
   if(!ms){fire(item,gen);continue;}
   const id=item.cmd.id;scheduled.add(id);timers.set(id,setTimeout(()=>{scheduled.delete(id);timers.delete(id);if(gen===pending)fire(item,gen);},ms));
  }
- kick();if(batches.length>1)status('Sequência confirmada.');
+ kick();if(batches.length>1)status(UI("Sequência confirmada."));
 }
 async function fire({cmd,r,style},gen){
  if(gen!==pending||!bridge.active()||!bridge.enabled()||belowRole())return;
@@ -463,7 +465,7 @@ async function fire({cmd,r,style},gen){
    if(scenes.size>=42){announce('Encerre um efeito antes de adicionar outro.');return;}
    scenes.set(cmd.id,e);w.FrontiersPoderesSom?.play(r);refreshActive();kick();
  }else{
-  try{await App.api('powers.play',cmd);}catch(err){if(gen===pending)announce(err.message||'O VFX não foi compartilhado. Você pode usar Só eu.');return;}
+  try{await App.api('powers.play',cmd);}catch(err){if(gen===pending)announce(err.message||UI("O VFX não foi compartilhado. Você pode usar Só eu."));return;}
   if(gen!==pending)return;
   const seen=scenes.get(cmd.id);if(seen){seen.quality=style.quality;seen.reduced=style.reduced;}
  }
@@ -519,26 +521,26 @@ function pointerUp(ev){
  const f=a.r.form;
  if(f==='TRILHA'){
    const path=moved?a.path.concat(p):[p];
-   if(path.every(visible)){a.points=a.points.concat(path).slice(0,90);guide();}else status('Escolha um caminho na área visível.',true);
+   if(path.every(visible)){a.points=a.points.concat(path).slice(0,90);guide();}else status(UI("Escolha um caminho na área visível."),true);
    return;
  }
  if(f==='MURO'){
    const pts=moved?[a.down,p]:[p];
-   if(!pts.every(visible)){App.toast('Escolha uma área visível.');return;}
+   if(!pts.every(visible)){App.toast(UI("Escolha uma área visível."));return;}
    if(moved||a.points.length===1){a.points=moved?pts:[a.points[0],p];complete();return;}
    a.points=[p];guide();return;
  }
- if(!visible(p)){App.toast('Escolha um ponto visível do mapa.');return;}
+ if(!visible(p)){App.toast(UI("Escolha um ponto visível do mapa."));return;}
  const t=['FOCO','TOQUE','TIRO','ELO'].includes(f)?hit(p):null;
  let b=t?bridge.position(t):p;
- if(f==='CONE'&&Math.hypot(b.x-a.origin.x,b.y-a.origin.y)<.5){App.toast('Arraste para indicar a direção.');return;}
+ if(f==='CONE'&&Math.hypot(b.x-a.origin.x,b.y-a.origin.y)<.5){App.toast(UI("Arraste para indicar a direção."));return;}
  if(f==='CONE'&&moved)a.radius=clamp(Math.hypot(b.x-a.origin.x,b.y-a.origin.y),bridge.grid()*.4,bridge.grid()*12);
  const canSendTarget=bridge.master()||(!bridge.state().fog?.on&&!bridge.vision());
  a.targetId=t&&(plan.scope==='local'||canSendTarget)?t.id:null;
  if(isArea(f)&&a.r.id!=='P001.03')a.points=[moved?a.down:b];
  else if(isLink(f)||a.r.id==='P001.03'||f==='EU')a.points=[a.origin,b];
  else a.points=[b];
- if(!a.points.every(visible)){App.toast('Escolha âncoras visíveis.');return;}
+ if(!a.points.every(visible)){App.toast(UI("Escolha âncoras visíveis."));return;}
  complete();
 }
 let hotbarPending=false;

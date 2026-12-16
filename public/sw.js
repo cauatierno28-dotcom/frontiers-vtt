@@ -2,7 +2,7 @@
    Regra (lição do cache velho): versão nova assume na hora (skipWaiting +
    clients.claim), caches antigos são apagados, /api/ NUNCA é guardado e
    navegação/HTML é rede-primeiro. Cache só como reserva offline do shell. */
-var VERSION = 'fvtt-v104-vinhetas';
+var VERSION = 'fvtt-v106-completa';
 var SHELL = [
   '/',
   '/css/app.css?v=96',
@@ -10,25 +10,26 @@ var SHELL = [
   '/css/fog-tools.css?v=96',
   '/css/mapas-importar.css?v=977',
   '/css/scrawl-painel.css?v=977',
-  '/js/scrawl-painel.js?v=977',
-  '/js/mapas-ui.mjs?v=977',
+  '/js/scrawl-painel.js?v=106',
+  '/js/mapas-ui.mjs?v=106',
   '/js/mapas-formato.mjs?v=977',
   '/css/vfx-moldes.css?v=3',
   '/css/ficha.css?v=2',
   '/css/dados.css?v=7',
   '/css/trilha.css?v=1',
-  '/js/app.js?v=981',
+  '/js/app.js?v=106',
   '/js/assets.js?v=3',
   '/js/qr.js?v=1',
   '/js/efeitos-visuais.js?v=3',
   '/js/vfx-moldes.js?v=2',
-  '/js/mesa.js?v=104',
+  '/js/mesa.js?v=106',
   '/js/poderes-vfx-dirigidos.js?v=1',
   '/js/poderes-invocacoes.js?v=1',
   '/js/poderes-materiais.js?v=1',
   '/js/poderes-motor.js?v=3',
   '/js/poderes-som.js?v=1',
-  '/js/poderes.js?v=93',
+  '/js/poderes.js?v=106',
+  '/js/estudio-vtt.mjs?v=106',
   '/css/poderes.css?v=4',
   '/css/estudio-vtt.css?v=5',
   '/css/perfil.css?v=981',
@@ -40,9 +41,17 @@ var SHELL = [
   '/css/mesa-vinhetas.css?v=104',
   '/js/horizonte-luz.js?v=101',
   '/art/carta-horizonte.svg',
+  '/art/frontiers-preview.webp',
+  '/art/observatorio-eclipse.webp',
+  '/art/token-arquivista.webp',
+  '/art/token-constructo.webp',
+  '/art/token-familiar.webp',
+  '/art/token-cavaleiro.webp',
+  '/css/frontiers-105.css?v=106',
+  '/js/idioma.js?v=106',
   '/art/selo-frontiers.svg',
-  '/js/perfil.js?v=981',
-  '/js/ficha.js?v=5',
+  '/js/perfil.js?v=106',
+  '/js/ficha.js?v=106',
   '/js/dados-classicos.js?v=1',
   '/js/dados-especiais.js?v=1',
   '/js/dados-materiais.js?v=2',
@@ -50,8 +59,11 @@ var SHELL = [
   '/js/dados3d.js?v=8',
   '/js/dados-fisica.js?v=11',
   '/js/dados-fisica-worker.js?v=10',
-  '/js/dados.js?v=18',
-  '/js/trilha.js?v=1',
+  '/js/dados.js?v=106',
+  '/js/trilha.js?v=105',
+  '/js/medir-dados.js?v=106',
+  '/js/comunidade.js?v=106',
+  '/css/comunidade.css?v=106',
   '/manifest.webmanifest'
 ];
 
@@ -85,8 +97,10 @@ self.addEventListener('fetch', function (event) {
   if (req.mode === 'navigate') {
     event.respondWith(
       fetch(req).then(function (res) {
-        var copy = res.clone();
-        caches.open(VERSION).then(function (c) { c.put('/', copy); });
+        if (res.ok && url.pathname === '/') {
+          var copy = res.clone();
+          caches.open(VERSION).then(function (c) { return c.put('/', copy); }).catch(function () {});
+        }
         return res;
       }).catch(function () {
         return caches.match('/', { ignoreSearch: true });

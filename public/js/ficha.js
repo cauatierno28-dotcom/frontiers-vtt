@@ -285,6 +285,7 @@ if (typeof window !== 'undefined') window.FichaLogica = FichaLogica;
 /* ============================ UI (só no navegador) ============================ */
 if (typeof document !== 'undefined') {
   const L = FichaLogica, esc = L.esc;
+  const UI=s=>window.FrontiersIdioma?.t(s)||s;
   const $app = () => (typeof window !== 'undefined' ? window.App : null);
   const toast = (m) => { const a = $app(); if (a && a.toast) a.toast(m); else console.log('[ficha]', m); };
   const api = (tipo, payload) => {
@@ -334,7 +335,7 @@ if (typeof document !== 'undefined') {
       const me = eu(); if (!me.id) return;
       if (fichaAlheia && !(state && state.sheets && state.sheets[fichaAlheia.memberId])) {
         fechar(); conteudo().replaceChildren();
-        toast('Esta ficha não está mais compartilhada com você.');
+        toast(UI("Esta ficha não está mais compartilhada com você."));
       }
       const doServidor = state && state.sheets ? state.sheets[me.id] : null;
       if (!doServidor) return;
@@ -354,7 +355,7 @@ if (typeof document !== 'undefined') {
     if (doServidor && !suja) ficha = L.normalizarFicha(doServidor, me.id);
     if (!ficha) ficha = L.fichaEmBranco(me.id);
     if (me.id) ficha.id = me.id;
-    if (!$app() && !avisouSemApp) { avisouSemApp = true; toast('Sem conexão com a mesa: a ficha fica só nesta tela por enquanto.'); }
+    if (!$app() && !avisouSemApp) { avisouSemApp = true; toast(UI("Sem conexão com a mesa: a ficha fica só nesta tela por enquanto.")); }
     return ficha;
   }
 
@@ -367,7 +368,7 @@ if (typeof document !== 'undefined') {
       ultimoEnviado = JSON.stringify(payload);
       return api('sheet.save', { sheet: payload }).then(() => {
         if (JSON.stringify(L.fichaParaServidor(ficha)) === ultimoEnviado) suja = false;
-      }).catch((e) => toast('Não consegui salvar a ficha: ' + (e && e.message ? e.message : 'erro de conexão')));
+      }).catch((e) => toast(UI("Não consegui salvar a ficha: ") + (e && e.message ? e.message : 'erro de conexão')));
     };
     if (agora) return enviar();
     timerSalvar = setTimeout(enviar, 600);
@@ -393,7 +394,7 @@ if (typeof document !== 'undefined') {
       await flushSalvar();
       await api('token.add', { token: tokenDoPersonagem() });
       toast('Personagem colocado na mesa. Toque no token para abrir a ficha.');
-    } catch (e) { toast('Não consegui colocar na mesa: ' + (e && e.message ? e.message : 'erro')); }
+    } catch (e) { toast(UI("Não consegui colocar na mesa: ") + (e && e.message ? e.message : 'erro')); }
   }
 
   /* ---------- abertura ---------- */
@@ -425,7 +426,7 @@ if (typeof document !== 'undefined') {
     if (!memberId || memberId === me.id) return abrirFicha();
     const state = estado();
     const dele = state.sheets ? state.sheets[memberId] : null;
-    if (!dele) { toast('Esta ficha não está compartilhada.'); return; }
+    if (!dele) { toast(UI("Esta ficha não está compartilhada.")); return; }
     fichaAlheia = { memberId, ficha: L.normalizarFicha(dele, memberId) };
     abrir('ficha');
   }
@@ -444,10 +445,10 @@ if (typeof document !== 'undefined') {
   function htmlBloco(b, indice, total, leitura) {
     const controles = leitura ? '' :
       '<div class="fch-bloco-controles">' +
-      '<span class="fch-arrastar" data-arrastar="' + b.id + '" title="Arrastar para ordenar" aria-hidden="true">⠿</span>' +
+      '<span class="fch-arrastar" data-arrastar="' + b.id + ("\" title=\"" + UI("Arrastar para ordenar") + "\" aria-hidden=\"true\">⠿</span>") +
       btnSimbolo('subir', '↑', 'Mover para cima', ' data-id="' + b.id + '"' + (indice === 0 ? ' disabled' : '')) +
       btnSimbolo('descer', '↓', 'Mover para baixo', ' data-id="' + b.id + '"' + (indice === total - 1 ? ' disabled' : '')) +
-      btnSimbolo('editar', '✎', 'Editar bloco', ' data-id="' + b.id + '"') +
+      btnSimbolo('editar', '✎', UI("Editar bloco"), ' data-id="' + b.id + '"') +
       btnSimbolo('remover', '✕', 'Remover bloco', ' data-id="' + b.id + '"') + '</div>';
     let corpo = '';
     if (b.tipo === 'barra') {
@@ -483,16 +484,16 @@ if (typeof document !== 'undefined') {
       ].filter(Boolean).join(' · ');
       corpo = '<div class="fch-magia-topo"><span class="fch-simbolo">' + (b.kind === 'habilidade' ? '⚔' : '✦') +
         '</span><strong>' + esc(b.nome) + '</strong>' +
-        (leitura ? (b.favorito ? '<span class="fch-fav" title="Favorita">★</span>' : '') :
-          btnSimbolo('favorito', b.favorito ? '★' : '☆', b.favorito ? 'Desfavoritar' : 'Favoritar',
+        (leitura ? (b.favorito ? ("<span class=\"fch-fav\" title=\"" + UI("Favorita") + "\">★</span>") : '') :
+          btnSimbolo('favorito', b.favorito ? '★' : '☆', b.favorito ? UI("Desfavoritar") : UI("Favoritar"),
             ' data-id="' + b.id + '" class="fch-btn-simbolo fch-fav-btn"')) +
         '<span class="fch-custo">' + (b.custo > 0
-          ? b.custo + (recurso ? ' ' + esc(recurso.simbolo || '') + ' ' + esc(recurso.nome) : ' (sem recurso ligado)')
-          : 'sem custo') + '</span></div>' +
+          ? b.custo + (recurso ? ' ' + esc(recurso.simbolo || '') + ' ' + esc(recurso.nome) : UI(" (sem recurso ligado)"))
+          : UI("sem custo")) + '</span></div>' +
         (b.descricao ? '<p class="fch-texto">' + esc(b.descricao) + '</p>' : '') +
         (meta ? '<p class="fch-meta">' + esc(meta) + '</p>' : '') +
         (leitura ? '' : '<button type="button" class="fch-btn-usar" data-acao="usar-magia" data-id="' + b.id +
-          '" title="Usar ' + esc(b.nome) + '">Usar</button>');
+          '" title="Usar ' + esc(b.nome) + ("\">" + UI("Usar") + "</button>"));
     }
     return '<section class="fch-bloco fch-bloco-' + b.tipo + '" data-bloco="' + b.id + '">' + controles + corpo + '</section>';
   }
@@ -505,35 +506,35 @@ if (typeof document !== 'undefined') {
     conteudo().innerHTML =
       '<header class="fch-cabecalho">' +
         '<button type="button" class="fch-retrato" data-acao="' + (leitura ? 'nada' : 'imagem') + '" ' +
-          'title="' + (leitura ? esc(f.nome) : 'Colocar imagem pronta do personagem') + '" aria-label="Retrato do personagem">' +
+          'title="' + (leitura ? esc(f.nome) : UI("Colocar imagem pronta do personagem")) + ("\" aria-label=\"" + UI("Retrato do personagem") + "\">") +
           (imagem ? '<img alt="" src="' + imagem + '">' : '<span class="fch-retrato-vazio">☺</span>') + '</button>' +
         '<div class="fch-cabecalho-meio">' +
           (leitura ? '<strong class="fch-nome-leitura">' + esc(f.nome) + '</strong>' +
-            '<span class="fch-meta">Ficha de outro jogador — só leitura</span>'
+            ("<span class=\"fch-meta\">" + UI("Ficha de outro jogador — só leitura") + "</span>")
           : '<input class="fch-nome" data-campo="nome" value="' + esc(f.nome) + '" maxlength="80" ' +
-            'aria-label="Nome do personagem" placeholder="Nome do personagem">') +
+            ("aria-label=\"" + UI("Nome do personagem") + "\" placeholder=\"" + UI("Nome do personagem") + "\">")) +
         '</div>' +
-        btnSimbolo('fechar', '✕', 'Fechar ficha') +
+        btnSimbolo('fechar', '✕', UI("Fechar ficha")) +
       '</header>' +
       (leitura ? '' :
         '<div class="fch-acoes-topo">' +
-          '<button type="button" class="fch-btn" data-acao="colocar-na-mesa" title="Criar o token deste personagem na cena ao vivo">⬤ Colocar na mesa</button>' +
-          btnSimbolo('imagem', '▣', 'Minha imagem: importar PNG, JPG ou WebP') +
-          btnSimbolo('modelos', '▦', 'Modelos de ficha') +
+          ("<button type=\"button\" class=\"fch-btn\" data-acao=\"colocar-na-mesa\" title=\"" + UI("Criar o token deste personagem na cena ao vivo") + "\">" + UI("⬤ Colocar na mesa") + "</button>") +
+          btnSimbolo('imagem', '▣', UI("Minha imagem: importar PNG, JPG ou WebP")) +
+          btnSimbolo('modelos', '▦', UI("Modelos de ficha")) +
           '<button type="button" class="fch-btn" data-acao="privacidade" aria-pressed="' + (f.private === true) +
-          '" title="Alternar acesso à ficha. A vida visível do token é separada.">' +
-          (f.private ? '🔒 Só você e mestre' : '👥 Ficha compartilhada') + '</button>' +
+          ("\" title=\"" + UI("Alternar acesso à ficha. A vida visível do token é separada.") + "\">") +
+          (f.private ? UI("🔒 Só você e mestre") : UI("👥 Ficha compartilhada")) + '</button>' +
         '</div>') +
       (temMagia ?
         '<div class="fch-busca-magia"><input type="search" data-campo="busca-magia" value="' + esc(buscaMagia) +
-        '" placeholder="Buscar magia ou habilidade…" aria-label="Buscar magia ou habilidade">' +
-        btnSimbolo('so-favoritas', soFavoritas ? '★' : '☆', 'Mostrar só favoritas') + '</div>' : '') +
+        ("\" placeholder=\"" + UI("Buscar magia ou habilidade…") + "\" aria-label=\"" + UI("Buscar magia ou habilidade") + "\">") +
+        btnSimbolo('so-favoritas', soFavoritas ? '★' : '☆', UI("Mostrar só favoritas")) + '</div>' : '') +
       '<div class="fch-blocos">' +
         (f.blocos.length ? f.blocos.map((b, i) => htmlBloco(b, i, f.blocos.length, leitura)).join('')
-          : '<p class="fch-vazio">Ficha em branco. Toque no + para adicionar barra, atributo, contador, texto ou magia — do seu jeito, sem sistema imposto.</p>') +
+          : ("<p class=\"fch-vazio\">" + UI("Ficha em branco. Toque no + para adicionar barra, atributo, contador, texto ou magia — do seu jeito, sem sistema imposto.") + "</p>")) +
       '</div>' +
       (leitura ? '' : '<button type="button" class="fch-btn-adicionar" data-acao="adicionar" ' +
-        'title="Adicionar bloco" aria-label="Adicionar bloco">+</button>');
+        ("title=\"" + UI("Adicionar bloco") + "\" aria-label=\"" + UI("Adicionar bloco") + "\">+</button>"));
     aplicarFiltroMagia();
     ligarArrasto();
   }
@@ -553,19 +554,19 @@ if (typeof document !== 'undefined') {
   }
 
   function cabecalhoSimples(titulo) {
-    return '<header class="fch-cabecalho">' + btnSimbolo('voltar', '←', 'Voltar para a ficha') +
+    return '<header class="fch-cabecalho">' + btnSimbolo('voltar', '←', UI("Voltar para a ficha")) +
       '<strong class="fch-titulo">' + esc(titulo) + '</strong>' + btnSimbolo('fechar', '✕', 'Fechar') + '</header>';
   }
 
   function renderAdicionar() {
     const tipos = [
-      ['barra', '♥', 'Barra', 'Vida, energia… símbolo, cor, valor e máximo'],
-      ['atributo', '⚄', 'Atributo', 'Nome + dado (d4–d20) + bônus; tocar rola'],
-      ['contador', '◆', 'Contador', 'Número com + e −'],
-      ['texto', '¶', 'Texto livre', 'Anotações do personagem'],
-      ['magia', '✦', 'Magia / habilidade', 'Custo, recurso, alcance e rolagem'],
+      ['barra', '♥', UI("Barra"), UI("Vida, energia… símbolo, cor, valor e máximo")],
+      ['atributo', '⚄', UI("Atributo"), UI("Nome + dado (d4–d20) + bônus; tocar rola")],
+      ['contador', '◆', UI("Contador"), UI("Número com + e −")],
+      ['texto', '¶', UI("Texto livre"), UI("Anotações do personagem")],
+      ['magia', '✦', UI("Magia / habilidade"), UI("Custo, recurso, alcance e rolagem")],
     ];
-    conteudo().innerHTML = cabecalhoSimples('Adicionar bloco') +
+    conteudo().innerHTML = cabecalhoSimples(UI("Adicionar bloco")) +
       '<div class="fch-menu-tipos">' + tipos.map((t) =>
         '<button type="button" class="fch-tipo" data-acao="novo-bloco" data-tipo="' + t[0] + '">' +
         '<span class="fch-simbolo">' + t[1] + '</span><span><strong>' + t[2] + '</strong>' +
@@ -573,12 +574,12 @@ if (typeof document !== 'undefined') {
   }
 
   function renderModelos() {
-    conteudo().innerHTML = cabecalhoSimples('Modelos de ficha') +
-      '<p class="fch-meta">O modelo em branco é o principal: nenhum sistema é imposto. Os outros são só um ponto de partida genérico.</p>' +
+    conteudo().innerHTML = cabecalhoSimples(UI("Modelos de ficha")) +
+      ("<p class=\"fch-meta\">" + UI("O modelo em branco é o principal: nenhum sistema é imposto. Os outros são só um ponto de partida genérico.") + "</p>") +
       '<div class="fch-menu-tipos">' + L.modelos().map((m) =>
         '<button type="button" class="fch-tipo" data-acao="aplicar-modelo" data-modelo="' + m.id + '">' +
         '<span class="fch-simbolo">' + (m.id === 'branco' ? '▢' : m.id === 'criatura' ? '☾' : '☺') + '</span>' +
-        '<span><strong>' + esc(m.nome) + '</strong><small>' + esc(m.descricao) + '</small></span></button>').join('') +
+        '<span><strong>' + esc(UI(m.nome)) + '</strong><small>' + esc(UI(m.descricao)) + '</small></span></button>').join('') +
       '</div>';
   }
 
@@ -591,52 +592,52 @@ if (typeof document !== 'undefined') {
     if (!b) { visao = 'ficha'; return renderFicha(); }
     let campos = '';
     if (b.tipo === 'barra') {
-      campos = campo('Nome', inputTexto('nome', b.nome)) +
-        campo('Símbolo', '<div class="fch-simbolos">' + L.SIMBOLOS.map((s) =>
+      campos = campo(UI("Nome"), inputTexto('nome', b.nome)) +
+        campo(UI("Símbolo"), '<div class="fch-simbolos">' + L.SIMBOLOS.map((s) =>
           '<button type="button" class="fch-simbolo-opcao' + (b.simbolo === s ? ' sel' : '') +
           '" data-acao="simbolo" data-simbolo="' + s + '" title="Símbolo ' + s + '">' + s + '</button>').join('') + '</div>') +
-        campo('Cor', '<input type="color" data-editar="cor" value="' + b.cor + '">') +
-        campo('Valor atual', inputNumero('valor', b.valor, ' min="0"')) +
-        campo('Máximo', inputNumero('max', b.max, ' min="1"'));
+        campo(UI("Cor"), '<input type="color" data-editar="cor" value="' + b.cor + '">') +
+        campo(UI("Valor atual"), inputNumero('valor', b.valor, ' min="0"')) +
+        campo(UI("Máximo"), inputNumero('max', b.max, ' min="1"'));
     } else if (b.tipo === 'atributo') {
-      campos = campo('Nome', inputTexto('nome', b.nome)) +
-        campo('Dado', '<select data-editar="dado">' + L.DADOS.map((d) =>
+      campos = campo(UI("Nome"), inputTexto('nome', b.nome)) +
+        campo(UI("Dado"), '<select data-editar="dado">' + L.DADOS.map((d) =>
           '<option value="' + d + '"' + (b.dado === d ? ' selected' : '') + '>' + d + '</option>').join('') + '</select>') +
-        campo('Bônus', inputNumero('bonus', b.bonus));
+        campo(UI("Bônus"), inputNumero('bonus', b.bonus));
     } else if (b.tipo === 'contador') {
-      campos = campo('Nome', inputTexto('nome', b.nome)) +
-        campo('Símbolo', '<div class="fch-simbolos">' + L.SIMBOLOS.map((s) =>
+      campos = campo(UI("Nome"), inputTexto('nome', b.nome)) +
+        campo(UI("Símbolo"), '<div class="fch-simbolos">' + L.SIMBOLOS.map((s) =>
           '<button type="button" class="fch-simbolo-opcao' + (b.simbolo === s ? ' sel' : '') +
           '" data-acao="simbolo" data-simbolo="' + s + '" title="Símbolo ' + s + '">' + s + '</button>').join('') + '</div>') +
-        campo('Valor', inputNumero('valor', b.valor));
+        campo(UI("Valor"), inputNumero('valor', b.valor));
     } else if (b.tipo === 'texto') {
-      campos = campo('Título', inputTexto('titulo', b.titulo)) +
-        campo('Texto', '<textarea data-editar="texto" rows="6">' + esc(b.texto) + '</textarea>');
+      campos = campo(UI("Título"), inputTexto('titulo', b.titulo)) +
+        campo(UI("Texto"), '<textarea data-editar="texto" rows="6">' + esc(b.texto) + '</textarea>');
     } else if (b.tipo === 'magia') {
       const recursos = ficha.blocos.filter((x) => x.tipo === 'barra' || x.tipo === 'contador');
-      campos = campo('Nome', inputTexto('nome', b.nome)) +
-        campo('Tipo', '<select data-editar="kind">' +
-          '<option value="magia"' + (b.kind === 'magia' ? ' selected' : '') + '>Magia</option>' +
-          '<option value="habilidade"' + (b.kind === 'habilidade' ? ' selected' : '') + '>Habilidade</option></select>') +
-        campo('Descrição', '<textarea data-editar="descricao" rows="4">' + esc(b.descricao) + '</textarea>') +
-        campo('Custo', inputNumero('custo', b.custo, ' min="0"')) +
-        campo('Recurso que paga o custo', '<select data-editar="resourceBlockId">' +
-          '<option value="">— nenhum —</option>' + recursos.map((r) =>
+      campos = campo(UI("Nome"), inputTexto('nome', b.nome)) +
+        campo(UI("Tipo"), '<select data-editar="kind">' +
+          '<option value="magia"' + (b.kind === 'magia' ? ' selected' : '') + (">" + UI("Magia") + "</option>") +
+          '<option value="habilidade"' + (b.kind === 'habilidade' ? ' selected' : '') + (">" + UI("Habilidade") + "</option></select>")) +
+        campo(UI("Descrição"), '<textarea data-editar="descricao" rows="4">' + esc(b.descricao) + '</textarea>') +
+        campo(UI("Custo"), inputNumero('custo', b.custo, ' min="0"')) +
+        campo(UI("Recurso que paga o custo"), '<select data-editar="resourceBlockId">' +
+          ("<option value=\"\">" + UI("— nenhum —") + "</option>") + recursos.map((r) =>
             '<option value="' + r.id + '"' + (b.resourceBlockId === r.id ? ' selected' : '') + '>' +
             esc((r.simbolo || '') + ' ' + r.nome) + '</option>').join('') + '</select>') +
-        campo('Alcance', inputTexto('alcance', b.alcance, ' placeholder="ex.: 9 m, toque"')) +
-        campo('Área', inputTexto('area', b.area, ' placeholder="ex.: esfera 3 m"')) +
-        campo('Duração', inputTexto('duracao', b.duracao, ' placeholder="ex.: instantânea, 1 min"')) +
-        campo('Rolagem ao usar (opcional)', '<span class="fch-rolagem-linha">' +
-          '<input data-editar="roll-dice" value="' + esc(b.roll ? b.roll.dice : '') + '" placeholder="ex.: 2d6 (vazio = sem rolagem)">' +
-          '<input type="number" data-editar="roll-modifier" value="' + (b.roll ? b.roll.modifier : 0) + '" aria-label="Modificador da rolagem">' +
-          '<select data-editar="roll-mode" aria-label="Modo da rolagem">' +
+        campo(UI("Alcance"), inputTexto('alcance', b.alcance, (" placeholder=\"" + UI("ex.: 9 m, toque") + "\""))) +
+        campo(UI("Área"), inputTexto('area', b.area, (" placeholder=\"" + UI("ex.: esfera 3 m") + "\""))) +
+        campo(UI("Duração"), inputTexto('duracao', b.duracao, (" placeholder=\"" + UI("ex.: instantânea, 1 min") + "\""))) +
+        campo(UI("Rolagem ao usar (opcional)"), '<span class="fch-rolagem-linha">' +
+          '<input data-editar="roll-dice" value="' + esc(b.roll ? b.roll.dice : '') + ("\" placeholder=\"" + UI("ex.: 2d6 (vazio = sem rolagem)") + "\">") +
+          '<input type="number" data-editar="roll-modifier" value="' + (b.roll ? b.roll.modifier : 0) + ("\" aria-label=\"" + UI("Modificador da rolagem") + "\">") +
+          ("<select data-editar=\"roll-mode\" aria-label=\"" + UI("Modo da rolagem") + "\">") +
           ['normal', 'vantagem', 'desvantagem'].map((m) => '<option value="' + m + '"' +
-            (b.roll && b.roll.mode === m ? ' selected' : '') + '>' + m + '</option>').join('') + '</select></span>');
+            (b.roll && b.roll.mode === m ? ' selected' : '') + '>' + UI(m) + '</option>').join('') + '</select></span>');
     }
-    conteudo().innerHTML = cabecalhoSimples('Editar bloco') +
+    conteudo().innerHTML = cabecalhoSimples(UI("Editar bloco")) +
       '<form class="fch-form" data-form-editar>' + campos +
-      '<button type="submit" class="fch-btn fch-btn-primario">Salvar bloco</button></form>';
+      ("<button type=\"submit\" class=\"fch-btn fch-btn-primario\">" + UI("Salvar bloco") + "</button></form>");
     conteudo().querySelector('[data-form-editar]').addEventListener('submit', (e) => {
       e.preventDefault(); salvarEdicao(b);
     });
@@ -659,7 +660,7 @@ if (typeof document !== 'undefined') {
     const indice = ficha.blocos.findIndex((x) => x.id === b.id);
     ficha.blocos[indice] = L.normalizarBloco(b);
     const validacao = L.validarBloco(ficha.blocos[indice]);
-    if (!validacao.ok) toast('Confira o bloco: ' + validacao.erros.join('; '));
+    if (!validacao.ok) toast(UI("Confira o bloco: ") + validacao.erros.join('; '));
     visao = 'ficha'; salvar(); renderFicha();
   }
 
@@ -675,7 +676,7 @@ if (typeof document !== 'undefined') {
   async function rolarAtributo(b, modo) {
     try {
       await api('roll', L.converterRolagem('1' + b.dado, b.bonus, modo, b.nome));
-    } catch (e) { toast('Não consegui rolar ' + b.nome + ': ' + (e && e.message ? e.message : 'erro')); }
+    } catch (e) { toast(UI("Não consegui rolar ") + b.nome + ': ' + (e && e.message ? e.message : 'erro')); }
   }
   async function usarMagia(b) {
     const checagem = L.podeUsarMagia(ficha, b);
@@ -711,7 +712,7 @@ if (typeof document !== 'undefined') {
       if (/saldo|insuficiente|recurso/i.test(msg) && checagem.recurso) {
         toast('Saldo insuficiente: ' + b.nome + ' custa ' + b.custo + ' de ' +
           checagem.recurso.nome + ' e você tem ' + checagem.saldo + '.');
-      } else toast('Não consegui usar ' + b.nome + ': ' + msg);
+      } else toast(UI("Não consegui usar ") + b.nome + ': ' + msg);
     }
   }
 
@@ -724,7 +725,7 @@ if (typeof document !== 'undefined') {
   }
   function gravarMeusTokens(lista) {
     try { localStorage.setItem(CHAVE_MEUS_TOKENS, JSON.stringify(lista.slice(0, 24))); return true; }
-    catch (e) { toast('Sem espaço neste aparelho para guardar mais tokens. Apague algum de Meus tokens.'); return false; }
+    catch (e) { toast(UI("Sem espaço neste aparelho para guardar mais tokens. Apague algum de Meus tokens.")); return false; }
   }
   function comprimirOrigem(img, tipo) {
     // Reduz no aparelho: máx. 1024px; WebP preserva transparência (PNG/WebP),
@@ -745,7 +746,7 @@ if (typeof document !== 'undefined') {
   function carregarMinhaImagem(origem, nome, ajuste) {
     const img = new Image();
     img.onload = () => {
-      minhaImagem = { origem, nome: nome || 'Minha imagem', img,
+      minhaImagem = { origem, nome: nome || UI("Minha imagem"), img,
         ajuste: L.normalizarAjusteImagem(ajuste) };
       if (visao === 'imagem') renderMinhaImagem();
     };
@@ -763,7 +764,7 @@ if (typeof document !== 'undefined') {
       carregarMinhaImagem(origem, arquivo.name.replace(/\.[^.]+$/, ''), null);
       abrir('imagem');
     };
-    img.onerror = () => { URL.revokeObjectURL(url); toast('Não consegui ler essa imagem. Use PNG, JPG ou WebP.'); };
+    img.onerror = () => { URL.revokeObjectURL(url); toast(UI("Não consegui ler essa imagem. Use PNG, JPG ou WebP.")); };
     img.src = url;
   }
   function desenharMinhaImagem(canvas) {
@@ -805,39 +806,39 @@ if (typeof document !== 'undefined') {
       '<input type="range" min="' + min + '" max="' + max + '" step="1" value="' + valor +
       '" data-ajuste="' + chave + '" aria-label="' + rotulo + '"' + (tem ? '' : ' disabled') + '></label>';
     const salvos = meusTokens();
-    conteudo().innerHTML = cabecalhoSimples('Minha imagem') +
+    conteudo().innerHTML = cabecalhoSimples(UI("Minha imagem")) +
       '<p class="fch-meta">Sua imagem vira retrato e token. PNG com fundo transparente continua transparente. ' +
       'Limite de 12 MB; ela é comprimida aqui no aparelho antes de ir para a sala.</p>' +
-      '<label class="fch-btn fch-btn-primario fch-foto-label-texto" title="Escolher PNG, JPG ou WebP do aparelho">▣ ' +
-        (tem ? 'Trocar imagem' : 'Escolher minha imagem') +
+      ("<label class=\"fch-btn fch-btn-primario fch-foto-label-texto\" title=\"" + UI("Escolher PNG, JPG ou WebP do aparelho") + "\">▣ ") +
+        (tem ? UI("Trocar imagem") : UI("Escolher minha imagem")) +
         '<input type="file" accept="image/png,image/jpeg,image/webp" data-campo="foto" hidden></label>' +
       (tem
         ? '<div class="fch-previas"><div class="fch-previa-grande fch-minha-grande">' +
-            '<canvas class="fch-minha-previa" width="512" height="512" title="Arraste para posicionar" aria-label="Prévia da sua imagem. Arraste para posicionar."></canvas></div>' +
+            ("<canvas class=\"fch-minha-previa\" width=\"512\" height=\"512\" title=\"" + UI("Arraste para posicionar") + "\" aria-label=\"" + UI("Prévia da sua imagem. Arraste para posicionar.") + "\"></canvas></div>") +
           '<div class="fch-previa-lado"><div class="fch-previa-token"><canvas class="fch-minha-token" width="160" height="160"></canvas></div>' +
-          '<span class="fch-meta">tamanho do token</span></div></div>' +
+          ("<span class=\"fch-meta\">" + UI("tamanho do token") + "</span></div></div>") +
           controle('zoom', '◎', 'Zoom', 50, 300, Math.round(aj.zoom * 100)) +
-          controle('x', '↔', 'Mover para os lados', -100, 100, Math.round(aj.x)) +
-          controle('y', '↕', 'Mover para cima/baixo', -100, 100, Math.round(aj.y)) +
+          controle('x', '↔', UI("Mover para os lados"), -100, 100, Math.round(aj.x)) +
+          controle('y', '↕', UI("Mover para cima/baixo"), -100, 100, Math.round(aj.y)) +
           '<div class="fch-imagem-rodape">' +
-            '<button type="button" class="fch-btn fch-btn-primario" data-acao="usar-minha-imagem">Usar como retrato e token</button>' +
-            '<button type="button" class="fch-btn" data-acao="minha-imagem-mesa" title="Salvar o retrato e pôr o token na cena">⬤ Colocar na mesa</button>' +
-            btnSimbolo('salvar-meu-token', '☆', 'Salvar em Meus tokens (neste aparelho)') +
-            btnSimbolo('exportar-minha-imagem', '⬇', 'Exportar PNG') +
+            ("<button type=\"button\" class=\"fch-btn fch-btn-primario\" data-acao=\"usar-minha-imagem\">" + UI("Usar como retrato e token") + "</button>") +
+            ("<button type=\"button\" class=\"fch-btn\" data-acao=\"minha-imagem-mesa\" title=\"" + UI("Salvar o retrato e pôr o token na cena") + "\">" + UI("⬤ Colocar na mesa") + "</button>") +
+            btnSimbolo('salvar-meu-token', '☆', UI("Salvar em Meus tokens (neste aparelho)")) +
+            btnSimbolo('exportar-minha-imagem', '⬇', UI("Exportar PNG")) +
           '</div>'
-        : '<div class="fch-previa-grande fch-minha-vazia"><span>▣</span><p class="fch-meta">Nenhuma imagem ainda.</p></div>') +
-      '<h3 class="fch-meus-titulo">☆ Meus tokens</h3>' +
+        : ("<div class=\"fch-previa-grande fch-minha-vazia\"><span>▣</span><p class=\"fch-meta\">" + UI("Nenhuma imagem ainda.") + "</p></div>")) +
+      ("<h3 class=\"fch-meus-titulo\">" + UI("☆ Meus tokens") + "</h3>") +
       (salvos.length
         ? '<div class="fch-meus-tokens">' + salvos.map((t) =>
             '<div class="fch-meu-token"><img alt="" src="' + t.imagem + '">' +
             '<span title="' + esc(t.nome) + '">' + esc(t.nome) + '</span>' +
             '<div class="fch-meu-acoes">' +
-              '<button type="button" class="fch-btn-simbolo" data-acao="usar-meu-token" data-id="' + t.id + '" title="Usar como retrato" aria-label="Usar como retrato">✓</button>' +
-              '<button type="button" class="fch-btn-simbolo" data-acao="meu-token-mesa" data-id="' + t.id + '" title="Colocar na mesa" aria-label="Colocar na mesa">⬤</button>' +
-              '<button type="button" class="fch-btn-simbolo" data-acao="apagar-meu-token" data-id="' + t.id + '" title="Apagar de Meus tokens" aria-label="Apagar de Meus tokens">✕</button>' +
+              '<button type="button" class="fch-btn-simbolo" data-acao="usar-meu-token" data-id="' + t.id + ("\" title=\"" + UI("Usar como retrato") + "\" aria-label=\"" + UI("Usar como retrato") + "\">✓</button>") +
+              '<button type="button" class="fch-btn-simbolo" data-acao="meu-token-mesa" data-id="' + t.id + ("\" title=\"" + UI("Colocar na mesa") + "\" aria-label=\"" + UI("Colocar na mesa") + "\">⬤</button>") +
+              '<button type="button" class="fch-btn-simbolo" data-acao="apagar-meu-token" data-id="' + t.id + ("\" title=\"" + UI("Apagar de Meus tokens") + "\" aria-label=\"" + UI("Apagar de Meus tokens") + "\">✕</button>") +
             '</div></div>').join('') + '</div>' +
           '<p class="fch-meta">Meus tokens ficam guardados neste aparelho.</p>'
-        : '<p class="fch-meta">Nada salvo ainda. Importe uma imagem e toque em ☆.</p>');
+        : ("<p class=\"fch-meta\">" + UI("Nada salvo ainda. Importe uma imagem e toque em ☆.") + "</p>"));
     atualizarPreviaMinhaImagem();
     const previa = conteudo().querySelector('.fch-minha-previa');
     if (previa && minhaImagem) { // arrastar posiciona (mouse e toque)
@@ -884,7 +885,7 @@ if (typeof document !== 'undefined') {
       case 'privacidade':
         if (!fichaAlheia) {
           const virarPrivada = !ficha.private;
-          if (!virarPrivada && !confirm('Compartilhar o conteúdo completo desta ficha com a mesa?')) break;
+          if (!virarPrivada && !confirm(UI("Compartilhar o conteúdo completo desta ficha com a mesa?"))) break;
           ficha.private = virarPrivada;
           salvar(true); renderFicha();
         }

@@ -2,6 +2,7 @@ import {doubleWhip,StudioId,Forms,readScene,fitCastToBoard} from './estudio-cena
 import {drawStudio} from './estudio-render.mjs?v=93';
 import './estudio-punho.js';
 const d=document;
+const UI=s=>window.FrontiersIdioma?.t(s)||s;
 const h=(tag,cls,txt)=>{const e=d.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e;};
 const button=(txt,fn,cls='btn')=>{const e=h('button',cls,txt);e.type='button';e.addEventListener('click',fn);return e;};
 const key=()=>[window.App?.roomCode(),window.App?.memberId()].join(':');
@@ -44,67 +45,67 @@ function mount(root,bridge){
  const state=profile();
  const section=h('section','pw-studio');
  const header=h('header','pw-studio-head');
- header.append(h('span','pw-studio-kicker','FRONTIERS • ESTÚDIO VFX'),h('h3','', 'Descreva a magia. Veja no mapa.'),h('p','pw-muted','A direção cinematográfica já está no Estúdio. Você só precisa dizer o que acontece.'));
+ header.append(h('span','pw-studio-kicker',UI("FRONTIERS • ESTÚDIO VFX")),h('h3','', UI("Descreva a magia. Veja no mapa.")),h('p','pw-muted',UI("A direção cinematográfica já está no Estúdio. Você só precisa dizer o que acontece.")));
  const form=h('form','pw-studio-form');
- const input=h('textarea');input.rows=3;input.maxLength=900;input.placeholder='Ex.: Minha arma espectral dispara três projéteis azuis no inimigo e solta faíscas no impacto.';input.value=state.idea;input.setAttribute('aria-label','Descreva seu VFX');
+ const input=h('textarea');input.rows=3;input.maxLength=900;input.placeholder=UI("Ex.: Minha arma espectral dispara três projéteis azuis no inimigo e solta faíscas no impacto.");input.value=state.idea;input.setAttribute('aria-label',UI("Descreva seu VFX"));
  const actions=h('div','pw-row');
- const gen=h('button','btn pw-primary','Criar efeito');gen.type='submit';gen.disabled=true;
- const example=button('Testar dois chicotes',()=>setRecipe(doubleWhip,'Exemplo pronto · não usa IA',true));
+ const gen=h('button','btn pw-primary',UI("Criar efeito"));gen.type='submit';gen.disabled=true;
+ const example=button(UI("Testar dois chicotes"),()=>setRecipe(doubleWhip,UI("Exemplo pronto · não usa IA"),true));
  const promptGuide=h('details','pw-prompt-guide');
- promptGuide.append(h('summary','','Como descrever o efeito'));
- promptGuide.append(h('p','pw-muted','1. Diga a ação: dispara, soca, corta, cria um escudo ou faz cair uma chuva.'));
- promptGuide.append(h('p','pw-muted','2. Diga o elemento, a quantidade e, se quiser, a cor. Ex.: três projéteis elétricos azuis.'));
- promptGuide.append(h('p','pw-muted','3. Diga onde termina e com qual detalhe: acerta um alvo, explode num ponto ou forma uma aura. Ex.: estilhaços no impacto, sem fumaça.'));
- promptGuide.append(h('p','pw-muted','Origem e alvo você marca em Mirar no mapa. Não precisa informar quantas casas: o Estúdio calcula o percurso.'));
- const presets=h('div','pw-row pw-prompt-examples');presets.setAttribute('aria-label','Exemplos de pedidos');
+ promptGuide.append(h('summary','',UI("Como descrever o efeito")));
+ promptGuide.append(h('p','pw-muted',UI("1. Diga a ação: dispara, soca, corta, cria um escudo ou faz cair uma chuva.")));
+ promptGuide.append(h('p','pw-muted',UI("2. Diga o elemento, a quantidade e, se quiser, a cor. Ex.: três projéteis elétricos azuis.")));
+ promptGuide.append(h('p','pw-muted',UI("3. Diga onde termina e com qual detalhe: acerta um alvo, explode num ponto ou forma uma aura. Ex.: estilhaços no impacto, sem fumaça.")));
+ promptGuide.append(h('p','pw-muted',UI("Origem e alvo você marca em Mirar no mapa. Não precisa informar quantas casas: o Estúdio calcula o percurso.")));
+ const presets=h('div','pw-row pw-prompt-examples');presets.setAttribute('aria-label',UI("Exemplos de pedidos"));
  for(const [label,text] of [
-   ['Arma espectral','Minha arma espectral aparece e dispara dois projéteis azuis no inimigo, com faíscas no impacto.'],
-   ['Dois chicotes','Dois chicotes elétricos roxos acertam o inimigo, sem fumaça.'],
-   ['Corte de fogo','Uma espada dá um corte de fogo vermelho no inimigo, com brasas no impacto.'],
-   ['Escudo de gelo','Um escudo de gelo azul envolve meu token.'],
-   ['Chuva de pedra','Uma chuva de pedras cai no ponto marcado, com estilhaços.']
- ])presets.append(button(label,()=>{input.value=text;input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();},'btn'));
+   [UI("Arma espectral"),'Minha arma espectral aparece e dispara dois projéteis azuis no inimigo, com faíscas no impacto.'],
+   [UI("Dois chicotes"),'Dois chicotes elétricos roxos acertam o inimigo, sem fumaça.'],
+   [UI("Corte de fogo"),'Uma espada dá um corte de fogo vermelho no inimigo, com brasas no impacto.'],
+   [UI("Escudo de gelo"),'Um escudo de gelo azul envolve meu token.'],
+   [UI("Chuva de pedra"),'Uma chuva de pedras cai no ponto marcado, com estilhaços.']
+ ])presets.append(button(label,()=>{input.value=UI(text);input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();},'btn'));
  promptGuide.append(presets);
  actions.append(gen,example);form.append(input,actions,promptGuide);
- const cap=h('p','pw-muted','Verificando a sessão…');
- const plate=h('div','pw-plate pw-studio-plate'),canvas=h('canvas');canvas.setAttribute('aria-label','Prévia privada da magia');
- const replay=button('▶ Repetir',()=>play());replay.disabled=!state.recipe;
+ const cap=h('p','pw-muted',UI("Verificando a sessão…"));
+ const plate=h('div','pw-plate pw-studio-plate'),canvas=h('canvas');canvas.setAttribute('aria-label',UI("Prévia privada da magia"));
+ const replay=button(UI("▶ Repetir"),()=>play());replay.disabled=!state.recipe;
  plate.append(canvas,replay);
- const title=h('h4','pw-studio-name','Prévia privada');
- const info=h('p','pw-muted','A prévia aparece aqui e não é enviada pra ninguém.');
+ const title=h('h4','pw-studio-name',UI("Prévia privada"));
+ const info=h('p','pw-muted',UI("A prévia aparece aqui e não é enviada pra ninguém."));
  const tools=h('div','pw-row');
- const to=h('select');to.setAttribute('aria-label','Quem vai ver o VFX do Estúdio');to.append(new Option('Só eu','local'),new Option('Eu e o mestre','gm'),new Option('Mesa','table'));
- const use=button('Mirar no mapa',()=>{if(state.recipe)bridge.cast(compileStudio(state.recipe),to.value);},'btn pw-primary');
- const save=button('Guardar no navegador',()=>{
+ const to=h('select');to.setAttribute('aria-label',UI("Quem vai ver o VFX do Estúdio"));to.append(new Option(UI("Só eu"),'local'),new Option(UI("Eu e o mestre"),'gm'),new Option(UI("Mesa"),'table'));
+ const use=button(UI("Mirar no mapa"),()=>{if(state.recipe)bridge.cast(compileStudio(state.recipe),to.value);},'btn pw-primary');
+ const save=button(UI("Guardar no navegador"),()=>{
    if(!state.recipe)return;
    state.saved=[state.recipe,...state.saved.filter(x=>x.name!==state.recipe.name)].slice(0,16);
-   try{localStorage.setItem('fvtt:vfx-studio:'+state.id,JSON.stringify(state.saved));notice('Receita guardada neste navegador.');}catch{notice('Não consegui salvar neste navegador.');}
+   try{localStorage.setItem('fvtt:vfx-studio:'+state.id,JSON.stringify(state.saved));notice(UI("Receita guardada neste navegador."));}catch{notice(UI("Não consegui salvar neste navegador."));}
    savedList();
  });
  tools.append(to,use,save);
- const saved=h('select');saved.setAttribute('aria-label','Receitas do Estúdio guardadas');
+ const saved=h('select');saved.setAttribute('aria-label',UI("Receitas do Estúdio guardadas"));
  const feedback=h('p','pw-muted');feedback.role='status';feedback.setAttribute('aria-live','polite');
  const library=h('section','pw-studio-library');
- const libraryTitle=h('h4','pw-studio-name','Meus efeitos e efeitos da mesa');
- const libraryScope=h('select');libraryScope.setAttribute('aria-label','Tipo de biblioteca de VFX');
- libraryScope.append(new Option('Da mesa','table'),new Option('Minha biblioteca','personal'));
- const picker=h('select');picker.setAttribute('aria-label','Efeitos da biblioteca de VFX');
+ const libraryTitle=h('h4','pw-studio-name',UI("Meus efeitos e efeitos da mesa"));
+ const libraryScope=h('select');libraryScope.setAttribute('aria-label',UI("Tipo de biblioteca de VFX"));
+ libraryScope.append(new Option(UI("Da mesa"),'table'),new Option(UI("Minha biblioteca"),'personal'));
+ const picker=h('select');picker.setAttribute('aria-label',UI("Efeitos da biblioteca de VFX"));
  const libStatus=h('p','pw-muted');libStatus.role='status';
- const pubNotice=h('p','pw-muted','Só quem está conectado agora recebe a cópia. Ela fica na biblioteca da pessoa; ninguém que entrar depois recebe.');pubNotice.hidden=true;
+ const pubNotice=h('p','pw-muted',UI("Só quem está conectado agora recebe a cópia. Ela fica na biblioteca da pessoa; ninguém que entrar depois recebe."));pubNotice.hidden=true;
  const libTools=h('div','pw-row');
  const isMaster=()=>App.state()?.you?.role==='mestre';
- const loadEffect=button('Abrir prévia',()=>{const e=currentEntry();if(e)setRecipe(e.recipe,'Da biblioteca',true);});
- const saveTable=button('Salvar na mesa',()=>libraryAction('save',{recipe:state.recipe},'Receita salva na mesa.'));
- const publish=button('Publicar para presentes',()=>{pubNotice.hidden=false;confirmPublish.hidden=false;publish.hidden=true;});
- const confirmPublish=button('Confirmar envio das cópias',async()=>{
+ const loadEffect=button(UI("Abrir prévia"),()=>{const e=currentEntry();if(e)setRecipe(e.recipe,UI("Da biblioteca"),true);});
+ const saveTable=button(UI("Salvar na mesa"),()=>libraryAction('save',{recipe:state.recipe},UI("Receita salva na mesa.")));
+ const publish=button(UI("Publicar para presentes"),()=>{pubNotice.hidden=false;confirmPublish.hidden=false;publish.hidden=true;});
+ const confirmPublish=button(UI("Confirmar envio das cópias"),async()=>{
    const e=currentEntry();if(!e)return;
    const r=await libraryAction('publish',{id:e.id});
-   if(r)notice(r.alreadyPublished?'Esse efeito já foi publicado.':r.granted+' biblioteca(s) receberam o efeito.');
+   if(r)notice(r.alreadyPublished?UI("Esse efeito já foi publicado."):r.granted+' biblioteca(s) receberam o efeito.');
  },'btn pw-primary');
- const remove=button('Excluir desta biblioteca',async()=>{
+ const remove=button(UI("Excluir desta biblioteca"),async()=>{
    const e=currentEntry();if(!e)return;
-   if(!window.confirm(libraryScope.value==='personal'?'Excluir só a sua cópia?':'Excluir da mesa? As cópias pessoais não serão apagadas.'))return;
-   await libraryAction(libraryScope.value==='personal'?'deleteMine':'deleteTable',{id:e.id},'Removido desta biblioteca.');
+   if(!window.confirm(libraryScope.value==='personal'?UI("Excluir só a sua cópia?"):UI("Excluir da mesa? As cópias pessoais não serão apagadas.")))return;
+   await libraryAction(libraryScope.value==='personal'?'deleteMine':'deleteTable',{id:e.id},UI("Removido desta biblioteca."));
  });
  libTools.append(loadEffect,saveTable,publish,confirmPublish,remove);
  library.append(libraryTitle,libraryScope,picker,libStatus,libTools,pubNotice);
@@ -125,12 +126,12 @@ function mount(root,bridge){
    const prev=preferred||picker.value;
    picker.replaceChildren();
    const items=libraries[libraryScope.value];
-   if(!items.length)picker.append(new Option('Nenhum efeito por enquanto',''));
-   for(const e of items)picker.append(new Option(e.recipe.name+(e.publishedAt&&libraryScope.value==='table'?' · publicado':''),e.id));
+   if(!items.length)picker.append(new Option(UI("Nenhum efeito por enquanto"),''));
+   for(const e of items)picker.append(new Option(e.recipe.name+(e.publishedAt&&libraryScope.value==='table'?UI(" · publicado"):''),e.id));
    if(items.some(e=>e.id===prev))picker.value=prev;
    libStatus.textContent=libraryScope.value==='table'?
-      'Pedidos gerados são salvos na mesa. Reutilizar não chama a IA.':
-      libraries.account?'Cópias ficam na sua conta, até você excluir.':'Sem conta, as cópias ficam vinculadas a este navegador.';
+      UI("Pedidos gerados são salvos na mesa. Reutilizar não chama a IA."):
+      libraries.account?UI("Cópias ficam na sua conta, até você excluir."):UI("Sem conta, as cópias ficam vinculadas a este navegador.");
    libButtons();
  }
  async function fetchLibrary(preferred){
@@ -140,7 +141,7 @@ function mount(root,bridge){
      if(seq!==libSeq||!section.isConnected||key()!==state.id)return;
      libraries={table:data.table,personal:data.personal,account:data.account};renderLibrary(preferred);
    }catch(err){
-     if(seq===libSeq&&section.isConnected)libStatus.textContent=err.message||'Biblioteca indisponível.';
+     if(seq===libSeq&&section.isConnected)libStatus.textContent=err.message||UI("Biblioteca indisponível.");
    }
  }
  async function libraryAction(action,payload,msg){
@@ -151,7 +152,7 @@ function mount(root,bridge){
      if(msg)notice(msg);
      await fetchLibrary(result.entry?.id);
      return result;
-   }catch(err){notice(err.message||'Não consegui atualizar a biblioteca.');}
+   }catch(err){notice(err.message||UI("Não consegui atualizar a biblioteca."));}
    finally{libBusy=false;libButtons();}
  }
  libraryScope.addEventListener('change',()=>renderLibrary());
@@ -162,7 +163,7 @@ function mount(root,bridge){
 
  mounted={root,section,key:state.id,raf:0,refreshLibrary:fetchLibrary,cleanup(){window.removeEventListener('frontiers:studio-library',libUpdate);offAccount?.();}};
  function notice(s){feedback.textContent=s;}
- function savedList(){saved.replaceChildren(new Option('Receitas guardadas neste navegador…',''));state.saved.forEach((r,i)=>saved.append(new Option(r.name,String(i))));saved.hidden=!state.saved.length;}
+ function savedList(){saved.replaceChildren(new Option(UI("Receitas guardadas neste navegador…"),''));state.saved.forEach((r,i)=>saved.append(new Option(r.name,String(i))));saved.hidden=!state.saved.length;}
  saved.addEventListener('change',()=>{if(saved.value!==''&&state.saved[+saved.value])setRecipe(state.saved[+saved.value],'Receita guardada',true);});
  function play(){
   if(!state.recipe||mounted?.section!==section)return;
@@ -190,28 +191,28 @@ function mount(root,bridge){
   const a=state.availability;
   gen.disabled=(!a?.available&&!a?.localAvailable)||state.busy;
   use.disabled=!state.recipe||state.busy||state.pendingIdea;
-  gen.textContent=a?.available?'Criar com IA':'Criar efeito';
-  if(a)cap.textContent=a.available?'A IA recebe só a descrição. A animação fica na prévia até você enviar.':!a.verified?'Entre novamente na mesa para confirmar sua sessão. Você ainda pode ver a prévia do exemplo.':'Modo rápido: cria com os modelos do Estúdio, sem IA e sem chave. Descreva o gesto e o elemento.';
+  gen.textContent=a?.available?UI("Criar com IA"):UI("Criar efeito");
+  if(a)cap.textContent=a.available?UI("A IA recebe só a descrição. A animação fica na prévia até você enviar."):!a.verified?UI("Entre novamente na mesa para confirmar sua sessão. Você ainda pode ver a prévia do exemplo."):UI("Modo rápido: cria com os modelos do Estúdio, sem IA e sem chave. Descreva o gesto e o elemento.");
  }
  input.addEventListener('input',()=>{
    state.idea=input.value;
-   if(state.recipe){state.pendingIdea=true;use.disabled=true;notice('A prévia abaixo é do efeito anterior. Crie de novo antes de mirar.');}
+   if(state.recipe){state.pendingIdea=true;use.disabled=true;notice(UI("A prévia abaixo é do efeito anterior. Crie de novo antes de mirar."));}
    else notice('');
  });
  form.addEventListener('submit',async e=>{
    e.preventDefault();if(state.busy||!state.availability?.available&&!state.availability?.localAvailable)return;
-   const idea=input.value.trim();if(idea.length<5){notice('Escreva o que a magia faz.');input.focus();return;}
-   state.busy=true;availability();notice('Criando a coreografia…');
+   const idea=input.value.trim();if(idea.length<5){notice(UI('Escreva o que a magia faz.'));input.focus();return;}
+   state.busy=true;availability();notice(UI("Criando a coreografia…"));
    try{
      const result=await App.api(state.availability.available?'studio.generate':'studio.create',{idea});
      if(key()!==state.id)return;
      if(input.value.trim()!==idea){
-       notice('A receita anterior foi guardada, mas o texto mudou. Crie de novo para atualizar a prévia.');
+       notice(UI("A receita anterior foi guardada, mas o texto mudou. Crie de novo para atualizar a prévia."));
        return;
      }
-     setRecipe(result.recipe,result.local?'Criado no modo rápido':'Gerado pela IA',true);notice('Receita guardada na mesa. A animação só vai ao mapa quando você decidir.');
+     setRecipe(result.recipe,result.local?UI("Criado no modo rápido"):UI('Gerado pela IA'),true);notice(UI("Receita guardada na mesa. A animação só vai ao mapa quando você decidir."));
      if(result.entry){libraryScope.value='table';await fetchLibrary(result.entry.id);}
-   }catch(err){notice(err.message||'Não consegui gerar agora.');if(err.data?.code==='studio_needs_details'||err.status===422)promptGuide.open=true;}
+   }catch(err){notice(UI(err.message)||UI("Não consegui gerar agora."));if(err.data?.code==='studio_needs_details'||err.status===422)promptGuide.open=true;}
    finally{state.busy=false;availability();}
  });
  availability();refresh();fetchLibrary();const initial=previewScene(state.recipe);fixture(canvas,initial,initial?initial.durationMs*.51:0);

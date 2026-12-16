@@ -1,0 +1,27 @@
+.community-dialog{box-sizing:border-box;width:min(760px,calc(100% - 1rem));max-height:min(88dvh,900px);overflow:auto;overscroll-behavior:contain;background:#161c2a;color:#efe9f7;border:1px solid #686075;border-radius:1rem;padding:clamp(.75rem,3vw,1.45rem);accent-color:#bd99eb;box-shadow:0 24px 80px #08060bd4}
+.community-dialog::backdrop{background:#080b15c9}
+.community-header,.community-controls,.community-actions,.community-pages,.community-stats{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+.community-header{justify-content:space-between;border-bottom:1px solid #4c435b;padding-bottom:.6rem;margin-bottom:.7rem}
+.community-header h2,.community-card h3{margin:.2rem 0;color:#faeacb}
+.community-kicker{color:#c9a6e2;letter-spacing:.11em;font-size:.72rem;text-transform:uppercase;margin:.2rem 0}
+.community-controls{margin-bottom:.7rem}
+.community-controls [aria-pressed=true]{background:#4e3868;border-color:#aa91ca}
+.community-form,.community-submission{display:grid;gap:.55rem;margin:.5rem 0;align-items:end}
+.community-form{grid-template-columns:2fr 1fr auto}
+.community-dialog label{display:grid;gap:.25rem;min-width:0;font-size:.9rem;font-weight:600}
+.community-dialog :is(input:not([type=checkbox]),textarea,select){display:block;width:100%;box-sizing:border-box;min-height:42px;background:#121725;color:#f5eafc;border:1px solid #7b6c8a;border-radius:.55rem;padding:.45rem;font-size:16px;color-scheme:dark}
+.community-dialog textarea{min-height:6.5rem;resize:vertical}
+.community-dialog .btn{min-height:40px}
+.community-dialog :focus-visible{outline:2px solid #e7c789;outline-offset:3px}
+.community-consent{grid-template-columns:auto 1fr;align-items:start;margin:.5rem 0}
+.community-consent input{width:1.15rem;height:1.15rem;flex:none}
+.community-submit,.community-card{padding:.8rem;background:#22273a;border:1px solid #4f4662;border-radius:.72rem}
+.community-submit summary{min-height:36px;align-content:center;cursor:pointer;color:#faeacb;font-weight:650}
+.community-list{display:grid;gap:.65rem;padding:.45rem 0}
+.community-card p{overflow-wrap:anywhere}
+.community-description{white-space:pre-wrap;margin:.4rem 0 .7rem}
+.community-stats{color:#e5c591;margin:.25rem 0 .65rem}
+.community-stats[hidden]{display:none}
+.community-status{color:#dfc9ee;font-size:.84rem;min-height:1rem;margin-bottom:0}
+.community-copy{margin-top:.7rem}
+@media(max-width:475px){.community-form{grid-template-columns:1fr}.community-dialog .btn{min-height:44px}}

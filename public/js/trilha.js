@@ -24,7 +24,9 @@
       return allowed.test(id||'')?id:null;
     }catch(_){return null;}
   }
-  function status(msg){info.textContent=msg;}
+  var T=window.FrontiersIdioma.t, lastStatus='';
+  function status(msg){lastStatus=msg;info.textContent=T(msg);}
+  window.addEventListener('frontiers:language',function(){status(lastStatus);update();});
   function invoke(method){
     if(!ready||!player||typeof player[method]!=='function')return;
     try{return player[method].apply(player,Array.prototype.slice.call(arguments,1));}catch(_){}
@@ -41,16 +43,16 @@
     document.querySelector('.trilha-linha').hidden=!master;
     listen.disabled=index<0;
     listen.setAttribute('aria-pressed',String(listening));
-    listen.textContent=listening?'Parar de ouvir nesta aba':'Ouvir trilha da mesa';
+    listen.textContent=T(listening?'Parar de ouvir nesta aba':'Ouvir trilha da mesa');
     btn.prev.disabled=busy||index<=0; btn.next.disabled=busy||index<0||index+1>=list.length;
     btn.play.disabled=btn.loop.disabled=busy||index<0;
     btn.back.disabled=btn.forward.disabled=busy||index<0;
     btn.play.textContent=tocando?'⏸︎':'▶︎';
-    btn.play.setAttribute('aria-label',tocando?'Pausar para a mesa':'Tocar para a mesa');
-    btn.play.title=tocando?'Pausar para a mesa':'Tocar para a mesa';
+    btn.play.setAttribute('aria-label',T(tocando?'Pausar para a mesa':'Tocar para a mesa'));
+    btn.play.title=T(tocando?'Pausar para a mesa':'Tocar para a mesa');
     btn.loop.setAttribute('aria-pressed',String(loop));
     get('tempo').textContent=clock(invoke('getCurrentTime'))+' / '+clock(duration);
-    get('count').textContent='Fila · '+list.length;
+    get('count').textContent=T('Fila')+' · '+list.length;
   }
   function isMaster(){return !!(window.App&&App.isMaster&&App.isMaster());}
   function posicao(){
