@@ -1346,7 +1346,8 @@
       return isMaster() || t.layer !== 'secret'; // secreta nunca p/ jogador (servidor também filtra)
     });
     var seen = {}, ini=iniData();
-    var atual=(ini.entries||[]).find(function(e){return e.id===ini.turnId||e.tokenId===ini.turnId;});
+    var idsAtivos = new Set(ini.activeEntryIds || (ini.turnId ? [ini.turnId] : []));
+    var tokensAtivos = new Set((ini.entries || []).filter(function (e) { return idsAtivos.has(e.id); }).map(function (e) { return e.tokenId; }));
     toks.forEach(function (t) {
       seen[t.id] = true;
       var el = tokenEls[t.id];
@@ -1359,7 +1360,7 @@
       el.classList.toggle('secret', t.layer === 'secret');
       el.classList.toggle('draggable', canMove(t));
       el.classList.toggle('selected', t.id === selectedId);
-      var tokenAtivo=!!(atual&&atual.tokenId===t.id);
+      var tokenAtivo=tokensAtivos.has(t.id);
       var turnoToken=tokenAtivo?String(ini.round)+'|'+String(ini.turnId):null;
       var entrouNoTurno=tokenAtivo&&el._turnoVisual!==turnoToken;
       el._turnoVisual=turnoToken;
@@ -1625,7 +1626,7 @@
     if (!t || !canCondition(t)) return;
     var payload = { tokenId: t.id, condition: cond };
     if (typeof on === 'boolean') payload.on = on;
-    App.act('token.condition', payload, 'Não consegui mexer na condição.')
+    App.act('token.condition', payload, UI("Não consegui mexer na condição."))
       .then(function (r) {
         var ficou = !!(r && r.on);
         registrarDesfazer((ficou ? 'ligar ' : 'desligar ') + cond.nome +
@@ -1644,7 +1645,7 @@
       panel.hidden = true; conditionSig = ''; return;
     }
     var conds = conditionsOf(t);
-    var sig = t.id + '|' + JSON.stringify(conds);
+    var sig = t.id + '|' + window.FrontiersIdioma.lang() + '|' + JSON.stringify(conds);
     panel.hidden = false;
     if (sig === conditionSig) return; // não apaga o que a pessoa está digitando
     var nomeAntes = ($('#cond-custom-name') || {}).value || '';
@@ -1655,29 +1656,29 @@
     var icones = (window.FrontiersAssets && window.FrontiersAssets.ICONES) || [];
     var conhecidas = {};
     icones.forEach(function (i) { conhecidas[i.id] = true; });
-    var html = '<div class="cond-grid" role="group" aria-label="Ligar ou desligar condição">' +
+    var html = '<div class="cond-grid" role="group" aria-label="' + UI("Ligar ou desligar condição") + '">' +
       icones.map(function (i) {
         var on = !!ativas[i.id];
         return '<button type="button" class="cond-btn' + (on ? ' on' : '') +
           '" data-cond-icon="' + esc(i.id) + '" data-cond-nome="' + esc(i.nome) +
           '" aria-pressed="' + on + '" aria-label="' +
-          esc((on ? 'Desligar ' : 'Ligar ') + i.nome) + '" data-label="' +
-          esc(i.nome) + '">' + window.FrontiersAssets.svgIcone(i.id) + '</button>';
+          esc((on ? UI("Desligar ") : UI("Ligar ")) + UI(i.nome)) + '" data-label="' +
+          esc(UI(i.nome)) + '">' + window.FrontiersAssets.svgIcone(i.id) + '</button>';
       }).join('') + '</div>';
     var proprias = conds.filter(function (c) { return !conhecidas[c.id]; });
     if (proprias.length) {
       html += '<div class="cond-active">' + proprias.map(function (c) {
         return '<button type="button" class="cond-chip" data-cond-off="' + esc(c.id) +
-          '" aria-label="Desligar ' + esc(c.nome) + '" data-label="Desligar">' +
+          '" aria-label="' + UI("Desligar ") + esc(c.nome) + '" data-label="' + UI("Desligar") + '">' +
           esc(c.emoji || '✨') + ' ' + esc(c.nome) + ' ✕</button>';
       }).join('') + '</div>';
     }
     html += '<form class="cond-custom" id="cond-custom-form">' +
-      '<input id="cond-custom-name" maxlength="40" placeholder="Condição própria…" ' +
-      'aria-label="Nome da condição própria" autocomplete="off">' +
+      '<input id="cond-custom-name" maxlength="40" placeholder="' + UI("Condição própria…") + '" ' +
+      'aria-label="' + UI("Nome da condição própria") + '" autocomplete="off">' +
       '<input id="cond-custom-emoji" maxlength="8" placeholder="✨" ' +
-      'aria-label="Emoji da condição própria" autocomplete="off">' +
-      '<button type="submit" class="btn primary" aria-label="Adicionar condição própria">+</button>' +
+      'aria-label="' + UI("Emoji da condição própria") + '" autocomplete="off">' +
+      '<button type="submit" class="btn primary" aria-label="' + UI("Adicionar condição própria") + '">+</button>' +
       '</form>';
     panel.innerHTML = html;
     $('#cond-custom-name').value = nomeAntes;
@@ -1699,7 +1700,7 @@
       ev.preventDefault();
       var nome = $('#cond-custom-name').value.trim();
       var emoji = $('#cond-custom-emoji').value.trim() || '✨';
-      if (!nome) { App.toast('Dá um nome pra condição.'); return; }
+      if (!nome) { App.toast(UI("Dá um nome pra condição.")); return; }
       $('#cond-custom-name').value = ''; $('#cond-custom-emoji').value = '';
       conditionSig = ''; // força redesenhar já com a nova condição
       toggleCondition({ nome: nome, emoji: emoji }, true);
@@ -2318,8 +2319,8 @@
       }).join('');
     }
     return '<article class="clue-card clue-' + kind + '">' +
-      '<span class="clue-kind">' + esc(CLUE_KINDS[kind]) + '</span>' +
-      '<h3>' + esc(h.title || 'Pista') + '</h3>' +
+      '<span class="clue-kind">' + esc(UI(CLUE_KINDS[kind])) + '</span>' +
+      '<h3>' + esc(h.title || UI('Pista')) + '</h3>' +
       (h.image ? '<img src="' + esc(h.image) + '" alt="">' : '') + inner + '</article>';
   }
   function renderHandouts() {
@@ -2639,17 +2640,72 @@
   function chaveRevisaoMacro(useId, tokenId) {
     return (App.roomCode() || '') + ':' + useId + ':' + tokenId;
   }
+  var combatUndoRequest = '', combatUndoTimer, combatUndoState = null, combatUndoBusy = false;
+  function montarCombatUndo() {
+    var panel = $('#combat-undo-actions'); if (!panel) return;
+    panel.replaceChildren();
+    var r = combatUndoState, detail = document.createElement('p');
+    detail.className = 'muted';
+    detail.textContent = r && r.status === 'ok'
+      ? r.label + ' · ' + r.count + (r.count === 1 ? ' alvo' : ' alvos') + ' · ' + (r.actor || 'Mestre')
+      : r && r.status === 'stale' ? 'A cena ou os alvos mudaram; a ação não pode mais ser desfeita.'
+      : r && r.status === 'undone' ? 'A última alteração foi desfeita. O histórico foi mantido.'
+      : r && r.status === 'unavailable' ? 'Entre pelo navegador original do mestre para desfazer.'
+      : 'Nenhuma alteração de combate recente nesta cena.';
+    panel.append(detail);
+    if (!r || r.status !== 'ok') return;
+    var button = document.createElement('button');
+    button.type = 'button'; button.className = 'btn small'; button.id = 'combat-undo-last';
+    button.textContent = 'Desfazer última alteração';
+    button.disabled = combatUndoBusy;
+    button.addEventListener('click', function () {
+      if (combatUndoBusy) return;
+      combatUndoBusy = true; montarCombatUndo();
+      App.api('combat.undo', { id: r.id }).then(function () {
+        App.toast('Alteração desfeita. Histórico preservado.');
+      }).catch(function (e) { App.toast(e.message || 'Não consegui desfazer.'); }).finally(function () {
+        combatUndoBusy = false; combatUndoRequest = ''; atualizarCombatUndo();
+      });
+    });
+    panel.append(button);
+  }
+  function atualizarCombatUndo() {
+    if (!isMaster() || !$('#combat-undo-actions')) return;
+    var room = App.roomCode() || '';
+    var key = room + ':' + (S().boardEpoch || '') + ':' + S().revision;
+    if (key === combatUndoRequest) return;
+    combatUndoRequest = key;
+    combatUndoState = null; montarCombatUndo();
+    clearTimeout(combatUndoTimer);
+    combatUndoTimer = setTimeout(function () {
+      App.api('combat.undo.peek', {}).then(function (data) {
+        if (key !== combatUndoRequest || room !== App.roomCode() || !isMaster()) return;
+        combatUndoState = data.receipt; montarCombatUndo();
+      }).catch(function () {
+        if (key !== combatUndoRequest || room !== App.roomCode()) return;
+        combatUndoState = {status:'unavailable'}; montarCombatUndo();
+      });
+    }, 120);
+  }
+  function resumoRevisaoPv(tokenId, mode, amount) {
+    var tok = currentToken(tokenId), hp = tok && tok.hp;
+    if (!hp) return UI("PV indisponíveis");
+    if (amount === '' || !Number.isInteger(Number(amount)) || Number(amount)<0 || Number(amount)>9999) return UI("Valor inválido");
+    var next = Math.max(0,Math.min(hp.max,hp.current + (mode === 'cura' ? 1 : -1) * Number(amount)));
+    return hp.current + '/' + hp.max + ' → ' + next + '/' + hp.max + UI(" PV previstos");
+  }
   function revisaoMacroHtml(uso) {
     var targets = Array.isArray(uso.targets) ? uso.targets : [];
     return targets.filter(function (alvo) { return alvo.hit; }).map(function (alvo) {
       var key = chaveRevisaoMacro(uso.id, alvo.tokenId);
       var amount = macroReviewDrafts.has(key) ? macroReviewDrafts.get(key) : Math.max(0, Math.min(9999, Number(alvo.amount) || 0));
-      var kind = uso.kind === 'cura' ? 'Cura' : 'Dano';
-      return '<label class="macro-review-field"><span>' + esc(alvo.targetName || 'Alvo') +
-        ' <small>· Rolado: ' + esc(alvo.amount) + '</small></span>' +
-        '<input aria-label="' + esc(kind + ' a aplicar em ' + (alvo.targetName || 'alvo')) +
+      var kind = uso.kind === 'cura' ? UI("Cura") : UI("Dano");
+      return '<label class="macro-review-field"><span>' + esc(alvo.targetName || UI("Alvo")) +
+        ' <small>' + UI("· Rolado: ") + esc(alvo.amount) + '</small><small class="macro-preview-pv" style="display:block">' +
+        esc(resumoRevisaoPv(alvo.tokenId, uso.kind, amount)) + '</small></span>' +
+        '<input aria-label="' + esc(kind + UI(" a aplicar em ") + (alvo.targetName || UI("alvo"))) +
         '" data-macro-review-use="' + esc(uso.id) + '" data-macro-review-target="' + esc(alvo.tokenId) +
-        '" data-macro-suggested="' + esc(Number(alvo.amount) || 0) +
+        '" data-macro-preview-mode="' + esc(uso.kind) + '" data-macro-suggested="' + esc(Number(alvo.amount) || 0) +
         '" type="number" min="0" max="9999" step="1" inputmode="numeric" required value="' + esc(amount) + '"></label>';
     }).join('');
   }
@@ -2659,38 +2715,39 @@
     var minhas = macros.filter(function (m) { return m.ownerId === me().id; });
     var alvos = (S().tokens || []).filter(function (t) { return t.hp; });
     var combate = pluginOn('combat');
-    var html = '<section class="hub-section combat-section"><h3>' + (combate ? '⚔ Ações de combate' : '⚔ Macros de combate') + '</h3>';
+    var html = '<section class="hub-section combat-section"><h3>' + (combate ? UI("⚔ Ações de combate") : UI("⚔ Macros de combate")) + '</h3>';
     var pendentes = usos.filter(function (u) { return u.status === 'pending'; });
     pendentes.forEach(function (u) {
       var detalhe = (u.targets && u.targets.length)
         ? u.targets.map(function (a) {
-            return a.targetName + ': ataque ' + a.attackTotal +
-              (a.defense != null ? ' vs defesa ' + a.defense : '') +
-              (a.hit ? ' · ' + (u.kind === 'cura' ? 'cura ' : 'dano ') + a.amount : ' · escapou');
+            return a.targetName + UI(": ataque ") + a.attackTotal +
+              (a.defense != null ? UI(" vs defesa ") + a.defense : '') +
+              (a.hit ? ' · ' + (u.kind === 'cura' ? UI("cura ") : UI("dano ")) + a.amount : UI(" · escapou"));
           }).join(' · ')
-        : 'ataque ' + u.attackTotal + ' · dano ' + u.damage;
+        : UI("ataque ") + u.attackTotal + UI(" · dano ") + u.damage;
       var revisao = master ? revisaoMacroHtml(u) : '';
-      html += '<div class="ini-row macro-pending"><span class="ini-total" title="Aguardando confirmação">' +
+      if (master && u.authorName) detalhe = u.authorName + ' · ' + detalhe;
+      html += '<div class="ini-row macro-pending"><span class="ini-total" title="' + UI("Aguardando confirmação") + '">' +
         esc(u.damage) + '</span><span class="who"><b>' + esc(u.name) + '</b>' +
         '<span>' + esc(detalhe) + ' · ' +
-        (master ? 'confirma pra aplicar na vida' : 'esperando o mestre confirmar') + '</span></span>' +
+        (master ? UI("confirma pra aplicar na vida") : UI("esperando o mestre confirmar")) + '</span></span>' +
         (master
-          ? '<button type="button" class="btn small primary" data-macro-confirm="' + esc(u.id) + '">Confirmar</button>' +
-            '<button type="button" class="btn small danger" data-macro-reject="' + esc(u.id) + '">Recusar</button>'
-          : '') + (revisao ? '<div class="macro-review" aria-label="Ajustar antes de confirmar">' +
-            '<p class="muted">Ajuste os PV antes de confirmar. Use 0 para não aplicar naquele alvo.</p>' +
+          ? '<button type="button" class="btn small primary" data-macro-confirm="' + esc(u.id) + '">' + UI("Confirmar") + '</button>' +
+            '<button type="button" class="btn small danger" data-macro-reject="' + esc(u.id) + '">' + UI("Recusar") + '</button>'
+          : '') + (revisao ? '<div class="macro-review" aria-label="' + UI("Ajustar antes de confirmar") + '">' +
+            '<p class="muted">' + UI("Revise o resultado e os PV previstos. Ajustar não muda a rolagem; use 0 para ignorar um alvo.") + '</p>' +
             revisao + '</div>' : '') + '</div>';
     });
     var resolvidos = usos.filter(function (u) { return u.status !== 'pending'; }).slice(-3);
     resolvidos.forEach(function (u) {
       var alvos = Array.isArray(u.targets) ? u.targets : [];
       var resultado = alvos.length ? alvos.map(function (t) {
-        return (t.targetName || 'Alvo') + (Number.isInteger(t.appliedAmount)
-          ? ': ' + (u.kind === 'cura' ? '+' : '−') + t.appliedAmount + ' PV' : ': confirmado');
-      }).join(' · ') : (u.targetName || 'Alvo');
+        return (t.targetName || UI("Alvo")) + (Number.isInteger(t.appliedAmount)
+          ? ': ' + (u.kind === 'cura' ? '+' : '−') + t.appliedAmount + UI(" PV") : UI(": confirmado"));
+      }).join(' · ') : (u.targetName || UI("Alvo"));
       html += '<p class="muted" style="margin:.25rem 0">' +
         (u.status === 'confirmed' ? '✅ ' : '✖ ') + esc(u.name) +
-        ': ' + esc(u.status === 'confirmed' ? resultado : 'recusado, sem alterar PV') + '.</p>';
+        ': ' + esc(u.status === 'confirmed' ? resultado : UI("recusado, sem alterar PV")) + '.</p>';
     });
     if (spec) return html + '<p class="muted">Espectador só assiste às rolagens públicas.</p></section>';
     if (minhas.length) {
@@ -2768,11 +2825,16 @@
   }
   function iniData() { return S().initiative || { round: 1, turnId: null, entries: [] }; }
   function textoMovimentoAtivo() {
-    var ml = S().moveLimit, ativo = ml && ml.active;
-    if (!pluginOn('movelimit') || !ativo || ativo.turnId !== iniData().turnId) return '';
-    return 'Movimento restante: ' + medidaTexto(ativo.remaining * grid().size) +
-      ' (' + fmtNum(ativo.used) + ' de ' + fmtNum(ativo.budget) + ' casas usadas)' +
-      (ativo.budget < ml.cells ? ' · limitado pela carga' : '');
+    var ml = S().moveLimit, ini = iniData();
+    if (!pluginOn('movelimit') || !ml || !ini.turnId) return '';
+    var ids = ini.activeEntryIds || [ini.turnId];
+    var list = (ml.activeMembers || (ml.active ? [ml.active] : [])).filter(function (e) { return ids.indexOf(e.turnId)>=0; });
+    if (!list.length) return '';
+    return 'Movimento restante: ' + list.map(function (e) {
+      return (ids.length > 1 && e.name ? e.name + ': ' : '') + medidaTexto(e.remaining * grid().size) +
+        ' (' + fmtNum(e.used) + ' de ' + fmtNum(e.budget) + ' casas usadas)' +
+        (e.budget < ml.cells ? ' · limitado pela carga' : '');
+    }).join(' · ');
   }
   function refreshMovimentoAtivo() {
     var el = $('#turn-movement'); if (!el) return;
@@ -2794,16 +2856,17 @@
     var sig = JSON.stringify([ini, groupData(), S().clocks || [], S().macros || [], S().macroUses || [],
       (S().tokens || []).map(function (t) { return t.id + t.name + (t.hp ? t.hp.current + '/' + t.hp.max : '') + (t.defense != null ? 'd' + t.defense : ''); }), JSON.stringify(S().plugins || {}), JSON.stringify(S().areas || []),
       master, spec, tokensLivres.map(function (t) { return t.id + t.name; })]);
-    if (!force && sig === iniSig) { refreshMovimentoAtivo(); return; }
+    if (!force && sig === iniSig) { refreshMovimentoAtivo(); atualizarCombatUndo(); return; }
     // preserva o que a pessoa está digitando no formulário
     var antes = {};
     ['ini-token', 'ini-name', 'ini-mod', 'ini-sides', 'grp-label', 'grp-dc', 'clock-name', 'clock-segments',
-     'macro-target', 'macro-area', 'macro-kind', 'macro-name', 'macro-attack', 'macro-damage', 'ini-timer-seconds'].forEach(function (id) {
+     'macro-target', 'macro-area', 'macro-kind', 'macro-name', 'macro-attack', 'macro-damage', 'ini-timer-seconds', 'ini-group-name'].forEach(function (id) {
       var el = document.getElementById(id); if (el) antes[id] = el.value;
     });
     var checks = $$('[data-macro-target-check]:checked', box).map(function (input) {
       return input.getAttribute('data-macro-target-check');
     });
+    var checksGrupo = new Set($$('input[data-ini-group-entry]:checked',box).map(function(input){return input.value;}));
     var ativo = document.activeElement;
     var foco = ativo && ativo.id && box.contains(ativo) ? ativo.id : null;
     var cursor = foco && ativo.selectionStart != null ? [ativo.selectionStart, ativo.selectionEnd] : null;
@@ -2834,10 +2897,30 @@
       html += ("<p class=\"muted\">" + UI("Ninguém na ordem ainda.")) +
         (spec ? '' : UI(" Escolhe o personagem, ajusta o modificador e rola.")) + '</p>';
     } else {
+      var livres = master ? ini.entries.filter(function (e) { return e.tokenId && !e.groupId; }).length : 0;
+      if (livres >= 2) {
+        html += '<form id="ini-group-form"><label>Nome do grupo<input id="ini-group-name" maxlength="48" placeholder="Ex.: Guardas do cais" required></label>' +
+          '<button type="submit" class="btn small">Agrupar selecionados</button>' +
+          '<p class="muted">Marque de 2 a 20 tokens. O grupo age junto na posição do maior resultado, mas cada criatura mantém seu próprio PV, condições e movimento.</p></form>';
+      }
+      var firsts=new Map((ini.turns||[]).filter(function(turn){return turn.ids.length>1;}).map(function(turn){return [turn.ids[0],turn];}));
+      var idsAtivos=new Set(ini.activeEntryIds||(ini.turnId?[ini.turnId]:[]));
       html += '<ol class="ini-list">' + ini.entries.map(function (e) {
-        var atual = e.id === ini.turnId;
+        var atual = idsAtivos.has(e.id), block=firsts.get(e.id), group='';
+        var meta=(ini.groups||[]).find(function(g){return g.id===e.groupId&&g.ids.indexOf(e.id)>=0;});
+        if (block || (master && e.groupId && !meta)) {
+          var title=block&&block.name || e.groupName || 'Criaturas';
+          group='<li class="ini-row"><span class="who"><b>Grupo: '+esc(title)+'</b>'+
+            (block ? '<span>'+esc(block.ids.length)+' na mesma vez</span>' : '')+'</span>'+
+            (master && e.groupId ? ((ini.pendingUngroup||[]).indexOf(e.groupId)>=0
+              ? '<small>Divisão na próxima rodada</small>'
+              : '<button type="button" class="btn small" data-ini-ungroup="'+esc(e.groupId)+'" aria-label="Dissolver '+esc(title)+'">Dissolver</button>') : '')+'</li>';
+        }
+        var pick = master && livres >= 2 && e.tokenId && !e.groupId
+          ? '<input type="checkbox" style="width:auto" aria-label="Agrupar '+esc(e.name)+'" data-ini-group-entry value="'+esc(e.id)+'"'+(checksGrupo.has(e.id)?' checked':'')+'>'
+          : '';
         var podeRemover = !spec && (master || !e.ownerId || e.ownerId === me().id);
-        return '<li class="ini-row' + (atual ? ' current' : '') + '">' +
+        return group + '<li class="ini-row' + (atual ? ' current' : '') + '"' + (atual ? ' aria-current="true"' : '') + '>' + pick +
           '<span class="ini-turn" aria-hidden="true">' + (atual ? '▶' : '') + '</span>' +
           ("<span class=\"ini-total\" title=\"" + UI("Total oficial da rolagem") + "\">") + esc(e.total) + '</span>' +
           '<span class="who"><b>' + esc(e.name) + (e.secret ? ' 🔒' : '') + '</b>' +
@@ -2882,8 +2965,11 @@
     } else {
       html += ("<p class=\"muted\">" + UI("Espectador só assiste à ordem de turno.") + "</p>");
     }
-    html += '</section>' + clocksSectionHtml() + groupSectionHtml() + macrosSectionHtml();
+    html += '</section>' + (master ? '<section class="hub-section"><h3>Última alteração de combate</h3>' +
+      '<div id="combat-undo-actions" aria-live="polite"></div></section>' : '') +
+      clocksSectionHtml() + groupSectionHtml() + macrosSectionHtml();
     box.innerHTML = html;
+    montarCombatUndo(); atualizarCombatUndo();
     refreshMovimentoAtivo();
     Object.keys(antes).forEach(function (id) {
       var el = document.getElementById(id);
@@ -2952,6 +3038,8 @@
       input.addEventListener('input', function () {
         if (macroReviewDrafts.size >= 400) macroReviewDrafts.delete(macroReviewDrafts.keys().next().value);
         macroReviewDrafts.set(chaveRevisaoMacro(input.dataset.macroReviewUse, input.dataset.macroReviewTarget), input.value);
+        var output = input.closest('.macro-review-field').querySelector('.macro-preview-pv');
+        if (output) output.textContent = resumoRevisaoPv(input.dataset.macroReviewTarget, input.dataset.macroPreviewMode, input.value);
       });
     });
     $$('[data-macro-confirm]').forEach(function (b) {
@@ -3036,6 +3124,26 @@
     on('ini-npcs', 'click', function () {
       App.act('initiative.rollNpcs', {}, 'Nenhum token seu fora da iniciativa.')
         .catch(function () {});
+    });
+    on('ini-group-form', 'submit', function (ev) {
+      ev.preventDefault();
+      var form = ev.currentTarget, name = ($('#ini-group-name') || {}).value;
+      var ids = $$('input[data-ini-group-entry]:checked').map(function (b) { return b.value; });
+      if (ids.length < 2) { App.toast('Marque pelo menos dois tokens na iniciativa.'); return; }
+      var submit = form.querySelector('button'); submit.disabled=true;
+      App.api('initiative.group', { name:name, entryIds:ids }).then(function () {
+        App.toast('Grupo criado sem alterar nenhuma rolagem.');
+      }).catch(function (e) { App.toast(e.message || 'Não consegui criar o grupo.'); })
+        .finally(function () { submit.disabled=false; });
+    });
+    $$('[data-ini-ungroup]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        b.disabled=true;
+        App.api('initiative.ungroup', { id:b.dataset.iniUngroup }).then(function (r) {
+          App.toast(r.scheduled ? 'O grupo será dividido ao iniciar a próxima rodada.' : 'Grupo dissolvido.');
+        }).catch(function (e) { App.toast(e.message || 'Não consegui dissolver o grupo.'); })
+          .finally(function () { b.disabled=false; });
+      });
     });
     on('ini-next', 'click', function () {
       App.act('initiative.next', {}, 'Não consegui avançar o turno.').catch(function () {});
@@ -3703,36 +3811,36 @@
   function shopSectionHtml() {
     var st = S(), master = isMaster(), shop = st.shop || { items: [], sales: [] };
     var dinheiro = meuDinheiro();
-    var html = '<section class="hub-section"><h3>Loja</h3>';
+    var html = '<section class="hub-section"><h3>' + UI("Loja") + '</h3>';
     if (!isSpectator()) {
       html += '<p class="muted" style="margin:.2rem 0">' + (dinheiro === null
-        ? 'Sua ficha ainda não tem bloco de dinheiro (Dinheiro, Ouro ou Moedas).'
-        : 'Seu dinheiro na ficha: <b>' + esc(dinheiro) + '</b>. Comprar debita sozinho e o item cai no Inventário.') + '</p>';
+        ? UI("Sua ficha ainda não tem bloco de dinheiro (Dinheiro, Ouro ou Moedas).")
+        : UI("Seu dinheiro na ficha: ") + '<b>' + esc(dinheiro) + '</b>' + UI(". Comprar debita sozinho e o item cai no Inventário.")) + '</p>';
     }
     if ((shop.items || []).length) {
       html += shop.items.map(function (item) {
         var acabou = item.stock !== null && item.stock !== undefined && item.stock <= 0;
         return '<div class="shop-row"><span class="who"><b>' + esc(item.name) + '</b><span>' +
-          esc(item.price) + ' de dinheiro' +
-          (item.stock === null || item.stock === undefined ? '' : ' · estoque ' + esc(item.stock)) +
+          esc(item.price) + UI(" de dinheiro") +
+          (item.stock === null || item.stock === undefined ? '' : UI(" · estoque ") + esc(item.stock)) +
           (item.description ? ' · ' + esc(item.description) : '') + '</span></span>' +
           (!isSpectator()
             ? '<button type="button" class="btn small primary" data-shop-buy="' + esc(item.id) + '"' +
-              (acabou ? ' disabled' : '') + '>' + (acabou ? 'Acabou' : 'Comprar') + '</button>' : '') +
+              (acabou ? ' disabled' : '') + '>' + (acabou ? UI("Acabou") : UI("Comprar")) + '</button>' : '') +
           (master ? '<button type="button" class="btn small danger" data-shop-remove="' +
-            esc(item.id) + '">Tirar</button>' : '') + '</div>';
+            esc(item.id) + '">' + UI("Tirar") + '</button>' : '') + '</div>';
       }).join('');
-    } else html += '<p class="muted">Nenhum item na loja ainda.</p>';
+    } else html += '<p class="muted">' + UI("Nenhum item na loja ainda.") + '</p>';
     if (master) {
-      html += '<label>Item<input id="hub-shop-name" maxlength="80" placeholder="Ex.: Poção de cura"></label>' +
-        '<label>Preço<input id="hub-shop-price" type="number" min="0" step="1" value="10"></label>' +
-        '<label>Estoque (vazio = sem limite)<input id="hub-shop-stock" type="number" min="0" step="1" placeholder="∞"></label>' +
-        '<label>Descrição<input id="hub-shop-desc" maxlength="140" placeholder="Opcional"></label>' +
-        '<div class="hub-row"><button type="button" class="btn primary" id="hub-shop-add">Pôr na loja</button></div>';
+      html += '<label>' + UI("Item") + '<input id="hub-shop-name" maxlength="80" placeholder="' + UI("Ex.: Poção de cura") + '"></label>' +
+        '<label>' + UI("Preço") + '<input id="hub-shop-price" type="number" min="0" step="1" value="10"></label>' +
+        '<label>' + UI("Estoque (vazio = sem limite)") + '<input id="hub-shop-stock" type="number" min="0" step="1" placeholder="∞"></label>' +
+        '<label>' + UI("Descrição") + '<input id="hub-shop-desc" maxlength="140" placeholder="' + UI("Opcional") + '"></label>' +
+        '<div class="hub-row"><button type="button" class="btn primary" id="hub-shop-add">' + UI("Pôr na loja") + '</button></div>';
       if ((shop.sales || []).length) {
-        html += '<h3 style="margin-top:.8rem">Vendas</h3>' + shop.sales.slice().reverse().map(function (v) {
+        html += '<h3 style="margin-top:.8rem">' + UI("Vendas") + '</h3>' + shop.sales.slice().reverse().map(function (v) {
           return '<div class="shop-row"><span class="who"><b>' + esc(v.itemName) + '</b><span>' +
-            esc(v.buyerName) + ' pagou ' + esc(v.price) + '</span></span></div>';
+            esc(v.buyerName) + UI(" pagou ") + esc(v.price) + '</span></span></div>';
         }).join('');
       }
     }
@@ -3811,36 +3919,36 @@
   }
   function journalSectionHtml() {
     var j = S().journal || {}, master = isMaster(), spec = isSpectator();
-    var html = '<section class="hub-section"><h3>📖 Diário da campanha</h3>';
-    html += '<h4 class="journal-sub">Resumo da mesa</h4>';
+    var html = '<section class="hub-section"><h3>' + UI("📖 Diário da campanha") + '</h3>';
+    html += '<h4 class="journal-sub">' + UI("Resumo da mesa") + '</h4>';
     if (j.summary && j.summary.text) {
       html += '<div class="journal-summary">' + esc(j.summary.text).replace(/\n/g, '<br>') +
-        '<span class="journal-meta">— ' + esc(j.summary.authorName || 'Mestre') +
+        '<span class="journal-meta">— ' + esc(j.summary.authorName || UI("Mestre")) +
         (j.summary.updatedAt ? ' · ' + journalDate(j.summary.updatedAt) : '') + '</span></div>';
     } else {
       html += '<p class="muted">' + (master
-        ? 'Nenhum resumo ainda. Escreve o que aconteceu na sessão pra mesa toda ler.'
-        : 'O mestre ainda não escreveu o resumo da mesa.') + '</p>';
+        ? UI("Nenhum resumo ainda. Escreve o que aconteceu na sessão pra mesa toda ler.")
+        : UI("O mestre ainda não escreveu o resumo da mesa.")) + '</p>';
     }
     if (master) {
-      html += '<label>Resumo do mestre<textarea id="hub-journal-summary" maxlength="4000" ' +
-        'placeholder="Ex.: O grupo entrou na cripta, achou a chave de osso e fugiu do guardião…">' +
+      html += '<label>' + UI("Resumo do mestre") + '<textarea id="hub-journal-summary" maxlength="4000" ' +
+        'placeholder="' + UI("Ex.: O grupo entrou na cripta, achou a chave de osso e fugiu do guardião…") + '">' +
         esc(j.summary ? j.summary.text : '') + '</textarea></label>' +
         '<div class="hub-row"><button type="button" class="btn primary" id="hub-journal-save">' +
         'Salvar resumo</button></div>';
     }
     if (!spec) {
       var notas = (j.entries || []).slice().reverse(); // mais nova primeiro
-      html += '<h4 class="journal-sub">Meu diário pessoal 🔒</h4>' +
-        '<p class="muted" style="margin:.2rem 0">Só você lê. Nem o mestre vê suas notas.</p>';
+      html += '<h4 class="journal-sub">' + UI("Meu diário pessoal 🔒") + '</h4>' +
+        '<p class="muted" style="margin:.2rem 0">' + UI("Só você lê. Nem o mestre vê suas notas.") + '</p>';
       html += notas.length ? notas.map(function (e) {
         return '<div class="journal-entry"><p>' + esc(e.text).replace(/\n/g, '<br>') + '</p>' +
           '<span class="journal-meta">' + journalDate(e.createdAt) + '</span>' +
           '<button type="button" class="btn small danger" data-journal-remove="' + esc(e.id) +
-          '">Apagar</button></div>';
-      }).join('') : '<p class="muted">Nenhuma nota sua ainda.</p>';
-      html += '<label>Nova nota<textarea id="hub-journal-note" maxlength="2000" ' +
-        'placeholder="Ex.: Desconfio do taverneiro. Guardar a poção pro chefe."></textarea></label>' +
+          '">' + UI("Apagar") + '</button></div>';
+      }).join('') : '<p class="muted">' + UI("Nenhuma nota sua ainda.") + '</p>';
+      html += '<label>' + UI("Nova nota") + '<textarea id="hub-journal-note" maxlength="2000" ' +
+        'placeholder="' + UI("Ex.: Desconfio do taverneiro. Guardar a poção pro chefe.") + '"></textarea></label>' +
         '<div class="hub-row"><button type="button" class="btn primary" id="hub-journal-add">' +
         'Guardar no meu diário</button></div>';
     }
@@ -3888,8 +3996,8 @@
       html += '<p class="muted" style="margin:.35rem 0">Salvar pista:</p>' +
         st.handouts.map(function (h) {
           return '<div class="library-row"><span class="library-kind">🃏</span>' +
-            '<span class="who"><b>' + esc(h.title || 'Pista') + '</b><span>' +
-            esc(CLUE_KINDS[clueKind(h)]) + '</span></span>' +
+            '<span class="who"><b>' + esc(h.title || UI('Pista')) + '</b><span>' +
+            esc(UI(CLUE_KINDS[clueKind(h)])) + '</span></span>' +
             '<button type="button" class="btn small" data-library-save-handout="' +
             esc(h.id) + '">Salvar</button></div>';
         }).join('');
@@ -5002,7 +5110,7 @@
         '<label>Nota curta<input id="world-region-note" maxlength="300" placeholder="O que se sabe daqui…"></label>' +
         '<label>Pista ligada<select id="world-region-handout"><option value="">Nenhuma</option>' +
         (S().handouts || []).map(function (h) {
-          return '<option value="' + esc(h.id) + '">' + esc(h.title || 'Pista') + '</option>';
+          return '<option value="' + esc(h.id) + '">' + esc(h.title || UI('Pista')) + '</option>';
         }).join('') + '</select></label>' +
         '<div class="hub-row">' + fileBtn('world-region-map-file', 'Mapa da região (opcional)', 'image/*') +
         '<button type="button" class="btn primary" id="world-region-add">Marcar região</button></div>' +
@@ -5093,6 +5201,9 @@
     if (isMaster()) (S().bestiary || []).forEach(function (b) {
       if (bate(b.name)) out.push({ tipo: 'bestiario', id: b.id, icone: '🐉', nome: b.name, sub: 'bestiário (só mestre)' });
     });
+    if (isMaster()) (S().preparedScenes?.scenes || []).forEach(function (scene) {
+      if (bate(scene.name)) out.unshift({ tipo: 'cena', id: scene.id, icone: '▤', nome: scene.name, sub: UI("Cenas prontas") });
+    });
     return out.slice(0, 30);
   }
   function focarNoMapa(x, y) {
@@ -5101,6 +5212,39 @@
     view.y = r.height / 2 - y * view.scale;
     scheduleView();
   }
+  // Read-only navigation to the original collection entry; never activates or spawns.
+  window.FrontiersPrepNavigate = function (kind, id) {
+    if (!isMaster()) return false;
+    if (kind === 'token' || kind === 'prop') {
+      var it = ((kind === 'token' ? S().tokens : S().props) || []).find(function (x) { return x.id === id; });
+      if (!it) return false;
+      focarNoMapa(it.x, it.y);
+      if (kind === 'token') select(it.id); else selectProp(it.id);
+      openDrawer(null);
+      return true;
+    }
+    if (kind === 'clue') {
+      var h = (S().handouts || []).find(function (x) { return x.id === id; });
+      if (!h) return false;
+      $('#handout-pop-body').innerHTML = handoutCard(h);
+      $('#handout-pop').hidden = false;
+      $('#handout-pop-close')?.focus();
+      return true;
+    }
+    var data = kind === 'asset' ? App.account?.()?.library : kind === 'bestiary' ? S().bestiary : null;
+    if (!data?.some(function (x) { return x.id === id; })) return false;
+    if (kind === 'bestiary' && !pluginOn('bestiary')) return false;
+    var attr = kind === 'asset' ? 'data-library-use' : 'data-bestiary-spawn';
+    hubSearch = ''; hubGroup = '';
+    openDrawer('more');
+    var control = $$('[' + attr + ']').find(function (x) { return x.getAttribute(attr) === id; });
+    if (!control) return false;
+    var row = control.closest('.library-row,.ini-row') || control.parentElement;
+    row.tabIndex = -1;
+    row.focus({ preventScroll: true });
+    row.scrollIntoView({ behavior: 'instant', block: 'center' });
+    return true;
+  };
   function buscaResultadosHtml() {
     if (!buscaTexto.trim()) return '<p class="muted">Escreve um nome pra achar na mesa.</p>';
     var res = resultadosBusca();
@@ -5132,7 +5276,9 @@
       b.addEventListener('click', function () {
         var partes = b.getAttribute('data-search-go').split(':');
         var tipo = partes[0], id = partes.slice(1).join(':');
-        if (tipo === 'token') {
+        if (tipo === 'cena') {
+          window.FrontiersPrep?.openScene(id, b);
+        } else if (tipo === 'token') {
           var t = (S().tokens || []).filter(function (x) { return x.id === id; })[0];
           if (t) { focarNoMapa(t.x, t.y); select(t.id); openDrawer(null); }
         } else if (tipo === 'prop') {
@@ -5147,6 +5293,8 @@
         } else if (tipo === 'loja') {
           var i = ((S().shop || {}).items || []).filter(function (x) { return x.id === id; })[0];
           if (i) App.toast('🛒 ' + i.name + ' — ' + i.price + ' na loja, aqui no Mais.');
+        } else if (tipo === 'bestiario') {
+          if (!window.FrontiersPrepNavigate('bestiary', id)) App.toast('Ative o Bestiário para abrir esta criatura.');
         } else App.toast('Achado: fica aqui no Mais, na seção dele.');
       });
     });
@@ -5796,9 +5944,14 @@
       bar.hidden = true; combatKey = ''; rodadaApresentada=null; turnAnnouncement.textContent = '';
       return;
     }
-    var cur = entries[i], next = entries.length > 1 ? entries[(i + 1) % entries.length] : null;
-    var round = ini.round || 1, mine = !isSpectator() && !!cur.ownerId && cur.ownerId === me().id;
-    var currentName = cur.name || UI("Personagem"), nextName = next && (next.name || UI("Personagem"));
+    var cur = entries[i], turns=ini.turns||entries.map(function(e){return {ids:[e.id]};});
+    var turnIndex=turns.findIndex(function(t){return t.ids.indexOf(cur.id)>=0;});
+    var thisTurn=turns[turnIndex], nextTurn=turns.length>1 ? turns[(turnIndex+1)%turns.length] : null;
+    var next=nextTurn&&entries.find(function(e){return e.id===nextTurn.ids[0];});
+    var mine = !isSpectator() && (ini.myTurn === true || (ini.myTurn === undefined &&
+      entries.some(function(e){return (thisTurn?thisTurn.ids:[cur.id]).indexOf(e.id)>=0&&e.ownerId===me().id;})));
+    var round = ini.round || 1;
+    var currentName = thisTurn&&thisTurn.name || cur.name || UI("Personagem"), nextName = next && (nextTurn.name || next.name || UI("Personagem"));
     var key = JSON.stringify([round, ini.turnId]);
     var changed = combatKey !== null && combatKey !== key;
     var abriuRodada=rodadaApresentada!==round;
@@ -5838,12 +5991,18 @@
       ("<form id=\"ready-scene-form\"><label for=\"ready-scene-name\">" + UI("Nome da cena") + "</label>") +
       ("<div class=\"hub-row\"><input id=\"ready-scene-name\" maxlength=\"64\" required placeholder=\"" + UI("Ex.: Taverna da Ponte") + "\">") +
       ("<button type=\"submit\" class=\"btn primary\">" + UI("Salvar montagem atual") + "</button></div>") +
-      ("<label><input type=\"checkbox\" id=\"ready-scene-with-music\"> " + UI("Guardar a fila de música também (abre pausada)") + "</label></form>") +
+      ("<label><input type=\"checkbox\" id=\"ready-scene-with-music\"> " + UI("Vincular a faixa atual da Trilha à cena") + "</label></form>") +
       (dados.canReturn ? ("<button type=\"button\" class=\"btn ghost\" id=\"ready-scene-back\">" + UI("Voltar à montagem anterior") + "</button>") : '') +
       (dados.scenes?.length ? '<ul class="ready-scene-list">' + dados.scenes.map(function (c) {
         return '<li><div><strong>' + esc(c.name) + '</strong><small>' +
           (c.id === dados.activeId ? UI("Nesta mesa · ") : '') + (c.hasMap ? UI("Mapa") : UI("Sem imagem")) + (c.hasTrilha ? UI(" · Trilha") : '') + ' · ' +
           c.tokens + (c.tokens === 1 ? ' token' : ' tokens') + '</small></div>' +
+          '<button type="button" class="btn small ghost" data-ready-scene-music="' + esc(c.id) +
+          '" aria-label="' + esc(UI("Vincular faixa atual a ") + c.name) + '">' + UI("Vincular faixa") + '</button>' +
+          (c.hasTrilha ? '<button type="button" class="btn small ghost" data-ready-scene-unmusic="' + esc(c.id) +
+            '" aria-label="' + esc(UI("Desvincular faixa de ") + c.name) + '">' + UI("Desvincular faixa") + '</button>' : '') +
+          (window.FrontiersPrep ? '<button type="button" class="btn small ghost" data-ready-scene-preview="' + esc(c.id) +
+            '" aria-label="' + esc(window.FrontiersPrep.previewLabel(c.name)) + '">' + esc(window.FrontiersPrep.previewLabel()) + '</button>' : '') +
           '<button type="button" class="btn small" data-ready-scene-open="' + esc(c.id) +
           '" aria-label="' + esc(UI("Abrir ") + c.name) + ("\">" + UI("Abrir") + "</button>") +
           '<button type="button" class="btn small ghost" data-ready-scene-remove="' + esc(c.id) +
@@ -5881,6 +6040,16 @@
         var c = dados.scenes.find(function (z) { return z.id === b.dataset.readySceneOpen; });
         if (c && confirm('Abrir "' + c.name + '" para a mesa inteira? A montagem atual ficará em Voltar.'))
           run('scene.open', { id: c.id }, 'Cena aberta para a mesa.');
+      });
+    });
+    $$('[data-ready-scene-music]', sec).forEach(function (b) {
+      b.addEventListener('click', function () {
+        run('scene.music', { id: b.dataset.readySceneMusic }, UI("Faixa atual vinculada. A fila da mesa não mudou."));
+      });
+    });
+    $$('[data-ready-scene-unmusic]', sec).forEach(function (b) {
+      b.addEventListener('click', function () {
+        run('scene.music', { id: b.dataset.readySceneUnmusic, remove: true }, UI("Faixa desvinculada. A fila da mesa não mudou."));
       });
     });
     on('ready-scene-back', 'click', function () {
@@ -6106,42 +6275,42 @@
     // cartas de pista
     var handouts = st.handouts || [];
     var jogadores = members().filter(function (m) { return ['mestre', 'master', 'host', 'gm'].indexOf(m.role) < 0; });
-    html += '<section class="hub-section"><h3>Cartas de pista</h3>';
+    html += '<section class="hub-section"><h3>' + UI("Cartas de pista") + '</h3>';
     if (handouts.length) {
       html += handouts.map(function (h) {
         var todos = h.revealedTo === 'todos';
         var quem = Array.isArray(h.revealedTo) ? h.revealedTo : [];
-        var status = !master ? 'toque para ver'
-          : todos ? 'revelada para todos'
-          : quem.length ? 'só ' + quem.map(function (id) { return memberName(id) || 'alguém'; }).join(', ')
-          : 'escondida';
+        var status = !master ? UI("toque para ver")
+          : todos ? UI("revelada para todos")
+          : quem.length ? UI("só ") + quem.map(function (id) { return memberName(id) || UI("alguém"); }).join(', ')
+          : UI("escondida");
         return '<div class="handout-row">' + (h.image ? '<img src="' + esc(h.image) + '" alt="">' : '') +
-          '<span class="who"><b>' + esc(h.title || 'Pista') + '</b><span>' +
-          esc(CLUE_KINDS[clueKind(h)]) + ' · ' + esc(status) + '</span></span>' +
-          '<button type="button" class="btn small" data-handout-view="' + esc(h.id) + '">Ver</button>' +
-          (master ? '<button type="button" class="btn small danger" data-handout-remove="' + esc(h.id) + '">Apagar</button>' : '') +
+          '<span class="who"><b>' + esc(h.title || UI("Pista")) + '</b><span>' +
+          esc(UI(CLUE_KINDS[clueKind(h)])) + ' · ' + esc(status) + '</span></span>' +
+          '<button type="button" class="btn small" data-handout-view="' + esc(h.id) + '">' + UI("Ver") + '</button>' +
+          (master ? '<button type="button" class="btn small danger" data-handout-remove="' + esc(h.id) + '">' + UI("Apagar") + '</button>' : '') +
           (master && !todos
-            ? '<span class="handout-reveal"><select data-handout-to="' + esc(h.id) + '" aria-label="Revelar para">' +
-              '<option value="todos">Todos</option>' +
-              jogadores.map(function (m) { return '<option value="' + esc(m.id) + '">Só ' + esc(m.name) + '</option>'; }).join('') +
-              '</select><button type="button" class="btn small primary" data-handout-reveal="' + esc(h.id) + '">Revelar</button></span>'
+            ? '<span class="handout-reveal"><select data-handout-to="' + esc(h.id) + '" aria-label="' + UI("Revelar para") + '">' +
+              '<option value="todos">' + UI("Todos") + '</option>' +
+              jogadores.map(function (m) { return '<option value="' + esc(m.id) + '">' + UI("Só ") + esc(m.name) + '</option>'; }).join('') +
+              '</select><button type="button" class="btn small primary" data-handout-reveal="' + esc(h.id) + '">' + UI("Revelar") + '</button></span>'
             : '') +
           '</div>';
       }).join('');
-    } else html += '<p class="muted">Nenhuma carta de pista ainda.</p>';
+    } else html += '<p class="muted">' + UI("Nenhuma carta de pista ainda.") + '</p>';
     if (master) {
-      html += '<label>Tipo da carta<select id="hub-handout-kind">' +
+      html += '<label>' + UI("Tipo da carta") + '<select id="hub-handout-kind">' +
         Object.keys(CLUE_KINDS).map(function (k) {
-          return '<option value="' + k + '">' + CLUE_KINDS[k] + '</option>';
+          return '<option value="' + k + '">' + UI(CLUE_KINDS[k]) + '</option>';
         }).join('') + '</select></label>' +
-        '<label>Título<input id="hub-handout-title" maxlength="80" placeholder="Ex.: Carta rasgada"></label>' +
-        '<label>Texto<textarea id="hub-handout-text" maxlength="2000" placeholder="O que os jogadores vão ler… No celular, uma fala por linha."></textarea></label>' +
-        '<label>Revelar para<select id="hub-handout-to"><option value="todos">Todos</option>' +
-        jogadores.map(function (m) { return '<option value="' + esc(m.id) + '">Só ' + esc(m.name) + '</option>'; }).join('') +
+        '<label>' + UI("Título") + '<input id="hub-handout-title" maxlength="80" placeholder="' + UI("Ex.: Carta rasgada") + '"></label>' +
+        '<label>' + UI("Texto") + '<textarea id="hub-handout-text" maxlength="2000" placeholder="' + UI("O que os jogadores vão ler… No celular, uma fala por linha.") + '"></textarea></label>' +
+        '<label>' + UI("Revelar para") + '<select id="hub-handout-to"><option value="todos">' + UI("Todos") + '</option>' +
+        jogadores.map(function (m) { return '<option value="' + esc(m.id) + '">' + UI("Só ") + esc(m.name) + '</option>'; }).join('') +
         '</select></label>' +
-        '<div class="hub-row">' + fileBtn('hub-handout-file', 'Imagem da pista', 'image/*') +
-        '<button type="button" class="btn" id="hub-handout-add">Guardar escondida</button>' +
-        '<button type="button" class="btn primary" id="hub-handout-add-reveal">Criar e revelar</button></div>';
+        '<div class="hub-row">' + fileBtn('hub-handout-file', UI("Imagem da pista"), 'image/*') +
+        '<button type="button" class="btn" id="hub-handout-add">' + UI("Guardar escondida") + '</button>' +
+        '<button type="button" class="btn primary" id="hub-handout-add-reveal">' + UI("Criar e revelar") + '</button></div>';
     }
     html += '</section>';
 
@@ -6789,7 +6958,11 @@
       b.addEventListener('click', function () {
         var id = b.getAttribute('data-handout-reveal');
         var sel = document.querySelector('[data-handout-to="' + id + '"]');
-        App.act('handout.reveal', { id: id, handoutId: id, to: sel ? sel.value : 'todos' },
+        var to=sel?sel.value:'';
+        if(!to)return;
+        if(to==='todos' && !confirm(document.documentElement.lang==='en' ?
+          'Reveal this clue to the entire table?' : 'Revelar esta pista para a mesa toda?'))return;
+        App.act('handout.reveal', { id: id, handoutId: id, to: to },
           'Não consegui revelar a pista.')
           .catch(function () {});
       });
@@ -6797,19 +6970,19 @@
     $$('[data-handout-remove]').forEach(function (b) {
       b.addEventListener('click', function () {
         var id = b.getAttribute('data-handout-remove');
-        App.act('handout.remove', { id: id, handoutId: id }, 'Não consegui apagar a pista.')
+        App.act('handout.remove', { id: id, handoutId: id }, UI("Não consegui apagar a pista."))
           .catch(function () {});
       });
     });
     on('hub-handout-file', 'change', async function (ev) {
       var f = ev.target.files[0]; if (!f) return;
-      try { pendingHandoutImage = await readImage(f, 1200, .85); App.toast('Imagem da pista pronta ✓'); }
+      try { pendingHandoutImage = await readImage(f, 1200, .85); App.toast(UI("Imagem da pista pronta ✓")); }
       catch (e) { App.toast('Não consegui ler essa imagem.'); }
     });
     function addHandout(revealNow) {
       var title = ($('#hub-handout-title').value || '').trim();
       var text = ($('#hub-handout-text').value || '').trim();
-      if (!title && !text && !pendingHandoutImage) { App.toast('Escreve um título ou texto pra pista.'); return; }
+      if (!title && !text && !pendingHandoutImage) { App.toast(UI("Escreve um título ou texto pra pista.")); return; }
       var to = ($('#hub-handout-to') || {}).value || 'todos';
       App.api('handout.add', {
         kind: ($('#hub-handout-kind') || {}).value || 'documento',
@@ -7721,12 +7894,23 @@
           $('#table').hidden || document.querySelector('dialog[open]') ||
           document.body.classList.contains('dados-aberto') ||
           ev.target.closest?.('input,textarea,select,[contenteditable]:not([contenteditable=false])')) return;
-      var id = {Digit1:'map',Digit2:'sheet',Digit3:'dice',Digit4:'initiative',Digit5:'chat',Digit6:'more'}[ev.code];
+      var localKeys=window.FrontiersDesk?.shortcut;
+      var id = localKeys ? localKeys(ev.code) : {Digit1:'map',Digit2:'sheet',Digit3:'dice',Digit4:'initiative',Digit5:'chat',Digit6:'more'}[ev.code];
       var b = id && $('#nav-' + id);
       if (!b || !b.getClientRects().length || b.disabled) return;
       ev.preventDefault(); b.click();
     });
-    window.addEventListener('frontiers:language', function () { if (App.state()) { renderTop(); combatMarkup = null; renderCombatBar(); if (!$('#drawer-more').hidden) buildHub(true); if (!$('#drawer-initiative').hidden) renderInitiative(true); } });
+    window.addEventListener('frontiers:language', function () {
+      if (!App.state()) return;
+      renderTop(); renderConditionPanel();
+      var clueBadge = $('#handout-pop-body .clue-kind');
+      var article = clueBadge && clueBadge.closest('.clue-card');
+      var key = article && Object.keys(CLUE_KINDS).find(function (k) { return article.classList.contains('clue-' + k); });
+      if (key) clueBadge.textContent = UI(CLUE_KINDS[key]);
+      combatMarkup = null; renderCombatBar();
+      if (!$('#drawer-more').hidden) buildHub(true);
+      if (!$('#drawer-initiative').hidden) renderInitiative(true);
+    });
     on('nav-plugins', 'click', function () {
       if (!isMaster()) { App.toast('Só o mestre pode configurar os plugins desta mesa.'); return; }
       hubSearch = '';
@@ -7756,6 +7940,7 @@
       var r = $('#stage').getBoundingClientRect(); zoomAt(r.width / 2, r.height / 2, 0.77);
     });
     $('#room-chip').addEventListener('click', function () {
+      if (S().entry?.inviteOnly) { window.FrontiersAccess?.openOrExplain(); return; }
       App.copyText(location.origin + '/sala/' + App.roomCode(), 'Link copiado! Manda pra galera.');
     });
     $('#music-mute').addEventListener('click', function () {
@@ -7942,5 +8127,8 @@
     render();
   }
 
-  window.Mesa = { mount: mount, fit: fitView };
+  window.Mesa = { mount: mount, fit: fitView, placement:function(){
+    var point = centerWorld();
+    return {x:point.x,y:point.y,maxX:world.w,maxY:world.h};
+  } };
 })();

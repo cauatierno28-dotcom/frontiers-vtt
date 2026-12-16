@@ -1,0 +1,29 @@
+.mesa-preparo-dialog{width:min(92vw,38rem);max-height:85dvh;color:#f5eafa;background:#1b1630;border:1px solid #9e819f;border-radius:1rem;padding:0;overflow:auto}
+.mesa-preparo-dialog::backdrop{background:#0a0711c9}
+.mesa-preparo-dialog header{display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:.85rem 1rem;border-bottom:1px solid #695076}
+.mesa-preparo-dialog h2{font-size:1.28rem;margin:0;overflow-wrap:anywhere}
+.mesa-preparo-dialog .btn{min-height:44px}
+.mesa-preparo-body{display:grid;gap:.65rem;padding:1rem;overflow-wrap:anywhere}
+.mesa-preparo-body :is(p,ul){margin:0}
+.mesa-preparo-body form{display:grid;gap:.6rem}
+.mesa-preparo-body :is(input:not([type=checkbox]),select){width:100%;min-height:44px}
+.mesa-preparo-preview{width:100%;max-height:39dvh;object-fit:contain;background:#100d1c;border-radius:.5rem}
+.mesa-preparo-status{margin:.3rem 1rem .9rem;color:#ffe5ae}
+.mesa-preparo-status:empty{display:none}
+.mesa-preparo-checklist{list-style:none;padding:0}
+.mesa-preparo-checklist label{display:flex;align-items:center;min-height:44px;gap:.7rem;padding:.25rem .35rem}
+.mesa-preparo-checklist input{min-width:1rem}
+@media(max-width:420px){.ready-scene-list li{flex-wrap:wrap}}
+.mesa-preparo-tiles { display:flex;gap:.45rem;flex-wrap:wrap; }
+.mesa-preparo-tiles button { overflow-wrap:anywhere;white-space:normal; }
+.mesa-preparo-tiles button[aria-pressed=true] { outline:1px solid currentColor; }
+.mesa-preparo-filters,.mesa-preparo-rows,.mesa-preparo-links {display:grid;gap:.55rem;min-width:0;}
+.mesa-preparo-filters {grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));align-items:end;}
+.mesa-preparo-entry { display:grid;gap:.4rem;padding:.65rem;border:1px solid #7870ae60;border-radius:.6rem;min-width:0;overflow-wrap:anywhere; }
+.mesa-preparo-entry p {margin:0;}
+.mesa-preparo-entry small { color:var(--muted,#aea9c9); }
+.mesa-preparo-dialog form.mesa-preparo-tags {grid-template-columns:minmax(0,1fr) auto;align-items:end;}
+.mesa-preparo-dialog .mesa-preparo-tick {display:flex;align-items:center;gap:.5rem;}
+.mesa-preparo-dialog input[type=checkbox] {width:auto;min-height:0;flex:none;}
+.mesa-preparo-note { white-space:pre-wrap; }
+#handout-pop-close { z-index: 2; }

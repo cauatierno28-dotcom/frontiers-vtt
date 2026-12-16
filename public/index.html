@@ -13,30 +13,37 @@
 <meta property="og:image" content="https://frontiers-vtt-production.up.railway.app/art/frontiers-preview.webp">
 <script>if (/^\/sala\//.test(location.pathname)) document.documentElement.classList.add('invite-route');</script>
 <title>Frontiers VTT | Mesa virtual para RPG on-line</title>
+<link rel="stylesheet" href="/css/sala-wizard.css?v=109">
+<link rel="stylesheet" href="/css/sala-acesso.css?v=109">
+<link rel="stylesheet" href="/css/mesa-mestria.css?v=109">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/art/selo-frontiers.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/css/app.css?v=96">
+<link rel="stylesheet" href="/css/app.css?v=109">
 <link rel="stylesheet" href="/css/atalhos.css?v=1">
 <link rel="stylesheet" href="/css/fog-tools.css?v=96">
 <link rel="stylesheet" href="/css/mapas-importar.css?v=977">
 <link rel="stylesheet" href="/css/scrawl-painel.css?v=977">
 <link rel="stylesheet" href="/css/vfx-moldes.css?v=3">
 <link rel="stylesheet" href="/css/poderes.css?v=4">
-<link rel="stylesheet" href="/css/estudio-vtt.css?v=5">
+<link rel="stylesheet" href="/css/estudio-vtt.css?v=109">
 <link rel="stylesheet" href="/css/perfil.css?v=981">
 <link rel="stylesheet" href="/css/mobile.css?v=99">
 <link rel="stylesheet" href="/css/ficha.css?v=2">
 <link rel="stylesheet" href="/css/dados.css?v=7">
-<link rel="stylesheet" href="/css/trilha.css?v=1">
+<link rel="stylesheet" href="/css/trilha.css?v=109">
 <link rel="stylesheet" href="/css/horizonte.css?v=100">
 <link rel="stylesheet" href="/css/horizonte-luz.css?v=101">
 <link rel="stylesheet" href="/css/mesa-astral.css?v=102">
 <link rel="stylesheet" href="/css/mesa-constelacao.css?v=103">
 <link rel="stylesheet" href="/css/mesa-vinhetas.css?v=104">
 <link rel="stylesheet" href="/css/frontiers-105.css?v=106">
+<link rel="stylesheet" href="/css/mesa-fluxo.css?v=109">
 <link rel="stylesheet" href="/css/comunidade.css?v=106">
-<script src="/js/idioma.js?v=106" defer></script>
+<script src="/js/idioma.js?v=109" defer></script>
 <script src="/js/horizonte-luz.js?v=101" defer></script>
+<link rel="stylesheet" href="/css/documentos-pdf.css?v=109">
+<link rel="stylesheet" href="/css/mesa-preparo.css?v=109">
+<link rel="stylesheet" href="/css/backup-portatil.css?v=109">
 </head>
 <body>
 
@@ -86,14 +93,74 @@
         <span class="path-sub">Monte a sessão e envie o convite pro grupo.</span>
       </button>
       <form class="path-body" id="form-create" hidden>
-        <label>Seu nome<input name="player" autocomplete="nickname" maxlength="40" placeholder="Como te chamam na mesa?" required></label>
-        <label>Nome da sala <em>(opcional)</em><input name="room" maxlength="60" placeholder="Ex.: Mesa dos amigos"></label>
-        <button class="btn primary" type="submit">Criar e entrar como mestre</button>
+        <div class="room-wizard-main" id="room-wizard-main">
+          <div class="room-wizard-intro">
+            <p class="room-wizard-kicker" data-wiz="blueprint">GUIA DE CRIAÇÃO</p>
+            <h3 data-wiz="title">Monte sua mesa</h3>
+            <p data-wiz="intro">Comece com uma sugestão ou preencha do seu jeito. Nada é publicado por padrão.</p>
+          </div>
+          <div class="room-wizard-presets" role="group" aria-label="Sugestões de mesa" data-wiz-aria="suggestions">
+            <button type="button" class="btn room-preset" data-room-preset="campaign"><b data-wiz="campaign">Campanha</b><small data-wiz="campaignHint">Uma história contínua</small></button>
+            <button type="button" class="btn room-preset" data-room-preset="oneshot"><b data-wiz="oneshot">One-shot</b><small data-wiz="oneshotHint">Uma aventura em uma sessão</small></button>
+            <button type="button" class="btn room-preset" data-room-preset="custom"><b data-wiz="custom">Sistema próprio</b><small data-wiz="customHint">Registre as regras do seu grupo</small></button>
+          </div>
+          <fieldset class="room-wizard-card">
+            <legend><span aria-hidden="true">01</span> <b data-wiz="identity">Identidade</b></legend>
+            <div class="room-wizard-grid">
+              <label><span data-wiz="host">Seu nome</span><input name="player" autocomplete="nickname" maxlength="40" placeholder="Como te chamam na mesa?" data-wiz-placeholder="hostPlaceholder" required></label>
+              <label><span data-wiz="name">Nome da sala</span><input name="room" maxlength="60" placeholder="Ex.: O Observatório do Eclipse" data-wiz-placeholder="roomPlaceholder"></label>
+              <label><span data-wiz="type">Tipo de mesa</span><select name="kind">
+                <option value="campaign" data-wiz="campaign">Campanha</option><option value="oneshot" data-wiz="oneshot">One-shot</option>
+                <option value="minicampaign" data-wiz="mini">Minicampanha</option><option value="test" data-wiz="test">Mesa de teste</option>
+                <option value="other" data-wiz="other">Outro</option>
+              </select></label>
+              <label><span data-wiz="system">Sistema de RPG</span><select name="system" aria-describedby="room-system-note">
+                <option value="open" data-wiz="open">Livre / sem sistema fixo</option><option value="dnd5e">D&amp;D 5e</option>
+                <option value="tormenta20">Tormenta20</option><option value="ordem">Ordem Paranormal RPG</option>
+                <option value="pathfinder2e">Pathfinder 2e</option><option value="custom" data-wiz="custom">Sistema próprio</option>
+              </select></label>
+              <label id="room-custom-system" hidden><span data-wiz="customName">Nome do sistema próprio</span><input name="customSystem" maxlength="48" placeholder="Ex.: Ecos de Niflheim" data-wiz-placeholder="systemPlaceholder" disabled></label>
+            </div>
+            <p class="muted" id="room-system-note" data-wiz="systemNote">A escolha é só um rótulo. Fichas e regras continuam nas mãos do grupo, sem automação específica do sistema.</p>
+          </fieldset>
+          <fieldset class="room-wizard-card">
+            <legend><span aria-hidden="true">02</span> <b data-wiz="visibility">Quem pode encontrar</b></legend>
+            <div class="room-visibility-options">
+              <label class="room-choice"><input type="radio" name="visibility" value="invite" checked><span><b data-wiz="invite">Só por convite</b><small data-wiz="inviteNote">Não aparece nas mesas públicas. Qualquer pessoa com o link ou código pode entrar; compartilhe só com seu grupo.</small></span></label>
+              <label class="room-choice"><input type="radio" name="visibility" value="public"><span><b data-wiz="public">Listar em Mesas públicas</b><small data-wiz="publicNote">Qualquer pessoa pode ver a ficha de divulgação e entrar pela lista se houver vaga.</small></span></label>
+            </div>
+            <label class="room-confirm"><input type="checkbox" name="gmApproval"><span><b data-wiz="approval">Pedir aprovação do mestre para novas entradas</b><small data-wiz="approvalNote">Jogadores e espectadores aguardam autorização antes de acessar a mesa.</small></span></label>
+            <div id="room-public-fields" hidden>
+              <label><span data-wiz="description">Descrição pública</span><textarea name="description" rows="2" maxlength="300" placeholder="Ex.: Investigação e fantasia sombria; iniciantes bem-vindos" data-wiz-placeholder="descriptionPlaceholder" disabled></textarea></label>
+              <label class="room-confirm"><input type="checkbox" name="confirmPublic" disabled><span data-wiz="publishAck">Quero publicar o nome da mesa, sistema, tipo, descrição, tags, capa e link de entrada, quando preenchidos.</span></label>
+              <p class="muted" data-wiz="visibilityNote">A lista não mostra seu e-mail, nome do jogador nem documentos, mas as pessoas que entrarem terão o acesso normal de jogador.</p>
+            </div>
+          </fieldset>
+          <details class="room-wizard-details">
+            <summary data-wiz="extras">Capa, tags e livro de regras (opcionais)</summary>
+            <div class="room-wizard-grid">
+              <label><span data-wiz="tags">Tags da mesa</span><input name="tags" maxlength="92" placeholder="Ex.: exploração, terror, iniciantes" data-wiz-placeholder="tagsPlaceholder"><small data-wiz="tagsNote">Até 4 tags separadas por vírgula, com até 22 caracteres cada.</small></label>
+              <label><span data-wiz="cover">Capa da mesa</span><input type="file" name="cover" accept="image/png,image/jpeg,image/webp" aria-describedby="room-cover-status"><small data-wiz="coverNote">PNG, JPG ou WebP, até 12 MB. A capa é reduzida no aparelho.</small></label>
+              <div id="room-cover-preview" hidden><img alt="Prévia da capa" data-wiz-alt="coverPreview" width="640" height="360"><button type="button" class="btn ghost" id="room-remove-cover" data-wiz="removeCover">Remover capa</button></div>
+              <div class="room-book-input">
+                <label><span data-wiz="book">Livro de regras em PDF</span><input type="file" name="rulebook" accept="application/pdf,.pdf" aria-describedby="room-book-note"></label>
+                <small id="room-book-note" data-wiz="bookNote">Enviado depois de criar. Só escolha um PDF que você pode compartilhar: ele ficará disponível ao mestre e aos jogadores desta mesa.</small>
+                <label class="room-confirm" id="room-book-confirm" hidden><input type="checkbox" name="confirmBook" disabled><span data-wiz="bookAck">Tenho permissão para compartilhar este livro com os jogadores.</span></label>
+              </div>
+            </div>
+          </details>
+          <p id="room-cover-status" class="muted" role="status"></p>
+          <p id="room-create-status" role="alert" hidden></p>
+          <button class="btn primary room-create-primary" type="submit" data-wiz="create">Criar mesa</button>
+        </div>
         <div class="created" id="created-box" hidden>
-          <p>Sala criada! Compartilha:</p>
+          <p>Sala criada! Compartilha:</p><p id="created-visibility" class="muted"></p>
+          <p id="created-book-status" role="status" hidden></p>
+          <button type="button" class="btn" id="created-book-retry" data-wiz="retryBook" hidden>Tentar enviar o PDF de novo</button>
           <div class="copy-row"><code id="created-link"></code><button type="button" class="btn small" data-copy="link">Copiar link</button></div>
           <div class="copy-row"><code id="created-code" class="big-code"></code><button type="button" class="btn small" data-copy="code">Copiar código</button></div>
           <button type="button" class="btn primary" id="created-enter">Entrar na mesa</button>
+          <button type="button" class="btn ghost" id="created-new" data-wiz="another">Criar outra mesa</button>
         </div>
       </form>
     </article>
@@ -552,8 +619,11 @@
   <header><p>FRONTIERS · CONTA</p><h2 id="profile-title">Meu perfil</h2><button type="button" class="btn profile-close" aria-label="Fechar perfil">×</button></header>
   <div id="profile-content"></div><p role="status" aria-live="polite" id="profile-status"></p>
 </dialog>
-<script src="/js/app.js?v=106" defer></script>
-<script src="/js/perfil.js?v=106" defer></script>
+<script src="/js/sala-wizard.js?v=109" defer></script>
+<script src="/js/app.js?v=109" defer></script>
+<script src="/js/sala-acesso.js?v=109" defer></script>
+<script src="/js/mesa-mestria.js?v=109" defer></script>
+<script src="/js/perfil.js?v=109" defer></script>
 <script src="/js/comunidade.js?v=106" defer></script>
 <script src="/js/assets.js?v=3" defer></script>
 <script src="/js/qr.js?v=1" defer></script>
@@ -564,9 +634,9 @@
 <script src="/js/poderes-materiais.js?v=1" defer></script>
 <script src="/js/poderes-motor.js?v=3" defer></script>
 <script src="/js/poderes-som.js?v=1" defer></script>
-<script src="/js/poderes.js?v=106" defer></script>
-<script src="/js/mesa.js?v=106" defer></script>
-<script src="/js/ficha.js?v=106" defer></script>
+<script src="/js/poderes.js?v=109" defer></script>
+<script src="/js/mesa.js?v=109" defer></script>
+<script src="/js/ficha.js?v=109" defer></script>
 <script src="/js/dados-classicos.js?v=1" defer></script>
 <script src="/js/dados-especiais.js?v=1" defer></script>
 <script src="/js/dados-materiais.js?v=2" defer></script>
@@ -574,7 +644,7 @@
 <script src="/js/dados3d.js?v=8" defer></script>
 <script src="/js/dados-fisica.js?v=11" defer></script>
 <script src="/js/dados.js?v=106" defer></script>
-<script src="/js/trilha.js?v=105" defer></script>
+<script src="/js/trilha.js?v=109" defer></script>
 <script src="/js/medir-dados.js?v=106" defer></script>
 <dialog id="mapas-importar" aria-labelledby="mapas-titulo">
   <header><h2 id="mapas-titulo">Importar e alinhar mapa</h2>
@@ -613,5 +683,9 @@
 </dialog>
 <script src="/js/scrawl-painel.js?v=106" defer></script>
 <script type="module" src="/js/mapas-ui.mjs?v=106"></script>
+<script defer src="/js/documentos-pdf.js?v=109"></script>
+<script src="/js/mesa-fluxo.js?v=109" defer></script>
+<script defer src="/js/mesa-preparo.js?v=109"></script>
+<script defer src="/js/backup-portatil.js?v=109"></script>
 </body>
 </html>

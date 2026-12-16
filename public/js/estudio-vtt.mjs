@@ -25,7 +25,7 @@ export function compileStudio(scene,playback=false){
 }
 // The preview uses three grid cells. The map replaces this with the actual origin and target.
 const previewScene=recipe=>recipe?fitCastToBoard(recipe,{x:0,y:0},{x:3,y:0},1):null;
-function fixture(canvas,recipe,t){
+function fixture(canvas,recipe,t,quality){
  const rect=canvas.getBoundingClientRect(),w=rect.width||330,h=rect.height||124,px=Math.min(devicePixelRatio||1,1.5),c=canvas.getContext('2d');
  if(canvas.width!==Math.round(w*px)||canvas.height!==Math.round(h*px)){canvas.width=Math.round(w*px);canvas.height=Math.round(h*px);}
  c.setTransform(px,0,0,px,0,0);c.clearRect(0,0,w,h);
@@ -34,7 +34,7 @@ function fixture(canvas,recipe,t){
  c.strokeStyle='#decbf95c';c.fillStyle='#241830';c.lineWidth=1;
  for(const p of [a,b]){c.beginPath();c.arc(p.x,p.y,9,0,Math.PI*2);c.fill();c.stroke();}
  if(recipe){
-   drawStudio(c,recipe,{points:recipe.form==='EU'?[a]:recipe.form==='FOCO'?[b]:[a,b],radius:Math.min(h*.47,62),elapsed:t,quality:mobile.matches?'normal':'high',alpha:1,reduced:reduced.matches});
+   drawStudio(c,recipe,{points:recipe.form==='EU'?[a]:recipe.form==='FOCO'?[b]:[a,b],radius:Math.min(h*.47,62),elapsed:t,quality:quality||(mobile.matches?'normal':'high'),alpha:1,reduced:reduced.matches});
  }
  c.restore();
 }
@@ -69,7 +69,7 @@ function mount(root,bridge){
  actions.append(gen,example);form.append(input,actions,promptGuide);
  const cap=h('p','pw-muted',UI("Verificando a sessão…"));
  const plate=h('div','pw-plate pw-studio-plate'),canvas=h('canvas');canvas.setAttribute('aria-label',UI("Prévia privada da magia"));
- const replay=button(UI("▶ Repetir"),()=>play());replay.disabled=!state.recipe;
+ const replay=button(UI("Repetir prévia privada"),()=>play());replay.disabled=!state.recipe;
  plate.append(canvas,replay);
  const title=h('h4','pw-studio-name',UI("Prévia privada"));
  const info=h('p','pw-muted',UI("A prévia aparece aqui e não é enviada pra ninguém."));
@@ -84,6 +84,67 @@ function mount(root,bridge){
  });
  tools.append(to,use,save);
  const saved=h('select');saved.setAttribute('aria-label',UI("Receitas do Estúdio guardadas"));
+ const english=()=>window.FrontiersIdioma?.lang?.()==='en';
+ const pt=(a,b)=>english()?b:a;
+ const tokenPanel=h('details','pw-token-favs');
+ const tokenHeading=h('summary','',pt('Favoritos do personagem','Character favorites'));
+ const tokenCaption=h('p','pw-muted');
+ const tokenSaved=h('select');tokenSaved.setAttribute('aria-label',pt('Favoritos do personagem','Character favorites'));
+ const tokenStar=button(pt('★ Favoritar neste token','★ Star for this token'),()=>toggleTokenFavorite());
+ const tokenRow=h('div','pw-row');tokenRow.append(tokenStar);
+ tokenPanel.append(tokenHeading,tokenCaption,tokenSaved,tokenRow);
+ const tokenKey='fvtt:studio-character:'+state.id;
+ let tokens={};
+ try{
+   const raw=JSON.parse(localStorage.getItem(tokenKey)||'{}');
+   if(raw&&typeof raw==='object')for(const k of Object.keys(raw).slice(0,24)){
+     if(!Array.isArray(raw[k])||!/^t:[\w-]{1,80}$/.test(k))continue;
+     tokens[k]=raw[k].slice(0,12).flatMap(r=>{try{return [readScene(r)];}catch{return [];}});
+   }
+ }catch(_){}
+ let lastToken=null;
+ function tokenPick(){
+   const chosen=bridge.favoriteToken?.();
+   return chosen&&/^[\w-]{1,80}$/.test(chosen.id)?chosen:null;
+ }
+ function paintTokenFavs(){
+   const token=tokenPick();
+   lastToken=token?.id||null;
+   const entries=token?tokens['t:'+token.id]||[]:[];
+   tokenCaption.textContent=token?
+       String(token.name||pt('Token','Token')).slice(0,90)+' · '+pt('Só neste navegador','This browser only'):
+       pt('Selecione um token seu no mapa primeiro.','Select a token you control on the map first.');
+   tokenSaved.replaceChildren(new Option(pt('Escolher um favorito…','Choose a favorite…'),''));
+   for(const [i,r] of entries.entries())tokenSaved.append(new Option(r.name,String(i)));
+   tokenSaved.disabled=!entries.length;
+   const marked=!!state.recipe&&entries.some(x=>x.name===state.recipe.name);
+   tokenStar.textContent=marked?pt('Remover dos favoritos do token','Remove token favorite'):pt('★ Favoritar neste token','★ Star for this token');
+   tokenStar.setAttribute('aria-pressed',String(marked));
+   tokenStar.disabled=!token||!state.recipe||state.pendingIdea;
+ }
+ function toggleTokenFavorite(){
+   const token=tokenPick();if(!token||!state.recipe||state.pendingIdea)return;
+   const k='t:'+token.id, before=tokens[k]||[];
+   const marked=before.find(x=>x.name===state.recipe.name);
+   if(!Object.hasOwn(tokens,k)&&Object.keys(tokens).length>=24){notice(pt('Há 24 personagens com favoritos neste navegador. Remova favoritos de um deles.','This browser has favorites for 24 characters. Remove one character’s favorites first.'));return;}
+   if(!marked&&before.length>=12){notice(pt('Este token já tem 12 favoritos. Remova um antes de adicionar.','This token already has 12 favorites. Remove one before adding.'));return;}
+   const after=marked?before.filter(x=>x.name!==state.recipe.name):[state.recipe,...before];
+   const candidate={...tokens};if(after.length)candidate[k]=after;else delete candidate[k];
+   try{localStorage.setItem(tokenKey,JSON.stringify(candidate));tokens=candidate;paintTokenFavs();}
+   catch(_){notice(pt('Não consegui guardar o favorito neste navegador.','Could not save this favorite in the browser.'));}
+ }
+ tokenSaved.addEventListener('change',()=>{
+   const token=tokenPick();
+   if(token?.id!==lastToken){paintTokenFavs();return;}
+   const recipe=token&&tokenSaved.value!==''&&tokens['t:'+token.id]?.[Number(tokenSaved.value)];
+   if(recipe)setRecipe(recipe,pt('Favorito do personagem','Character favorite'),true);
+ });
+ const followToken=e=>{
+   if(!e.target.closest?.('#stage')||section.closest('[hidden]'))return;
+   requestAnimationFrame(()=>{if(section.isConnected&&(tokenPick()?.id||null)!==lastToken)paintTokenFavs();});
+ };
+ d.addEventListener('pointerup',followToken);
+
  const feedback=h('p','pw-muted');feedback.role='status';feedback.setAttribute('aria-live','polite');
  const library=h('section','pw-studio-library');
  const libraryTitle=h('h4','pw-studio-name',UI("Meus efeitos e efeitos da mesa"));
@@ -109,7 +170,7 @@ function mount(root,bridge){
  });
  libTools.append(loadEffect,saveTable,publish,confirmPublish,remove);
  library.append(libraryTitle,libraryScope,picker,libStatus,libTools,pubNotice);
- section.append(header,form,cap,title,plate,info,tools,saved,library,feedback);root.replaceChildren(section);
+ section.append(header,form,cap,title,plate,info,tools,saved,tokenPanel,library,feedback);root.replaceChildren(section);
  let libraries={table:[],personal:[]},libSeq=0,libBusy=false;
  function currentEntry(){return libraries[libraryScope.value].find(e=>e.id===picker.value);}
  function libButtons(){
@@ -161,17 +222,18 @@ function mount(root,bridge){
  window.addEventListener('frontiers:studio-library',libUpdate);
  const offAccount=App.onAccount?.(libUpdate);
 
- mounted={root,section,key:state.id,raf:0,refreshLibrary:fetchLibrary,cleanup(){window.removeEventListener('frontiers:studio-library',libUpdate);offAccount?.();}};
+ mounted={root,section,key:state.id,raf:0,refreshLibrary(){paintTokenFavs();fetchLibrary();},cleanup(){d.removeEventListener("pointerup",followToken);window.removeEventListener('frontiers:studio-library',libUpdate);offAccount?.();}};
  function notice(s){feedback.textContent=s;}
  function savedList(){saved.replaceChildren(new Option(UI("Receitas guardadas neste navegador…"),''));state.saved.forEach((r,i)=>saved.append(new Option(r.name,String(i))));saved.hidden=!state.saved.length;}
  saved.addEventListener('change',()=>{if(saved.value!==''&&state.saved[+saved.value])setRecipe(state.saved[+saved.value],'Receita guardada',true);});
  function play(){
   if(!state.recipe||mounted?.section!==section)return;
   const shown=previewScene(state.recipe),start=performance.now();cancelAnimationFrame(mounted.raf);
+  if(reduced.matches){fixture(canvas,shown,shown.durationMs*.51,bridge.quality?.());return;}
   const animate=at=>{
    if(!section.isConnected||section.closest('[hidden]')||mounted?.section!==section)return;
    const t=at-start;
-   fixture(canvas,shown,t<shown.durationMs?t:shown.tracks.some(x=>x.kind==='conjure')?460:shown.durationMs*.53);
+   fixture(canvas,shown,t<shown.durationMs?t:shown.tracks.some(x=>x.kind==='conjure')?460:shown.durationMs*.53,bridge.quality?.());
    if(t<shown.durationMs)mounted.raf=requestAnimationFrame(animate);
   };
   mounted.raf=requestAnimationFrame(animate);
@@ -179,12 +241,12 @@ function mount(root,bridge){
  function refresh(){
    use.disabled=!state.recipe||state.busy||state.pendingIdea;
    save.disabled=replay.disabled=!state.recipe;
-   if(state.recipe){title.textContent=state.recipe.name;info.textContent=state.source+' · '+Forms[state.recipe.form]+' · '+state.recipe.description;}
-   savedList();libButtons();
+   if(state.recipe){title.textContent=state.recipe.name;info.textContent=UI('Só neste painel. Para compartilhar, confirme a mira no mapa.')+' · '+state.source+' · '+Forms[state.recipe.form]+' · '+state.recipe.description;}
+   savedList();libButtons();paintTokenFavs();
  }
  function setRecipe(r,label,animate){
    try{state.recipe=readScene(r);state.source=label;state.pendingIdea=false;refresh();
-    if(animate)play();else {const shown=previewScene(state.recipe);fixture(canvas,shown,shown.durationMs*.51);}
+    if(animate)play();else {const shown=previewScene(state.recipe);fixture(canvas,shown,shown.durationMs*.51,bridge.quality?.());}
    }catch(e){notice(e.message);}
  }
  function availability(){
@@ -196,7 +258,7 @@ function mount(root,bridge){
  }
  input.addEventListener('input',()=>{
    state.idea=input.value;
-   if(state.recipe){state.pendingIdea=true;use.disabled=true;notice(UI("A prévia abaixo é do efeito anterior. Crie de novo antes de mirar."));}
+   if(state.recipe){state.pendingIdea=true;use.disabled=true;paintTokenFavs();notice(UI("A prévia abaixo é do efeito anterior. Crie de novo antes de mirar."));}
    else notice('');
  });
  form.addEventListener('submit',async e=>{
@@ -215,7 +277,7 @@ function mount(root,bridge){
    }catch(err){notice(UI(err.message)||UI("Não consegui gerar agora."));if(err.data?.code==='studio_needs_details'||err.status===422)promptGuide.open=true;}
    finally{state.busy=false;availability();}
  });
- availability();refresh();fetchLibrary();const initial=previewScene(state.recipe);fixture(canvas,initial,initial?initial.durationMs*.51:0);
+ availability();refresh();fetchLibrary();const initial=previewScene(state.recipe);fixture(canvas,initial,initial?initial.durationMs*.51:0,bridge.quality?.());
  App.api('studio.availability',{}).then(a=>{state.availability=a;availability();}).catch(()=>{state.availability={available:false,verified:true};availability();});
 }
 window.FrontiersVfxStudio={mount,compile:compileStudio,fitCastToBoard,draw:drawStudio,refresh(){mounted?.refreshLibrary?.();}};

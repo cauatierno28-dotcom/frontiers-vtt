@@ -5,3 +5,7 @@
 #zoom-box #powers-open{width:58px;height:54px;grid-template-rows:22px 12px;align-content:center;gap:2px;background:#2b1b48;border-color:#aa89e280}#zoom-box #powers-open svg{width:20px;height:20px}#zoom-box #powers-open .vfx-open-label{font-size:.56rem;white-space:nowrap;line-height:1;color:#f7ebff;font-weight:750}
 .pw-studio .pw-studio-plate canvas{height:clamp(135px,23vh,208px)}.pw-studio .pw-studio-plate{background:radial-gradient(ellipse at center,#261e3f,#0c0a14 76%)}
 .pw-prompt-guide{border:1px solid #b695e744;background:#1f162e;border-radius:9px;padding:.4rem .52rem}.pw-prompt-guide summary{cursor:pointer;color:#e6d6ff;font-weight:650}.pw-prompt-guide[open] summary{margin-bottom:.32rem}.pw-prompt-guide p{padding:.13rem 0;line-height:1.35}.pw-prompt-examples{margin-top:.35rem;flex-wrap:wrap}.pw-prompt-examples button{font-size:.79rem;min-height:32px;padding:.25rem .45rem}
+.pw-token-favs{display:grid;gap:.45rem;border:1px solid #77658e;border-radius:9px;padding:.42rem .55rem;background:#1d152a}
+.pw-token-favs summary{font-weight:650;color:#ede0fb;cursor:pointer}
+.pw-token-favs select{min-width:0;max-width:100%;margin:.15rem 0 .35rem}
+.pw-token-favs p{margin:.25rem 0}

@@ -34,3 +34,7 @@
 .trilha-linha[hidden],#trilha-form[hidden]{display:none}
 #trilha-listen{width:100%;margin:0 0 .5rem}
 #trilha-listen[aria-pressed=true]{border-color:#d9b0ff}
+.trilha-volume{display:grid;gap:.15rem;margin:.45rem 0;color:inherit;font-size:.83rem}
+.trilha-volume input{width:100%;min-height:32px;accent-color:#c49aff}
+
+.trilha-fade{display:flex;align-items:center;gap:.5rem;font-size:.82rem;margin:.25rem 0 .55rem}.trilha-fade input{width:auto;min-height:auto;flex:none}

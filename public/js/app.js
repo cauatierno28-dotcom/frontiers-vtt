@@ -6,6 +6,7 @@
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
 
   var state = null;            // último estado filtrado vindo do servidor
+  var gateInvite=null;
   var session = null;          // {code, memberId, hostKey, name}
   var listeners = [];
   var connClass = 'pending';
@@ -79,6 +80,11 @@
     var loading = document.getElementById('table-loading');
     clearTimeout(loadingTimer); if (loading) loading.hidden = true;
     if (state && next.revision != null && state.revision != null && next.revision < state.revision) return;
+    if(session.role!==next.you.role){
+      session.role=next.you.role;
+      if(next.you.role!=='mestre')session.hostKey=null;
+      saveSession();
+    }
     state = next;
     if (source === 'resume' || source === 'fetch' || source === 'sse') {
       try { localStorage.setItem('fvtt:last-table', next.code); } catch (e) {}
@@ -97,14 +103,32 @@
   async function api(type, payload, opts) {
     if (!session || !session.code || !session.memberId) throw new Error('Você ainda não entrou numa sala.');
     var importando = type === 'campaign.import';
-    return fetchJSON('/api/rooms/' + encodeURIComponent(session.code) + '/action' + (importando ? '?backup=1' : ''), {
+    // Only confirm writes with the server's persisted revision. Never replay
+    // an unconfirmed action automatically: it might already have succeeded.
+    var receiptSession = session;
+    var trackSave = /^(?:map|walls|door|vision|fog|scene|sheet|token|initiative|journal|calendar|handout|secret|clock|combat|bestiary|macro|ability|trilha)\.|^(?:chat|roll|campaign\.import|master\.(?:recap\.save|session\.plan|clue\.share))$/.test(type);
+    function receipt(phase) {
+      if (trackSave && receiptSession === session)
+        window.dispatchEvent(new CustomEvent('frontiers:save-status',{
+          detail:{phase:phase,code:receiptSession.code,member:receiptSession.memberId,at:Date.now()}
+        }));
+    }
+    receipt('start');
+    try {
+      var result = await fetchJSON('/api/rooms/' + encodeURIComponent(session.code) + '/action' + (importando ? '?backup=1' : ''), {
       method: 'POST',
       headers: Object.assign({'Content-Type':'application/json'},accountToken?{Authorization:'Bearer '+accountToken}:{},
         importando ? {'X-Frontiers-Member':session.memberId} : {}),
       signal: opts && opts.signal,
       body: JSON.stringify({ memberId: session.memberId, type: type, payload: payload || {}, clientId: uid(),
         boardEpoch: state && state.code === session.code ? state.boardEpoch || null : null })
-    });
+      });
+      receipt(result?.ok && Number.isInteger(result.revision) ? 'saved' : 'end');
+      return result;
+    } catch (e) {
+      receipt(!e.status || e.status >= 500 ? 'unconfirmed' : 'end');
+      throw e;
+    }
   }
   function act(type, payload, errMsg) { // api com toast de erro, p/ UI
     return api(type, payload).catch(function (e) {
@@ -223,6 +247,9 @@
     if (!state || !data || data.revision < state.revision) return;
     var patch = {};
     switch (name) {
+      case 'master.session':
+        patch.nextSession = data.nextSession || null;
+        break;
       case 'members': case 'kick':
         if (!Array.isArray(data.members)) return;
         patch.members = data.members;
@@ -271,7 +298,7 @@
       window.dispatchEvent(new CustomEvent('frontiers:studio-library'));
     });
     var stream = es;
-    ['members', 'kick', 'journal.summary', 'journal.add', 'journal.remove', 'walls.set',
+    ['master.session', 'members', 'kick', 'journal.summary', 'journal.add', 'journal.remove', 'walls.set',
       'door.toggle', 'vision.set', 'public', 'curtain'].forEach(function (name) {
       stream.addEventListener(name, function (ev) {
         if (stream === es) updateFields(name, JSON.parse(ev.data));
@@ -909,29 +936,42 @@
   $('#sync-room').addEventListener('click', resync);
   $('#retry-room').addEventListener('click', resync);
 
-  async function createRoom(playerName, roomName) {
+  async function createRoom(body, createKey) {
     var data = await fetchJSON('/api/rooms', {
       method: 'POST',
       headers:Object.assign({'Content-Type':'application/json'},accountToken?{Authorization:'Bearer '+accountToken}:{}),
-      body: JSON.stringify({ name: roomName || 'Mesa sem nome', memberName: playerName })
+      body: JSON.stringify(Object.assign({}, body, {createKey:createKey})),
+      signal: AbortSignal.timeout(15000)
     });
     session = { code: String(data.code).toUpperCase(), memberId: data.memberId,
-                hostKey: data.hostKey || null, name: playerName, role: data.role || 'master' };
+                hostKey: data.hostKey || null, name: body.memberName, role: data.role || 'master', listed:data.public===true };
     saveSession();
     return session;
   }
 
-  async function joinRoom(code, playerName, spectator) {
-    code = String(code || '').trim().toUpperCase();
-    var link = code.match(/\/SALA\/([A-Z0-9]{6})(?:[/?#]|$)/);
-    if (link) code = link[1];
+  async function joinRoom(code, playerName, spectator, opts) {
+    opts=opts||{};
+    var raw=String(code||'').trim(),invite=opts.invite;
+    var link=raw.match(/\/sala\/([A-Z0-9]{6})(?:[/?#]|$)/i);
+    if(link){
+      if(!invite)invite=raw.match(/#i=([A-Za-z0-9_-]{32})$/)?.[1];
+      raw=link[1];
+    }
+    code=raw.toUpperCase();
     if (!/^[A-Z0-9]{6}$/.test(code)) throw new Error('Use o código de 6 caracteres ou o link da mesa.');
     var prev = loadSession(code);
     var body = { name: playerName, spectator: !!spectator };
+    if(invite)body.invite=invite;
+    if(opts.waitToken)body.waitToken=opts.waitToken;
     if (prev && prev.hostKey) body.hostKey = prev.hostKey; // mestre volta como mestre
     var data = await fetchJSON('/api/rooms/' + encodeURIComponent(code) + '/join', {
       method: 'POST', headers:Object.assign({'Content-Type':'application/json'},accountToken?{Authorization:'Bearer '+accountToken}:{}), body: JSON.stringify(body)
     });
+    if(data.waiting){
+      if(invite)gateInvite=invite;
+      window.FrontiersAccess?.startWait({code,token:data.waitToken,name:playerName,spectator:!!spectator});
+      return null;
+    }
     session = { code: code, memberId: data.memberId, name: data.name || playerName,
                 hostKey: (prev && prev.hostKey) || data.hostKey || null, role: data.role || 'player' };
     saveSession();
@@ -944,7 +984,16 @@
     if (prev && prev.memberId) {
       session = prev; showLoading();
       try {
-        var initial = await fetchJSON('/api/rooms/' + encodeURIComponent(code) + '/state?format=compact&member=' + encodeURIComponent(prev.memberId), { cache: 'no-store', signal: AbortSignal.timeout(12000) });
+        var stateUrl='/api/rooms/'+encodeURIComponent(code)+'/state?format=compact&member='+encodeURIComponent(prev.memberId);
+        var initial;
+        try{initial=await fetchJSON(stateUrl,{cache:'no-store',signal:AbortSignal.timeout(12000)});}
+        catch(err){
+          if(err?.data?.code!=='access_seat'||!prev.hostKey||session!==prev)throw err;
+          await fetchJSON('/api/rooms/'+encodeURIComponent(code)+'/restore-seat',{
+            method:'POST',signal:AbortSignal.timeout(6500),body:JSON.stringify({memberId:prev.memberId,hostKey:prev.hostKey})
+          });
+          initial=await fetchJSON(stateUrl,{cache:'no-store',signal:AbortSignal.timeout(6500)});
+        }
         if (session !== prev) return;
         if (!initial?.state?.powersTransport && prev.hostKey && initial?.state?.you?.role === 'mestre') {
           try {
@@ -974,6 +1023,7 @@
       }
     }
     showGate(code);
+    window.FrontiersAccess?.resumeWait(code);
   }
 
   /* ---------- HOME ---------- */
@@ -1055,7 +1105,11 @@
         var slots = r.slots != null ? r.slots : (r.public && r.public.slots);
         var vagas = slots != null && r.vagas != null ? r.vagas + '/' + slots + ' ' + T('vagas livres') : '';
         var ativos = Number.isSafeInteger(r.activePlayers) ? window.FrontiersIdioma.players(r.activePlayers) : '';
-        return '<div class="public-room"><h3>' + esc(title) + '</h3>' +
+        var validCode=/^[A-Z0-9]{6}$/.test(code);
+        var cover=r.setup?.hasCover&&validCode?'<img class="room-listing-cover" src="/api/public-rooms/'+code+'/cover" alt="" width="640" height="360" loading="lazy" decoding="async">':'';
+        var tags=window.FrontiersWizard?.cardMeta(r.setup)||[];
+        return '<div class="public-room">'+cover+'<h3>' + esc(title) + '</h3>' +
+          (tags.length?'<ul class="room-card-meta">'+tags.map(function(tag){return '<li>'+esc(tag)+'</li>';}).join('')+'</ul>':'') +
           (desc ? '<p>' + esc(desc) + '</p>' : '') +
           '<div class="row"><span class="slots">' + esc([ativos, vagas].filter(Boolean).join(' · ') || code) + '</span>' +
           '<button type="button" class="btn small primary" data-join-public="' + esc(code) + '">' + esc(T('Entrar')) + '</button></div></div>';
@@ -1066,7 +1120,7 @@
           if (!name) { toast('Coloca seu nome primeiro :)'); $('#public-name').focus(); return; }
           btn.disabled = true;
           try {
-            await joinRoom(btn.getAttribute('data-join-public'), name, false);
+            if(!await joinRoom(btn.getAttribute('data-join-public'), name, false)){btn.disabled=false;return;}
             history.pushState(null, '', '/sala/' + session.code);
             enterTable();
           } catch (e) { toast(e.message || 'Não deu pra entrar nessa mesa.'); btn.disabled = false; }
@@ -1083,36 +1137,73 @@
     });
     $('#public-refresh').addEventListener('click', loadPublicRooms);
 
+    var wizard=window.FrontiersWizard, createdSession=null, submitting=false, creationKey=null;
+    var pendingBook=null, bookBusy=false, bookMessage='';
+    function paintBook(key, details) {
+      bookMessage=key;
+      var info=$('#created-book-status');info.hidden=!key;
+      info.textContent=key?wizard.msg(key)+(details?' '+details:''):'';
+      $('#created-book-retry').hidden=key!=='bookFailed';
+    }
+    window.addEventListener('frontiers:language',function(){
+      if(bookMessage)paintBook(bookMessage);
+      if(submitting)$('#form-create button[type="submit"]').textContent=wizard.msg('working');
+    });
+    async function attachBook() {
+      if(!pendingBook||bookBusy||!createdSession)return;
+      bookBusy=true;$('#created-new').disabled=true;paintBook('bookUploading');
+      try {
+        if(!window.FrontiersPDF?.uploadBook)throw new Error('');
+        await window.FrontiersPDF.uploadBook(pendingBook,{code:createdSession.code,memberId:createdSession.memberId});
+        pendingBook=null;paintBook('bookReady');
+      }catch(err){paintBook('bookFailed',err?.message);}
+      finally{bookBusy=false;$('#created-new').disabled=false;}
+    }
+    $('#created-book-retry').addEventListener('click',attachBook);
+    $('#created-new').addEventListener('click',function(){
+      if(bookBusy||submitting||!createdSession)return;
+      createdSession=null;pendingBook=null;creationKey=null;paintBook('');
+      wizard.reset();$('#created-box').hidden=true;$('#room-wizard-main').hidden=false;
+      $('#form-create input[name=room]').focus({preventScroll:true});
+    });
     $('#form-create').addEventListener('submit', async function (ev) {
       ev.preventDefault();
-      var f = ev.target, btn = f.querySelector('button[type="submit"]');
-      var player = f.player.value.trim(), room = f.room.value.trim();
-      if (!player) return;
-      btn.disabled = true; btn.textContent = T('Criando…');
+      if(!wizard||submitting||createdSession)return;
+      var setup=wizard.current();if(!setup)return;
+      var btn=ev.target.querySelector('button[type="submit"]');
+      if(!creationKey)creationKey=Array.from(crypto.getRandomValues(new Uint8Array(20)),function(n){return n.toString(16).padStart(2,'0');}).join('');
+      submitting=true;btn.disabled=true;btn.textContent=wizard.msg('working');wizard.status('');
       try {
-        await createRoom(player, room);
-        var link = location.origin + '/sala/' + session.code;
-        $('#created-link').textContent = link;
-        $('#created-code').textContent = session.code;
-        $('#created-box').hidden = false;
-        btn.hidden = true;
-        toast(T('Sala criada:') + ' ' + session.code);
-      } catch (e) {
-        toast(e.message || 'Não deu pra criar a sala. Tenta de novo.');
-        btn.disabled = false; btn.textContent = T('Criar e entrar como mestre');
+        createdSession=await createRoom(setup.body,creationKey);
+        var link=location.origin+'/sala/'+createdSession.code;
+        $('#created-link').textContent=link;
+        $('#created-code').textContent=createdSession.code;
+        $('#room-wizard-main').hidden=true;
+        $('#created-box').hidden=false;
+        wizard.visibility(createdSession.listed);
+        $('#created-enter').focus({preventScroll:true});
+        toast(T('Sala criada:')+' '+createdSession.code);
+        pendingBook=setup.book;
+        if(pendingBook)void attachBook();
+      }catch(e){
+        wizard.status('createFailed');
+        if(e?.status&&e.status<500)toast(e.message);
+      }finally{
+        submitting=false;btn.disabled=false;btn.textContent=wizard.msg('create');
       }
     });
-    $$('#created-box [data-copy]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        if (!session) return;
-        if (btn.getAttribute('data-copy') === 'link')
-          copyText(location.origin + '/sala/' + session.code, 'Link copiado! Manda pra galera.');
-        else copyText(session.code, 'Código copiado!');
+    $$('#created-box [data-copy]').forEach(function(btn){
+      btn.addEventListener('click',function(){
+        if(!createdSession)return;
+        if(btn.getAttribute('data-copy')==='link')
+          copyText(location.origin+'/sala/'+createdSession.code,'Link copiado! Manda pra galera.');
+        else copyText(createdSession.code,'Código copiado!');
       });
     });
-    $('#created-enter').addEventListener('click', function () {
-      if (!session) return;
-      history.pushState(null, '', '/sala/' + session.code);
+    $('#created-enter').addEventListener('click',function(){
+      if(!createdSession)return;
+      session=createdSession;
+      history.pushState(null,'','/sala/'+createdSession.code);
       enterTable();
     });
 
@@ -1121,11 +1212,11 @@
       var f = ev.target, btn = f.querySelector('button[type="submit"]');
       btn.disabled = true;
       try {
-        await joinRoom(f.code.value, f.player.value.trim(), f.spectator.checked);
+        if(!await joinRoom(f.code.value, f.player.value.trim(), f.spectator.checked)){btn.disabled=false;return;}
         history.pushState(null, '', '/sala/' + session.code);
         enterTable();
       } catch (e) {
-        toast(e.status === 404 ? 'Sala não encontrada. Confere o código.' : (e.message || 'Não deu pra entrar.'));
+        toast(e.status===404?'Sala não encontrada. Confere o código.':(window.FrontiersAccess?.joinError(e)||e.message||'Não deu pra entrar.'));
         btn.disabled = false;
       }
     });
@@ -1145,10 +1236,11 @@
       var f = ev.target, btn = f.querySelector('button[type="submit"]');
       btn.disabled = true;
       try {
-        await joinRoom(code, f.player.value.trim(), f.spectator.checked);
+        if(!await joinRoom(code, f.player.value.trim(), f.spectator.checked,{invite:gateInvite})){btn.disabled=false;return;}
+        history.replaceState(null,'','/sala/'+code);gateInvite=null;
         enterTable();
       } catch (e) {
-        $('#gate-error').textContent = e.status === 404 ? T('Sala não encontrada. Confira o convite com o mestre.') : T(e.message || 'Não deu pra entrar.');
+        $('#gate-error').textContent=e.status===404?T('Sala não encontrada. Confira o convite com o mestre.'):(window.FrontiersAccess?.joinError(e)||T(e.message||'Não deu pra entrar.'));
         btn.disabled = false;
       }
     };
@@ -1157,10 +1249,11 @@
   /* ---------- rotas ---------- */
   function route() {
     var m = location.pathname.match(/^\/sala\/([A-Za-z0-9-]+)\/?$/);
+    gateInvite=location.hash.match(/^#i=([A-Za-z0-9_-]{32})$/)?.[1]||null;
     if (m) { resumeOrGate(m[1].toUpperCase()); return; }
     showHome();
   }
-  window.addEventListener('popstate', function () { disconnectEvents(); state = null; session = null; route(); });
+  window.addEventListener('popstate', function () { window.FrontiersAccess?.leaveWait(); disconnectEvents(); state = null; session = null; route(); });
 
   /* ---------- PWA: atualização forçada ---------- */
   if ('serviceWorker' in navigator) {
@@ -1179,6 +1272,34 @@
   /* ---------- contrato público ---------- */
   window.App = {
     api: api,
+    gmTransfer: function(cmd,payload){
+      if(!session)throw Error('Sem mesa aberta.');
+      return accountFetch('/api/rooms/'+encodeURIComponent(session.code)+'/gm-transfer',{
+        method:'POST',signal:AbortSignal.timeout(9000),body:JSON.stringify(Object.assign({},payload,{cmd,memberId:session.memberId}))
+      });
+    },
+    access: function(cmd,payload){
+      if(!session)throw Error('Sem mesa aberta.');
+      return accountFetch('/api/rooms/'+encodeURIComponent(session.code)+'/access',{
+        method:'POST',signal:AbortSignal.timeout(8000),body:JSON.stringify(Object.assign({},payload,{cmd,memberId:session.memberId}))
+      });
+    },
+    waitAccess: function(code,token,cancel){
+      return accountFetch('/api/rooms/'+encodeURIComponent(code)+'/access-wait',{
+        method:'POST',signal:AbortSignal.timeout(6500),body:JSON.stringify({waitToken:token,cancel:!!cancel})
+      });
+    },
+    gateWaiting: function(code){
+      disconnectEvents();state=null;session=null;history.replaceState(null,'','/sala/'+code+(gateInvite?'#i='+gateInvite:''));
+      showGate(code);$('#form-gate').hidden=true;
+    },
+    resetWaiting: function(code){ showGate(code); },
+    finishWaiting: async function(data,isCurrent){
+      const joined=await joinRoom(data.code,data.name,data.spectator,{waitToken:data.token,isCurrent});
+      if(!joined)return;
+      history.replaceState(null,'','/sala/'+data.code);gateInvite=null;
+      await enterTable();
+    },
     act: act,
     state: function () { return state; },
     me: me,

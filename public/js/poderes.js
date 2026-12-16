@@ -7,7 +7,7 @@ const clamp=(v,l,h)=>Math.min(h,Math.max(l,v)), now=()=>Date.now();
 const norm=M.normalize, stateLabels={mine:'Meus poderes',all:'Todos',favorites:'Favoritos',recent:'Recentes',crew:'Da mesa'};
 const scenes=new Map(), seen=new Map(), scheduled=new Set(), timers=new Map();
 let studioModule;
-const getStudio=()=>studioModule||(studioModule=import('/js/estudio-vtt.mjs?v=106').catch(e=>{studioModule=null;throw e;}));
+const getStudio=()=>studioModule||(studioModule=import('/js/estudio-vtt.mjs?v=109').catch(e=>{studioModule=null;throw e;}));
 let bridge, data, index, loading, scope='local', activeTab='studio', family='', power='', variant='', query='', page=0, preview=null, aim=null, raf=0, room='', member='', scene='', prevMap='', pending=0;
 let lastServerTime=0;
 let preferences={}, prefKey='', temporaryStyle=null, queue=[], activeDetails=false, presetLabel='', clockSkew=0;
@@ -114,6 +114,9 @@ function queuePane(r,s){
  const run=button('Mirar sequência',()=>begin(queue.map(x=>({...x})),false,scope));
  run.disabled=!queue.length;el.append(h('p','pw-muted','Aponte cada ação. Só ao confirmar a última os efeitos começam.'),list,row(add,run));return el;
 }
+let economical=false;
+try{economical=localStorage.getItem('fvtt:powers-economical')==='1';}catch(_){}
+function limitedQuality(q){return economical?'low':q;}
 function settingsPane(r,s){
  const details=h('details','pw-settings');details.append(h('summary','','Ajustar o estilo'));
  const options=h('div','pw-settings-grid');
@@ -134,6 +137,7 @@ function quickActions(r,s){
  (bridge.state().members||[]).filter(m=>m.id!==member).forEach(m=>{const label=h('label');const b=h('input');b.type='checkbox';b.value=m.id;b.checked=recipientChoices.has(m.id);b.addEventListener('change',()=>{if(b.checked)recipientChoices.add(m.id);else recipientChoices.delete(m.id);});label.append(b,d.createTextNode(' '+m.name));recipients.append(label);});
  who.addEventListener('change',()=>{scope=who.value;recipients.hidden=scope!=='selected';});
  items.append(field('Quem vê este efeito?',who),recipients);
+ const privatePreview=button('Prévia privada (só eu)',()=>playPreview(r,s));
  const onlyGM=r.id==='P905.04'&&!bridge.master();
  const once=button('Usar uma vez',()=>begin([{id:r.id,style:s}],false,scope),'btn pw-primary');once.disabled=onlyGM;
  const hold=button('Manter',()=>begin([{id:r.id,style:s}],true,scope));hold.hidden=!r.canHold||onlyGM;
@@ -141,12 +145,15 @@ function quickActions(r,s){
  const pin=h('select');pin.setAttribute('aria-label','Fixar na barra de atalhos');pin.append(option('Fixar na barra…',''));
  for(let i=1;i<=5;i++)pin.append(option('Atalho '+i,''+i));
  pin.disabled=!bridge.canHotbar()||onlyGM;pin.addEventListener('change',()=>{if(pin.value&&bridge.pin(Number(pin.value)-1,r.id))status(r.name+' foi fixado no atalho '+pin.value+'.');pin.value='';});
- items.append(row(once,hold,pin));return items;
+ items.append(row(privatePreview,once,hold,pin));return items;
 }
 const recipientChoices=new Set();
 function activePanel(){
  const el=h('details','pw-settings pw-active');el.open=activeDetails;el.addEventListener('toggle',()=>{activeDetails=el.open;});
  el.append(h('summary','','Efeitos ativos'));
+ const eco=h('input');eco.type='checkbox';eco.checked=economical;
+ eco.addEventListener('change',()=>{economical=eco.checked;try{localStorage.setItem('fvtt:powers-economical',economical?'1':'0');}catch(_){}});
+ el.append(field(UI('Economizar VFX neste aparelho'),eco));
  const list=h('ul');
  const refresh=()=>{
    list.replaceChildren();
@@ -159,7 +166,7 @@ function activePanel(){
    if(!list.childElementCount)list.append(h('li','pw-muted','Sem efeitos persistentes ativos.'));
  };
  const controls=row(button('Encerrar meus efeitos',()=>stopGroup(false)));
- if(bridge.master())controls.append(button('Limpar efeitos da cena',()=>stopGroup(true)));
+ if(bridge.master())controls.append(button('Limpar VFX persistentes',()=>stopGroup(true)));
  el.append(list,controls);el.refresh=refresh;refresh();return el;
 }
 let openingStudio=null,openingGeneration=0;
@@ -179,7 +186,7 @@ function render(reset=false){
     },'btn pw-primary');
     card.append(activate);
    }
-   box.replaceChildren(card);return;
+   box.replaceChildren(card,activePanel());return;
  }
  const locale=w.FrontiersIdioma?.lang()||'pt-BR';
  if(box.querySelector('.pw-studio-form')&&box.dataset.studioKey===room+':'+member&&box.dataset.studioLocale===locale){getStudio().then(()=>window.FrontiersVfxStudio?.refresh()).catch(()=>{});return;}
@@ -189,7 +196,11 @@ function render(reset=false){
  getStudio().then(()=>{
    if(request!==openingGeneration||panel.hidden||!bridge.state().plugins?.vfxstudio)return;
    box.dataset.studioKey=room+':'+member;box.dataset.studioLocale=w.FrontiersIdioma?.lang()||'pt-BR';
-   w.FrontiersVfxStudio.mount(box,{cast:(recipe,to)=>begin([{id:recipe.id,recipe,style:{colors:recipe.colors,size:2,rotation:0,opacity:1,intensity:1,speed:1,duration:2,quality:cheap.matches?'normal':'high',reduced:false}}],false,to)});
+   w.FrontiersVfxStudio.mount(box,{quality:()=>limitedQuality(cheap.matches?'normal':'high'),favoriteToken:()=>{
+     const token=bridge.selected();
+     return token&&(bridge.master()||token.ownerId===member)?{id:token.id,name:token.name}:null;
+   },cast:(recipe,to)=>begin([{id:recipe.id,recipe,style:{colors:recipe.colors,size:2,rotation:0,opacity:1,intensity:1,speed:1,duration:2,quality:cheap.matches?'normal':'high',reduced:false}}],false,to)});
+   box.querySelector('.pw-studio-head')?.after(activePanel());
  }).catch(()=>{if(request===openingGeneration&&!panel.hidden)box.replaceChildren(h('p','pw-error',UI("Não consegui abrir o Estúdio.")),button(UI("Tentar de novo"),()=>render(true)));})
  .finally(()=>{if(request===openingGeneration)openingStudio=null;});
 }
@@ -232,7 +243,7 @@ function drawPreview(canvas,r,s,start,ts,poster=false){
  for(const p of points){c.beginPath();c.arc(p.x,p.y,7,0,Math.PI*2);c.stroke();}
  c.restore();
  const radius=Math.min(r.form==='EU'?56:74,28+s.size*8), e={...s,duration,arc:Math.PI/3,angle:s.rotation*Math.PI/180};
- const f=frameFor(r,e,Math.max(0,elapsed),points,radius,s.quality,s.reduced||reduce.matches);
+ const f=frameFor(r,e,Math.max(0,elapsed),points,radius,limitedQuality(s.quality),s.reduced||reduce.matches);
  if(f)M.draw(c,r,f);
  const marker=$('powers-playhead'), tag=$('powers-preview-status');
  if(marker)marker.style.setProperty('--pw-progress',String(clamp(elapsed/duration,0,1)));
@@ -353,7 +364,7 @@ function tick(ts){
        const p=world.map(projection), radius=clamp(e.radius*bridge.camera().scale,8,Math.max(W,H)*1.1);
        const xs=p.map(i=>i.x),ys=p.map(i=>i.y), m=radius*2;
        if(Math.max(...xs)<-m||Math.min(...xs)>W+m||Math.max(...ys)<-m||Math.min(...ys)>H+m)continue;
-       const quality=scenes.size>6?'low':e.quality||(cheap.matches?'low':'normal');
+       const quality=limitedQuality(scenes.size>6?'low':e.quality||(cheap.matches?'low':'normal'));
        const f=frameFor(r,e,age,p,radius,quality,e.reduced||reduce.matches);
        if(f){
          if(r.studio)w.FrontiersVfxStudio?.draw(c,r.studio,f);else M.draw(c,r,f);
@@ -482,10 +493,19 @@ async function stop(e){
  try{await App.api('powers.stop',{id:e.id});}catch(err){announce(err.message||'Não consegui encerrar esse efeito.');}
 }
 async function stopGroup(all){
- for(const e of scenes.values())if(e.local)fadeOut(e);
- for(const t of timers.values())clearTimeout(t);timers.clear();scheduled.clear();refreshActive();kick();
- if([...scenes.values()].some(e=>!e.local&&(all||e.actorId===member))||all){
-   try{await App.api('powers.stop',all?{scene:true}:{allOwn:true});}catch(err){announce(err.message||'Não consegui encerrar os efeitos compartilhados.');}
+ if(all&&!bridge.master())return;
+ if(all&&!w.confirm(UI('Limpar os efeitos persistentes desta cena? Favoritos e trilha serão mantidos.')))return;
+ for(const e of scenes.values())if(e.local&&(e.persistent||!all))fadeOut(e);
+ if(!all){for(const t of timers.values())clearTimeout(t);timers.clear();scheduled.clear();}
+ refreshActive();kick();
+ if(all){
+   const operations=[App.api('powers.stop',{scene:true,persistentOnly:true})];
+   if(bridge.state().vfxPins?.length)operations.push(App.api('vfx.pin.clear',{}));
+   const outcomes=await Promise.allSettled(operations);
+   if(outcomes.some(x=>x.status==='rejected'))announce(UI('Nem todos os efeitos foram limpos. Confira a lista e tente novamente.'));
+   else status(UI('VFX persistentes limpos. Favoritos e trilha mantidos.'));
+ }else if([...scenes.values()].some(e=>!e.local&&e.actorId===member)){
+   try{await App.api('powers.stop',{allOwn:true});}catch(err){announce(err.message||'Não consegui encerrar os efeitos compartilhados.');}
  }
 }
 function worldPoint(ev){

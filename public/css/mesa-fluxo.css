@@ -1,0 +1,47 @@
+.fluxo-actions{display:flex;gap:.35rem;flex-wrap:wrap;margin:.15rem .65rem .45rem}
+.fluxo-actions .btn{min-height:38px;font-size:.8rem}
+#table #sync-room{position:relative}
+.fluxo-save-badge{position:absolute;top:calc(100% + 3px);right:0;pointer-events:none;color:#cbe7ce;background:#1a2c2c;border:1px solid #546f69;border-radius:7px;line-height:1.12;padding:3px 5px;font-size:.67rem;white-space:nowrap}
+.fluxo-save-badge[hidden]{display:none!important}
+.fluxo-save-badge[data-kind=offline],.fluxo-save-badge[data-kind=unknown]{color:#ffe5b5;background:#3b2d2d;border-color:#927761}
+.fluxo-dialog{max-width:min(39rem,calc(100vw - 1.1rem));max-height:calc(100dvh - 1.15rem);width:100%;color:#f3ebf5;background:#1f1b2b;border:1px solid #82718e;border-radius:16px;padding:0;overflow:auto;overscroll-behavior:contain}
+.fluxo-dialog::backdrop{background:#080714b8}
+.fluxo-dialog header{display:flex;align-items:center;justify-content:space-between;gap:1rem;position:sticky;top:0;padding:.75rem .9rem;background:#2d263e;z-index:1}
+.fluxo-dialog h2{margin:0;font-size:1.28rem}
+.fluxo-content{display:grid;gap:.8rem;padding:1rem;min-width:0}
+.fluxo-content :is(p,dd){white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;margin:0}
+.fluxo-content dt{font-weight:700;margin:.6rem 0 .13rem;color:#f4d69c}
+.fluxo-content dl{margin:0}
+.fluxo-content label{display:flex;align-items:center;gap:.45rem;min-height:34px}
+.fluxo-content form label{display:grid}
+.fluxo-content textarea{width:100%;box-sizing:border-box;resize:vertical;font:inherit;font-size:max(16px,1em);line-height:1.45;color:#fff;background:#10131c;border:1px solid #6e6784;border-radius:8px;padding:.65rem}
+.fluxo-buttons{display:flex;flex-wrap:wrap;gap:.45rem;margin-top:.7rem}
+.fluxo-status{display:block;color:#f5dfa7;padding:.1rem 1rem .7rem;overflow-wrap:anywhere}
+.fluxo-status:empty{display:none}
+.master-resume-caption{display:block;color:#f3dfb2;font-size:.88rem;margin-bottom:.22rem}
+.master-resume-caption[hidden]{display:none!important}
+body.master-contrast :is(#table .drawer,#table #main-nav,#table .token-name,.fch-gaveta,.dados-bandeja,.fluxo-dialog){color:#fff!important;background:#121421!important;border-color:#aaa7bf!important}
+body.master-contrast :is(.drawer,.fch-gaveta,.fluxo-dialog) :is(.muted,small,label){color:#e4dfef!important}
+body.master-contrast :is(#table,.fch-gaveta,.fluxo-dialog) :focus-visible{outline:2px solid #ffe19b!important;outline-offset:2px}
+body.master-large-text :is(.drawer-scroll,#chat-log,.fch-gaveta .fch-conteudo,.fluxo-dialog){font-size:1.14rem}
+body.master-large-text :is(.drawer-scroll,#chat-log,.fch-gaveta,.fluxo-dialog) :is(button,label,p,input,textarea){font-size:max(1rem,1em)}
+#drawer-more .fluxo-quick{margin:.18rem .65rem .5rem;padding:.3rem .45rem .34rem;border:1px solid #5a526a;border-radius:10px;flex:none}
+#drawer-more .fluxo-quick summary{color:#efdeb3;font-size:.85rem;padding:.15rem .3rem .33rem;cursor:pointer}
+#drawer-more .fluxo-quick .fluxo-actions{max-height:min(7.6rem,26dvh);overflow:auto;overscroll-behavior:contain;margin:0;align-content:start;padding:.1rem 0}
+#drawer-more .fluxo-quick .btn{min-height:39px}
+@media(max-width:680px){.fluxo-save-badge{right:51px}}
+.fluxo-key-settings,.fluxo-audit{border:1px solid #59516c;border-radius:8px;padding:.5rem .65rem}
+.fluxo-key-settings summary,.fluxo-audit summary{cursor:pointer;color:#f4deb6}
+.fluxo-key-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr));gap:.4rem;margin:.45rem 0}
+.fluxo-content :is(input:not([type=checkbox]),select){min-height:36px;min-width:0;max-width:100%;background:#121420;border:1px solid #77708e;border-radius:7px;color:#fff;padding:4px 8px;font-size:max(16px,1em)}
+.fluxo-content label:has(select){justify-content:space-between}
+.fluxo-audit ul{padding-inline-start:1.05rem}
+.fluxo-audit li{overflow-wrap:anywhere;padding:.15rem 0}
+@media(max-width:680px){
+ body.master-compact-player.master-at-player #table-top #presence{display:none}
+ body.master-compact-player.master-at-player #table-top #sync-room{margin-left:auto}
+}
+.fluxo-audit li .btn{margin:.25rem .25rem}
+.fluxo-clue-recipients{max-height:min(25dvh,14rem);overflow:auto;overscroll-behavior:contain;padding:.25rem .45rem;border:1px solid #605775;border-radius:8px}
+
+#handout-pop #handout-pop-close{z-index:3;pointer-events:auto}

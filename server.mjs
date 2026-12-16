@@ -1,4 +1,10 @@
+import {createCheckpoints} from './lib/checkpoints-master.mjs';
+import {createPortableBackup,PORTABLE_MAX} from './lib/backup-portatil.mjs';
+import {accessOf,accessSummary,privateSeatRequired,isInvited,rotateInvite,newRequest,getRequest,cancelRequest,decideRequest,pendingRequests,discardRequests} from './lib/sala-acesso.mjs';
+import {transferBusy,lockTransfer,unlockTransfer,readOffer,proposeTransfer,clearTransfer,restoreTransferAuthority} from './lib/mesa-mestria.mjs';
+import {createRoomDocuments} from './lib/documentos-pdf.mjs';
 import {createCommunity} from './lib/comunidade.mjs';
+import {decodeCover,setupOf,setupSummary,SYSTEMS} from './lib/sala-criacao.mjs';
 import {createOAuth,normalizarOAuth} from './lib/oauth.mjs';
 import {tipoRaster,LIMITE_IMAGEM_DATA} from './public/js/mapas-formato.mjs';
 import {createVfxLocally} from './lib/vfx-local.mjs';
@@ -60,12 +66,15 @@ let storageBlocked = process.env.FRONTIERS_REQUIRE_PERSISTENT === "1" &&
 let roomsLoaded = 0;
 let lastSavedAt = null;
 const DATA_FILE = arquivoDados(DATA_DIR);
+const roomDocuments = createRoomDocuments(DATA_DIR);
+const portableBackups = createPortableBackup(DATA_DIR);
+const checkpoints = createCheckpoints(DATA_DIR);
 const community = createCommunity(DATA_DIR, { reviewers: process.env.FRONTIERS_COMMUNITY_REVIEWERS });
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
 const VERSION = "1.0.0";
-const RELEASE = "v106";
-const PRE_UPGRADE_DB = path.join(DATA_DIR,"frontiers-v2.pre-v106.json");
+const RELEASE = "v109-master";
+const PRE_UPGRADE_DB = path.join(DATA_DIR,"frontiers-v2.pre-v109.json");
 let backupBeforeUpgrade = false;
 async function protectUpgrade(){
   if(!RAILWAY_MOUNT||storageBlocked||!fs.existsSync(DATA_FILE))return;
@@ -83,7 +92,7 @@ async function protectUpgrade(){
     const fh=await fsp.open(PRE_UPGRADE_DB,"r");try{await fh.sync();}finally{await fh.close();}
     const dh=await fsp.open(DATA_DIR,"r");try{await dh.sync();}finally{await dh.close();}
     backupBeforeUpgrade=true;
-  }catch(e){storageBlocked=true;loadError="pre_v106_backup_failed";console.error("[frontiers] backup antes da atualização indisponível; escrita bloqueada",e.code||"erro");}
+  }catch(e){storageBlocked=true;loadError="pre_v109_backup_failed";console.error("[frontiers] backup antes da atualização indisponível; escrita bloqueada",e.code||"erro");}
 }
 const FORMAT = "frontiers-v2";
 
@@ -135,6 +144,8 @@ const notFound = (msg) => new HttpError(404, msg || "Não encontrado.", "nao_enc
 
 /** @type {Map<string, object>} code -> sala */
 const rooms = new Map();
+const pendingRoomCreates = new Map();
+const pendingPortableRoomCodes = new Set();
 /** @type {Map<string, Set<object>>} code -> conexões SSE {res, memberId} */
 const sseClients = new Map();
 /** Contas opcionais (biblioteca): nunca são barreira para entrar sem login. */
@@ -159,7 +170,7 @@ function novaSala(name, pub) {
   do {
     code = Array.from({ length: 6 }, () =>
       alfabeto[crypto.randomInt(alfabeto.length)]).join("");
-  } while (rooms.has(code));
+  } while (rooms.has(code) || pendingPortableRoomCodes.has(code));
   return {
     code,
     name,
@@ -316,6 +327,7 @@ function carregar() {
           typeof room.hostKey !== "string" || !Array.isArray(room.members)) continue;
       // Preenche campos que faltarem, sem inventar conteúdo.
       room.revision = Number.isInteger(room.revision) ? room.revision : 1;
+      restoreTransferAuthority(room);
       room.tokens ||= []; room.walls ||= []; room.doors ||= [];
       for (const t of room.tokens) if (isObj(t)) {
         t.conditions = normalizarCondicoes(t.conditions);
@@ -348,6 +360,8 @@ function carregar() {
       room.plugins = normalizarPlugins(room.plugins);
       room.studioLibrary = normalizeVfxEntries(room.studioLibrary,ROOM_VFX_MAX);
       room.profileKind=kindOf(room.profileKind);
+      if(room.tableSetup)room.tableSetup=setupOf(room.tableSetup);
+      if(room.entryAccess){room.entryAccess=accessOf(room.entryAccess);if(room.entryAccess.digest)room.public=false;}
       room.profileSessions=normalizeSessionHistory(room.profileSessions);
       for(const m of room.members){if(!owners.has(m.profileOwnerId))delete m.profileOwnerId;
         m.powersSeatHashes=(Array.isArray(m.powersSeatHashes)?m.powersSeatHashes:[]).filter(x=>typeof x==="string"&&/^[a-f0-9]{64}$/.test(x)).slice(0,8);
@@ -571,7 +585,7 @@ function perfilPara(owner){
     const seat=profileSeat(room,owner);if(!seat)continue;
     const all=room.profileSessions||[];
     const mine=all.filter(x=>x.attendees.includes(seat.id));
-    linked.push({code:room.code,name:room.name,kind:kindOf(room.profileKind),role:seat.role,
+    linked.push({code:room.code,name:room.name,kind:kindOf(room.profileKind),role:seat.role,inviteOnly:!!room.entryAccess?.digest,
       sessions:mine.length,roomSessions:all.length,lastSession:mine[0]?.at||null,joinedAt:seat.joinedAt,
       lastVisited:Number.isFinite(seat.profileLastVisited)?seat.profileLastVisited:Date.parse(seat.joinedAt)||0,
       favorite:(owner.favoriteRooms||[]).includes(room.code)});
@@ -598,7 +612,7 @@ function socialOps(changes=new Map()){
     maxPersonal:PERSONAL_VFX_MAX,limits:socialLimits,
     room:code=>{const r=typeof code==="string"?rooms.get(code.toUpperCase()):null;
       if(!r)return null;
-      return {code:r.code,title:r.name,canInvite:(from,to)=>ehMestre(profileSeat(r,byId.get(from)))&&!r.members.some(m=>m.profileOwnerId===to&&m.kicked)};
+      return {code:r.code,title:r.name,canInvite:(from,to)=>!r.entryAccess?.digest&&ehMestre(profileSeat(r,byId.get(from)))&&!r.members.some(m=>m.profileOwnerId===to&&m.kicked)};
     }
   });
 }
@@ -752,6 +766,46 @@ function iniciativaOrdenada(room) {
   return [...room.initiative.entries].sort((a, b) =>
     b.total - a.total || b.modifier - a.modifier || a.createdAt - b.createdAt);
 }
+function iniciativaSigilo(room, entry) {
+  if (entry.secret) return true;
+  return !!(entry.tokenId && room.tokens.find((t) => t.id === entry.tokenId)?.layer === "secreta");
+}
+function iniciativaTurnos(room) {
+  const slots = [], byGroup = new Map();
+  for (const e of iniciativaOrdenada(room)) {
+    // Uma criatura que fica secreta durante a sessão não arrasta a iniciativa pública.
+    const id = str(e.groupId, 80);
+    const key = id ? id + ":" + iniciativaSigilo(room, e) : null;
+    let slot = key && byGroup.get(key);
+    if (!slot) {
+      slot = []; slots.push(slot);
+      if (key) byGroup.set(key, slot);
+    }
+    slot.push(e);
+  }
+  return slots;
+}
+function iniciativaAtivos(room) {
+  return iniciativaTurnos(room).find((slot) => slot.some((e) => e.id === room.initiative.turnId)) || [];
+}
+function removerDaIniciativa(room, remover) {
+  const ini = room.initiative, slots = iniciativaTurnos(room);
+  const i = slots.findIndex((slot) => slot.some((e) => e.id === ini.turnId));
+  const antigo = slots[i] || [];
+  ini.entries = ini.entries.filter((e) => !remover(e));
+  if (ini.entries.some((e) => e.id === ini.turnId)) return;
+  if (ini.turnId == null) return;
+  const membro = antigo.find((e) => ini.entries.includes(e));
+  if (membro) {
+    ini.turnId = membro.id;
+    if (ini.timer?.turnId) ini.timer.turnId = membro.id;
+  } else {
+    const novos = iniciativaTurnos(room);
+    ini.turnId = novos[Math.min(Math.max(0,i), novos.length-1)]?.[0]?.id ?? null;
+    if (room.moveLimit) room.moveLimit.used = {};
+    armarTimerTurno(room);
+  }
+}
 function entradaVisivel(member, room, entry) {
   if (ehMestre(member)) return true;
   if (entry.secret) return false;
@@ -788,17 +842,36 @@ function armarTimerTurno(room) {
   return timer;
 }
 function iniciativaPara(member, room) {
-  const entries = iniciativaOrdenada(room)
-    .filter((e) => entradaVisivel(member, room, e)).map(clone);
-  const call = room.initiative.call;
-  const turnoVisivel = entries.some((e) => e.id === room.initiative.turnId);
-  const timer = clone(normalizarTimerTurno(room));
+  const slots = iniciativaTurnos(room);
+  const i = slots.findIndex((slot) => slot.some((e) => e.id === room.initiative.turnId));
+  const visiveis = slots.map((slot) => slot.filter((e) => entradaVisivel(member,room,e)));
+  const ativos = visiveis[i] || [];
+  const turnoVisivel = ativos.length > 0;
+  const turno = turnoVisivel ? ativos.find((e) => e.id === room.initiative.turnId)?.id || ativos[0].id : null;
+  const call = room.initiative.call, timer = clone(normalizarTimerTurno(room));
   if (!turnoVisivel) { timer.endsAt = null; timer.turnId = null; }
+  else if (timer.turnId) timer.turnId = turno;
+  const entries = [], groups = [], publicTurns = [];
+  for (const vis of visiveis) {
+    if (!vis.length) continue;
+    const grouped = vis.length > 1 && vis[0].groupId;
+    publicTurns.push({ ids:vis.map((e) => e.id), ...(grouped ? { name:str(vis[0].groupName, 48) || "Grupo" } : {}) });
+    if (grouped) groups.push({ id:grouped, name:str(vis[0].groupName,48)||"Grupo", ids:vis.map((e)=>e.id) });
+    for (const e of vis) {
+      const view=clone(e);
+      if (!grouped && !ehMestre(member)) { delete view.groupId; delete view.groupName; }
+      entries.push(view);
+    }
+  }
   return {
-    timer,
-    round: room.initiative.round,
-    turnId: turnoVisivel ? room.initiative.turnId : null,
-    entries,
+    timer, round:room.initiative.round, turnId:turno, activeEntryIds:ativos.map((e)=>e.id),
+    turns:publicTurns, groups, entries,
+    ...(ehMestre(member) ? { pendingUngroup:Array.isArray(room.initiative.pendingUngroup) ? room.initiative.pendingUngroup : [] } : {}),
+    ...(turnoVisivel && member.role === "jogador" ? (() => {
+      const owns=e=>e && (e.ownerId===member.id||e.memberId===member.id);
+      const next=slots.length>1 ? visiveis[(i+1)%slots.length] : [];
+      return { myTurn:ativos.some(owns), myNextTurn:next.some(owns) };
+    })() : {}),
     // Chamado do mestre: quem ainda não rolou fica pendente, visível p/ todos.
     call: call ? {
       id: call.id,
@@ -1571,18 +1644,20 @@ function casasDaGrade(grid, dx, dy) {
 function moveLimitPara(member, room) {
   if (!normalizarPlugins(room.plugins).movelimit) return null;
   const limite = normalizarMoveLimit(room.moveLimit);
-  const atual = room.initiative?.entries?.find((e) => e.id === room.initiative.turnId);
   for (const id of Object.keys(limite.used)) {
     if (!room.initiative?.entries?.some((e) => e.id === id && entradaVisivel(member, room, e)))
       delete limite.used[id];
   }
-  if (!atual || !entradaVisivel(member, room, atual)) return { ...limite, active: null };
-  const token = atual.tokenId ? room.tokens.find((t) => t.id === atual.tokenId) : null;
-  const ownerId = token?.ownerId ?? atual.ownerId ?? atual.memberId;
-  if (!ehMestre(member) && ownerId !== member.id) return { ...limite, active: null };
-  const budget = limiteDeMovimento(room, limite.cells, ownerId);
-  const used = limite.used[atual.id] || 0;
-  return { ...limite, active: { turnId: atual.id, budget, used, remaining: Math.max(0, budget - used) } };
+  const activeMembers = [];
+  for (const atual of iniciativaAtivos(room)) {
+    if (!entradaVisivel(member,room,atual)) continue;
+    const token = atual.tokenId ? room.tokens.find((t) => t.id === atual.tokenId) : null;
+    const ownerId = token?.ownerId ?? atual.ownerId ?? atual.memberId;
+    if (!ehMestre(member) && ownerId !== member.id) continue;
+    const budget = limiteDeMovimento(room,limite.cells,ownerId), used = limite.used[atual.id] || 0;
+    activeMembers.push({ turnId:atual.id, name:atual.name, budget, used, remaining:Math.max(0,budget-used) });
+  }
+  return { ...limite, active:activeMembers[0] || null, activeMembers };
 }
 
 
@@ -2237,7 +2312,8 @@ function importarCampanha(destino, member, bruto) {
       .map((e) => ({ ...clone(e), memberId: dono(e.memberId), ownerId: dono(e.ownerId),
         rollId: null, callId: null }));
   room.initiative = { round: intIn(ini.round ?? 1, 1, 9999) ?? 1,
-    turnId: entries.some((e) => e.id === ini.turnId) ? ini.turnId : null, entries,
+    turnId: entries.some((e) => e.id === ini.turnId) ? ini.turnId : null, entries, advanced: ini.advanced === true || Number(ini.round) > 1,
+    pendingUngroup: [...new Set(lista(ini.pendingUngroup, 60).filter((id)=>typeof id==="string" && entries.some((e)=>e.groupId===id)))],
     // A rodada é retomada, mas não relançamos um relógio antigo do backup.
     call: null, timer: { on: false, seconds: intIn(ini.timer?.seconds ?? 60, 10, 600) ?? 60,
       endsAt: null, turnId: null } };
@@ -2313,6 +2389,27 @@ function sessaoPoderConfirmada(req, member) {
   if (!token) return false;
   const raw=crypto.createHash("sha256").update(token).digest();
   return [digest,...(member.profileOwnerId?member.powersSeatHashes||[]:[])].some(h=>typeof h==="string"&&/^[a-f0-9]{64}$/.test(h)&&crypto.timingSafeEqual(raw,Buffer.from(h,"hex")));
+}
+function newestSeatDigest(req,member){
+  const token=cookieValue(req,"fvtt_powers");
+  const expected=member?.powersSeatHash;
+  if(typeof token!=="string"||!/^[A-Za-z0-9_-]{43}$/.test(token)||typeof expected!=="string"||!/^[a-f0-9]{64}$/.test(expected))return null;
+  const h=digest(token);
+  return crypto.timingSafeEqual(Buffer.from(h,"hex"),Buffer.from(expected,"hex"))?h:null;
+}
+function authorityStreamValid(room,member,client){
+  if(!room.gmAuthority||member.id!==room.gmAuthority.seat)return true;
+  const session=client.studioSession?sessoesConta.get(client.studioSession):null;
+  const claimedOwner=client.authorityOwner;
+  return client.powersVerified&&session&&session.expiresAt>Date.now()&&
+    session.accountId===room.gmAuthority.account&&claimedOwner===session.accountId;
+}
+function requireTransferAuthority(req,room,member){
+  if(transferBusy(room))throw new HttpError(409,"O papel de mestre está sendo transferido.","gm_transfer_busy");
+  if(room.gmAuthority&&ehMestre(member)&&(
+    member.id!==room.gmAuthority.seat||member.profileOwnerId!==room.gmAuthority.account||
+    contaDaSessao(req)?.id!==room.gmAuthority.account||!sessaoPoderConfirmada(req,member)))
+    throw new HttpError(403,"Abra com a conta que recebeu a mestria pelo perfil.","gm_authority");
 }
 function exigirMestreBackup(req, member) {
   if (!ehMestre(member) || !sessaoPoderConfirmada(req, member) || ["cross-site","same-site"].includes(req.headers["sec-fetch-site"]))
@@ -2565,7 +2662,7 @@ function acaoPoder(room, member, type, payload) {
     if (payload.scene === true && !master) throw forbidden("Só o mestre limpa a cena.");
     const targets = [...data.active.values()].filter((rec) => {
       const e = rec.event;
-      return payload.scene === true || (payload.allOwn === true && e.actorId === member.id) ||
+      return (payload.scene === true && (payload.persistentOnly !== true || e.persistent)) || (payload.allOwn === true && e.actorId === member.id) ||
         (id === e.id && (master || e.actorId === member.id));
     });
     if (id && !targets.length) throw notFound("Esse efeito não está ativo.");
@@ -2671,6 +2768,13 @@ function acaoPoder(room, member, type, payload) {
   return { id, duplicate: false };
 }
 
+function planoSessao(room) {
+  const p=room.nextSession;
+  if (!p || !Number.isSafeInteger(p.at) || p.at<=0 || p.at>4102444800000 ||
+      !Number.isInteger(p.duration) || p.duration<15 || p.duration>720 || typeof p.title!=="string") return null;
+  return {at:p.at,duration:p.duration,title:p.title.slice(0,100)};
+}
+
 function estadoPara(member, room, powersVerified = false) {
   const mestre = ehMestre(member);
   const cortina = room.curtain && !mestre;
@@ -2679,6 +2783,9 @@ function estadoPara(member, room, powersVerified = false) {
     name: room.name,
     revision: room.revision,
     boardEpoch: room.boardEpoch ?? null,
+    ...(room.tableSetup ? { tableSetup: setupSummary(room) } : {}),
+    nextSession: planoSessao(room),
+    ...(room.entryAccess ? { entry:accessSummary(room) } : {}),
     ...(mestre ? { preparedScenes: listaCenasProntas(room) } : {}),
     curtain: room.curtain,
     public: room.public,
@@ -2750,10 +2857,11 @@ function enviarSse(client, event, data) {
 
 function broadcast(room, event, montar) {
   const clients = sseClients.get(room.code);
-  if (!clients) return;
+  if (!clients || transferBusy(room)) return;
   for (const client of [...clients]) {
     const member = membro(room, client.memberId);
     if (!member || member.kicked) continue;
+    if(!authorityStreamValid(room,member,client)){client.res.end();continue;}
     let payload = montar(member, client);
     if (payload === null || payload === undefined) continue;
     if (payload.sheet && payload.ownerId && !podeVerFicha(member, payload.sheet, payload.ownerId)) {
@@ -2911,11 +3019,11 @@ function registrarRolagem(room, member, roll, textoChat) {
 // -------------------------------------------------------------------- ações
 
 const ACOES_MESTRE = new Set([
-  "scene.save", "scene.importMap", "scene.open", "scene.return", "scene.remove",
-  "map.set", "curtain", "walls.set", "vision.set", "handout.add", "handout.reveal", "vfx.pin.add", "vfx.pin.remove",
+  "scene.save", "scene.importMap", "scene.open", "scene.return", "scene.remove", "scene.duplicate", "scene.music",
+  "map.set", "curtain", "walls.set", "vision.set", "handout.add", "handout.reveal", "vfx.pin.add", "vfx.pin.remove", "vfx.pin.clear",
   "handout.remove", "secret.add", "secret.reveal", "secret.remove",
   "weather", "music", "ambience", "calendar", "journal.summary", "public", "kick",
-  "initiative.next", "initiative.clear", "initiative.call", "initiative.rollNpcs", "initiative.timer",
+  "initiative.next", "initiative.clear", "initiative.call", "initiative.rollNpcs", "initiative.timer", "initiative.group", "initiative.ungroup",
   "groupRoll.call", "groupRoll.rollNpcs", "groupRoll.close", "groupRoll.clear", "fog.set", "fog.paint", "fog.edit", "fog.undo", "fog.clear", "fog.region.add", "fog.region.toggle", "fog.region.remove", "fog.region.rename", "fog.region.reshape", "clock.add", "clock.set", "clock.remove",
   "macro.confirm", "macro.reject", "shop.add", "shop.remove", "plugin.set", "plugin.enableAll", "ability.confirm", "ability.reject", "ambush.reveal", "bestiary.add", "bestiary.remove", "bestiary.spawn", "worldmap.set", "worldmap.region.add", "worldmap.region.remove", "worldmap.region.open", "campaign.export", "campaign.import",
 ]);
@@ -3033,6 +3141,70 @@ function gravarVidaNaFicha(room, token) {
     b.max = token.hp.max;
   }
   return true;
+}
+
+// Somente o último delta de combate, separado do histórico e do backup exportável.
+const COMBAT_UNDO_ACTIONS = new Set(["token.hp","token.condition","macro.confirm","ability.use","ability.confirm","reaction.confirm"]);
+const COMBAT_UNDO_LABELS = {"token.hp":"Alteração de PV","token.condition":"Condição","macro.confirm":"Ação de combate","ability.use":"Habilidade","ability.confirm":"Habilidade confirmada","reaction.confirm":"Reação confirmada"};
+function quadroCombate(room, token) {
+  const ligada = vidaDaFicha(room, token);
+  const hp = ligada?.bloco ? { ...vidaDoBloco(ligada.bloco), visible: token.hp?.visible !== false } : normalizarVida(token.hp) ?? null;
+  return { hp, conditions: normalizarCondicoes(token.conditions), link: ligada?.bloco ?
+    [ligada.ownerId, ligada.bloco.id ?? null] : null };
+}
+function quadrosIguais(a,b) { return JSON.stringify(a) === JSON.stringify(b); }
+function prepararUndoCombate(room, type) {
+  return COMBAT_UNDO_ACTIONS.has(type) ? new Map(room.tokens.map((t) => [t.id, quadroCombate(room,t)])) : null;
+}
+function fimUndoCombate(room, member, type, before) {
+  const old = room.combatUndo;
+  if (old?.status === "ok" && !undoCombateConfere(room, old)) old.status = "stale";
+  // Uma importação ou troca de cena jamais é um ponto de desfazer de combate.
+  if (type === "campaign.import") { delete room.combatUndo; return; }
+  if (!before) return;
+  const changes = [];
+  for (const t of room.tokens) {
+    const a = before.get(t.id); if (!a) continue;
+    const b = quadroCombate(room,t), hp = !quadrosIguais(a.hp,b.hp);
+    const cond = !quadrosIguais(a.conditions,b.conditions);
+    if (!hp && !cond) continue;
+    changes.push({ tokenId:t.id, ...(hp ? { hp:[a.hp,b.hp], link:b.link } : {}),
+      ...(cond ? { conditions:[a.conditions,b.conditions] } : {}) });
+    if (changes.length > 24) { delete room.combatUndo; return; }
+  }
+  if (!changes.length) return;
+  room.combatUndo = { id:uid(), status:"ok", boardEpoch:room.boardEpoch ?? null, actor:member.name,
+    label:COMBAT_UNDO_LABELS[type], at:now(), changes };
+}
+function undoCombateConfere(room, receipt) {
+  if (!receipt || receipt.status !== "ok" || (room.boardEpoch ?? null) !== receipt.boardEpoch ||
+      !Array.isArray(receipt.changes) || receipt.changes.length < 1 || receipt.changes.length > 24) return false;
+  return receipt.changes.every((d) => {
+    const t = room.tokens.find((token) => token.id === d.tokenId);
+    if (!t) return false;
+    const atual = quadroCombate(room,t);
+    return (!d.hp || (quadrosIguais(d.hp[1],atual.hp) && quadrosIguais(d.link,atual.link))) &&
+      (!d.conditions || quadrosIguais(d.conditions[1],atual.conditions));
+  });
+}
+function resumoUndoCombate(room) {
+  const r = room.combatUndo;
+  if (!r || !Array.isArray(r.changes)) return null;
+  return { id:r.id, label:r.label, actor:r.actor, count:r.changes.length, status:r.status === "undone" ? "undone" :
+    undoCombateConfere(room,r) ? "ok" : "stale" };
+}
+function aplicarUndoCombate(room, member, payload) {
+  const r = room.combatUndo;
+  if (!r || payload.id !== r.id || !undoCombateConfere(room,r))
+    throw new HttpError(409,"A ação mudou ou já foi desfeita. Nenhum token foi alterado.","combate_desfazer_conflito");
+  for (const d of r.changes) {
+    const token = room.tokens.find((t) => t.id === d.tokenId);
+    if (d.hp) { token.hp = clone(d.hp[0]); gravarVidaNaFicha(room,token); }
+    if (d.conditions) token.conditions = clone(d.conditions[0]);
+  }
+  r.status = "undone";
+  registrarHistorico(room,"combate",`↶ ${member.name} desfez ${r.label.toLowerCase()} (${r.changes.length} alvo(s)).`,{secret:true});
+  return { resposta:{ undone:true }, evento:"state", montar:(m,client) => estadoPara(m,room,client?.powersVerified) };
 }
 
 // Luz da tocha no token: {on, radius} (raio em casas) ou null (sem luz).
@@ -3188,7 +3360,7 @@ function capturarMesa(room, salvarTrilha = false) {
     // Timers de animação existentes continuam com o prazo original.
     vfxPins: normalizarVfxPins(room.vfxPins, room.tokens),
     weather: clone(room.weather ?? null),
-    ...(salvarTrilha ? { trilha: trilhaPausadaDaCena(room) } : {}),
+    ...(salvarTrilha && room.trilha?.queue?.length ? { trilha: trilhaPausadaDaCena(room) } : {}),
   };
 }
 function trilhaPausadaDaCena(room) {
@@ -3208,7 +3380,7 @@ function impedirTrocaEmCombate(room) {
 }
 function abrirMesaPronta(room, alvo, idAtivo) {
   impedirTrocaEmCombate(room);
-  const volta = capturarMesa(room, Boolean(alvo.trilha));
+  const volta = capturarMesa(room, Boolean(alvo.trilha?.queue?.length && room.trilha?.queue?.length));
   if (tamanhoCena(volta) > CENA_BYTES)
     throw bad("Não dá para guardar uma cópia de retorno: a mesa atual é grande demais.");
   const nova = clone(alvo);
@@ -3220,12 +3392,24 @@ function abrirMesaPronta(room, alvo, idAtivo) {
   nova.fogScenes = fogStage.fogScenes || {};
   // PV de uma ficha viva prevalece sobre PV antigo capturado numa cena.
   for (const token of nova.tokens) sincronizarVidaDoToken(room, token);
-  if (nova.trilha) nova.trilha = normalizarTrilha({ ...nova.trilha,
-    startedAt: null, seq: normalizarTrilha(room.trilha).seq + 1 });
+  const saved = normalizarTrilha(nova.trilha);
+  const live = normalizarTrilha(room.trilha);
+  const faixa = saved.queue[saved.index];
+  delete nova.trilha;
+  // The scene chooses a track, never replaces the common queue or resumes a paused table.
+  if (faixa && faixa !== live.queue[live.index] && idAtivo !== room.activePreparedSceneId) {
+    let index = live.queue.indexOf(faixa);
+    if (index < 0) {
+      if (live.queue.length < 40) { index = live.queue.length; live.queue.push(faixa); }
+      else throw bad("A fila da mesa está cheia e não inclui a faixa desta cena. Libere uma vaga na trilha antes de abrir.");
+    }
+    nova.trilha = { ...live, index, position: saved.position, seq: live.seq + 1,
+      startedAt: live.startedAt ? Date.now() : null };
+  }
   const next = { board: volta, activeId: room.activePreparedSceneId ?? null };
   Object.assign(room, nova, { sceneReturn: next, activePreparedSceneId: idAtivo, boardEpoch: uid() });
 }
-const ACAO_DE_TABULEIRO = /^(scene\.|token\.|map\.|fog\.|walls\.|door\.|drawing\.|draw\.|area\.|prop\.|terrain\.|vision(?:\.|$)|vfx\.pin\.|worldmap\.region\.open$|campaign\.import$|(?:ability|macro)\.(?:use|confirm)$|initiative\.(?:add|rollMine)$|powers\.play$)/;
+const ACAO_DE_TABULEIRO = /^(scene\.|token\.|map\.|fog\.|walls\.|door\.|drawing\.|draw\.|area\.|prop\.|terrain\.|vision(?:\.|$)|vfx\.pin\.|worldmap\.region\.open$|campaign\.import$|(?:ability|macro)\.(?:use|confirm)$|initiative\.(?:add|rollMine|group|ungroup)$|bestiary\.spawnBatch$|powers\.play$|combat\.undo$)/;
 
 function validarEpocaDoTabuleiro(room, body) {
   if ((body.boardEpoch ?? null) !== (room.boardEpoch ?? null))
@@ -3238,6 +3422,8 @@ function aplicarAcao(room, member, type, payload) {
   const cortinaPara = (m) => room.curtain && !ehMestre(m);
 
   switch (type) {
+
+    case "combat.undo": return aplicarUndoCombate(room, member, payload);
 
     case "plugin.enableAll": {
       room.plugins = Object.fromEntries(Object.keys(PLUGINS).filter((k) => k !== "vfxstudio" || room.plugins?.vfxstudio).map((k) => [k, true]));
@@ -3393,19 +3579,9 @@ function aplicarAcao(room, member, type, payload) {
         }
       }
       if (type === "token.remove") {
+        removerDaIniciativa(room, (e) => e.tokenId === id);
         room.tokens = room.tokens.filter((t) => t.id !== id);
         room.vfxPins = normalizarVfxPins(room.vfxPins, room.tokens);
-        const ini = room.initiative;
-        const ordem = iniciativaOrdenada(room);
-        const idx = ordem.findIndex((e) => e.tokenId === id);
-        if (idx >= 0) {
-          const removida = ordem[idx];
-          ini.entries = ini.entries.filter((e) => e.id !== removida.id);
-          if (ini.turnId === removida.id) {
-            const resto = iniciativaOrdenada(room);
-            ini.turnId = resto.length ? resto[Math.min(idx, resto.length - 1)].id : null;
-          }
-        }
         return {
           resposta: { tokenId: id },
           evento: type,
@@ -3468,11 +3644,13 @@ function aplicarAcao(room, member, type, payload) {
       if (normalizarPlugins(room.plugins).movelimit &&
           (campos.x !== undefined || campos.y !== undefined) &&
           room.initiative?.turnId && (room.initiative.entries || []).length) {
-        const ini = room.initiative;
-        const atual = ini.entries.find((e) => e.id === ini.turnId);
-        const ehDoTurno = atual && (atual.tokenId === existente.id ||
-          (existente.ownerId && (atual.ownerId === existente.ownerId ||
-            atual.memberId === existente.ownerId)));
+        const ativos = iniciativaAtivos(room);
+        const atual = ativos.find((e) => e.tokenId === existente.id) ||
+          ativos.find((e) => !e.tokenId && existente.ownerId &&
+            (e.ownerId === existente.ownerId || e.memberId === existente.ownerId)) ||
+          (ativos.length === 1 && existente.ownerId
+            ? ativos.find((e) => e.ownerId === existente.ownerId || e.memberId === existente.ownerId) : null);
+        const ehDoTurno = !!atual;
         if (!ehDoTurno && !mestre)
           throw bad("Não é o turno desse token — espera tua vez na iniciativa.");
         if (ehDoTurno && payload.force !== true) {
@@ -3483,11 +3661,11 @@ function aplicarAcao(room, member, type, payload) {
           let casas = casasDaGrade(room.map?.grid, dx, dy);
           const destino = { ...existente, x: num(campos.x) ?? existente.x, y: num(campos.y) ?? existente.y };
           if (zonaDoToken(room, destino, "dificil")) casas *= 2; // terreno difícil custa o dobro
-          const usado = limite.used[ini.turnId] || 0;
+          const usado = limite.used[atual.id] || 0;
           const orcamento = limiteDeMovimento(room, limite.cells, existente.ownerId);
           if (usado + casas > orcamento + 0.01)
             throw bad(`Movimento acabou: restam ${Math.max(0, orcamento - usado).toFixed(1)} casa(s) neste turno.`);
-          limite.used[ini.turnId] = usado + casas;
+          limite.used[atual.id] = usado + casas;
         }
       }
       Object.assign(existente, campos);
@@ -3662,7 +3840,9 @@ function aplicarAcao(room, member, type, payload) {
     }
 
     case "scene.importMap":
+    case "scene.music":
     case "scene.save":
+    case "scene.duplicate":
     case "scene.open":
     case "scene.return":
     case "scene.remove": {
@@ -3678,6 +3858,17 @@ function aplicarAcao(room, member, type, payload) {
         const scene = { id: uid(), name, savedAt: now(), board };
         if (type === "scene.importMap" && payload.open === true) abrirMesaPronta(room, board, scene.id);
         room.preparedScenes = [...scenes, scene];
+      } else if (type === "scene.duplicate") {
+        const original = scenes.find((s) => s.id === payload.id);
+        if (!original) throw notFound("Cena não encontrada.");
+        const name = typeof payload.name === "string" && payload.name.length <= 64 ? str(payload.name, 64) : "";
+        if (!name) throw bad("Dê um nome para a cópia da cena (até 64 caracteres).");
+        if (scenes.some((s) => semAcento(s.name) === semAcento(name))) throw bad("Já existe uma cena com esse nome.");
+        if (scenes.length >= MAX_CENAS_PRONTAS) throw bad("A mesa chegou ao limite de cenas prontas.");
+        const bytes = tamanhoCena(original.board);
+        if (bytes > CENA_BYTES || scenes.reduce((n, s) => n + tamanhoCena(s.board), 0) + bytes > CENAS_BYTES)
+          throw bad("Essa cópia ultrapassaria o espaço da biblioteca de cenas.");
+        room.preparedScenes = [...scenes, {id:uid(), name, savedAt:now(), board:clone(original.board)}];
       } else if (type === "scene.return") {
         const last = room.sceneReturn;
         if (!last?.board) throw notFound("Não há uma montagem anterior guardada.");
@@ -3686,7 +3877,19 @@ function aplicarAcao(room, member, type, payload) {
         const scene = scenes.find((s) => s.id === payload.id);
         if (!scene) throw notFound("Cena não encontrada.");
         if (type === "scene.open") abrirMesaPronta(room, scene.board, scene.id);
-        else {
+        else if (type === "scene.music") {
+          const board = { ...scene.board };
+          delete board.trilha;
+          if (payload.remove !== true) {
+            const live = normalizarTrilha(room.trilha), selected = live.queue[live.index];
+            if (!selected) throw bad("Escolha uma faixa na trilha antes de vincular.");
+            board.trilha = normalizarTrilha({ queue: [selected], index: 0 });
+          }
+          const bytes = tamanhoCena(board);
+          if (bytes > CENA_BYTES || scenes.reduce((n, other) => n + (other.id === scene.id ? bytes : tamanhoCena(other.board)), 0) > CENAS_BYTES)
+            throw bad("A biblioteca de cenas está cheia.");
+          room.preparedScenes = scenes.map((other) => other.id === scene.id ? { ...scene, board } : other);
+        } else {
           room.preparedScenes = scenes.filter((s) => s.id !== scene.id);
           if (room.activePreparedSceneId === scene.id) room.activePreparedSceneId = null;
         }
@@ -3811,6 +4014,25 @@ function aplicarAcao(room, member, type, payload) {
         evento: type,
         montar: (m) => (cortinaPara(m) ? pingCortina() : { door: clone(door) }),
       };
+    }
+
+    case "master.clue.share": {
+      if(!mestre)throw forbidden("Só o mestre pode revelar pistas.");
+      const clue=room.handouts.find(x=>x.id===str(payload.id,80));
+      if(!clue)throw notFound("Pista não encontrada.");
+      const every=payload.audience==="all";
+      const ids=Array.isArray(payload.recipients)?[...new Set(payload.recipients)]:[];
+      if(every&&payload.confirmed!==true)throw bad("Confirme a revelação para toda a mesa.");
+      if(!every&&(payload.audience!=="selected"||!ids.length||ids.length>100||
+          ids.some(id=>typeof id!=="string"||!room.members.some(m=>m.id===id&&!m.kicked&&m.role==="jogador"))))
+        throw bad("Escolha os jogadores antes de revelar a pista.");
+      if(clue.revealedTo!=="todos"){
+        clue.revealedTo=every?"todos":[...new Set([...(Array.isArray(clue.revealedTo)?clue.revealedTo:[]),...ids])];
+        clue.revealedRevision=room.revision;
+        registrarHistorico(room,"pista",`🃏 Pista revelada: ${clue.title}.`,
+          every?{}:{onlyIds:[...clue.revealedTo]});
+      }
+      return {resposta:{shared:true},evento:"state",montar:(m,client)=>estadoPara(m,room,client?.powersVerified)};
     }
 
     case "handout.add":
@@ -4094,6 +4316,25 @@ function aplicarAcao(room, member, type, payload) {
       };
     }
 
+    case "master.session.plan": {
+      if (!mestre) throw forbidden("Só o mestre agenda a próxima sessão.");
+      const previous=planoSessao(room);
+      if ((previous?.at??null)!==(payload.baseAt??null) || (previous?.title??"")!==(payload.baseTitle??"") ||
+          (previous?.duration??null)!==(payload.baseDuration??null))
+        throw new HttpError(409,"A próxima sessão mudou em outra tela.","session_plan_conflict");
+      if (payload.clear===true) room.nextSession=null;
+      else {
+        const at=payload.at, duration=intIn(payload.duration,15,720);
+        const title=str(payload.title,100);
+        if (!Number.isSafeInteger(at)||at<Date.now()-60000||at>Date.now()+2*366*86400000||!duration||!title)
+          throw bad("Informe um título e uma data futura dentro dos próximos dois anos.");
+        room.nextSession={at,duration,title};
+      }
+      return {resposta:{nextSession:planoSessao(room)},evento:"master.session",
+        montar:()=>({nextSession:planoSessao(room)})};
+    }
+
+    case "master.recap.save":
     case "journal.summary": { // só mestre; resumo visível para a mesa toda
       const texto = typeof payload.text === "string" ? payload.text.trim() : "";
       if (texto.length > 4000) throw bad("journal.summary.text passa de 4000 letras.");
@@ -4112,7 +4353,7 @@ function aplicarAcao(room, member, type, payload) {
         ? { text: texto, authorName: member.name, updatedAt: Date.now() } : null;
       return {
         resposta: { journal: diarioPara(member, room) },
-        evento: type,
+        evento: "journal.summary",
         montar: (m) => ({ journal: diarioPara(m, room) }),
       };
     }
@@ -4202,6 +4443,7 @@ function aplicarAcao(room, member, type, payload) {
         novosSlots = bruto.slots === null ? null : intIn(bruto.slots, 1, 100);
         if (bruto.slots !== null && novosSlots === null) throw bad("slots deve ser 1–100 ou null.");
       }
+      if(bruto.on===true&&room.entryAccess?.digest)throw bad("Reative o código da mesa em Acesso antes de publicar.");
       room.public = bruto.on ?? room.public;
       room.slots = novosSlots;
       if (bruto.description !== undefined) {
@@ -4354,14 +4596,57 @@ function aplicarAcao(room, member, type, payload) {
       };
     }
 
+    case "initiative.group":
+    case "initiative.ungroup": {
+      const ini = room.initiative, slots = iniciativaTurnos(room), current = slots.findIndex((slot)=>slot.some((e)=>e.id===ini.turnId));
+      let scheduled = false;
+      if (type === "initiative.group") {
+        const ids = payload.entryIds;
+        const name = str(payload.name,48);
+        if (!name || !Array.isArray(ids) || ids.length < 2 || ids.length > 20 ||
+            new Set(ids).size !== ids.length || ids.some((id)=>typeof id !== "string" || id.length > 80))
+          throw bad("Informe um nome e selecione de 2 a 20 entradas ainda não agrupadas.");
+        const entries = ids.map((id)=>ini.entries.find((e)=>e.id===id));
+        if (entries.some((e)=>!e || e.groupId || !e.tokenId))
+          throw bad("Selecione apenas tokens ainda não agrupados na iniciativa.");
+        if (entries.some((e)=>iniciativaSigilo(room,e)!==iniciativaSigilo(room,entries[0])))
+          throw bad("Agrupe somente entradas com a mesma visibilidade.");
+        if (ini.advanced && entries.some((e)=>slots.findIndex((slot)=>slot.includes(e))<current))
+          throw bad("Algumas entradas já agiram. Agrupe somente o turno atual e os próximos.");
+        const id = uid();
+        for (const e of entries) { e.groupId=id; e.groupName=name; }
+        if (entries.some((e)=>e.id===ini.turnId)) {
+          const before = ini.turnId;
+          ini.turnId = iniciativaAtivos(room)[0]?.id || ini.turnId;
+          if (ini.timer?.turnId === before) ini.timer.turnId = ini.turnId;
+        }
+      } else {
+        const entries = ini.entries.filter((e)=>e.groupId && e.groupId===payload.id);
+        if (!entries.length) throw notFound("Grupo não encontrado.");
+        if (ini.advanced && entries.some((e)=>slots.findIndex((slot)=>slot.includes(e))<=current)) {
+          ini.pendingUngroup = [...new Set([...(Array.isArray(ini.pendingUngroup) ? ini.pendingUngroup : []), payload.id])];
+          scheduled = true;
+        } else {
+          for (const e of entries) { delete e.groupId; delete e.groupName; }
+        }
+      }
+      return { resposta:{initiative:iniciativaPara(member,room),scheduled},evento:"initiative",
+        montar:(m)=>({initiative:iniciativaPara(m,room),moveLimit:moveLimitPara(m,room)}) };
+    }
+
     case "initiative.next": { // só mestre (ACOES_MESTRE)
       const ini = room.initiative;
-      const ordem = iniciativaOrdenada(room);
+      const ordem = iniciativaTurnos(room);
       if (!ordem.length) throw bad("Ninguém na iniciativa ainda.");
-      const idx = ordem.findIndex((e) => e.id === ini.turnId);
-      if (idx < 0) ini.turnId = ordem[0].id;
-      else if (idx === ordem.length - 1) { ini.turnId = ordem[0].id; ini.round += 1; }
-      else ini.turnId = ordem[idx + 1].id;
+      const idx = ordem.findIndex((slot) => slot.some((e)=>e.id===ini.turnId));
+      if (idx < 0) ini.turnId = ordem[0][0].id;
+      else if (idx === ordem.length - 1) {
+        const pending = new Set(Array.isArray(ini.pendingUngroup) ? ini.pendingUngroup : []);
+        for (const e of ini.entries) if (pending.has(e.groupId)) { delete e.groupId; delete e.groupName; }
+        ini.pendingUngroup = [];
+        ini.turnId = iniciativaTurnos(room)[0][0].id; ini.round += 1;
+      } else ini.turnId = ordem[idx + 1][0].id;
+      ini.advanced = true;
       if (room.moveLimit) room.moveLimit.used = {}; // movimento renova no turno
       armarTimerTurno(room); // novo turno, contagem nova (se ligado)
       return {
@@ -4378,14 +4663,9 @@ function aplicarAcao(room, member, type, payload) {
       const idx = ordem.findIndex((e) => e.id === id);
       if (idx < 0) throw notFound("Entrada de iniciativa não encontrada.");
       const entry = ordem[idx];
-      if (!mestre && entry.ownerId && entry.ownerId !== member.id)
+      if (!mestre && (!entradaVisivel(member, room, entry) || (entry.ownerId && entry.ownerId !== member.id)))
         throw forbidden("Jogador só remove a própria entrada.");
-      ini.entries = ini.entries.filter((e) => e.id !== id);
-      if (ini.turnId === id) {
-        const resto = iniciativaOrdenada(room);
-        ini.turnId = resto.length ? resto[Math.min(idx, resto.length - 1)].id : null;
-        armarTimerTurno(room);
-      }
+      removerDaIniciativa(room, (e) => e.id === id);
       return {
         resposta: { initiative: iniciativaPara(member, room) },
         evento: "initiative",
@@ -5239,6 +5519,40 @@ function aplicarAcao(room, member, type, payload) {
           ? { memberId: member.id, name: member.name, whisper: !!para } : null };
     }
 
+    case "bestiary.spawnBatch": {
+      if (!mestre) throw forbidden("Só o mestre pode posicionar um grupo.");
+      exigirPlugin(room, "bestiary");
+      const model = normalizarBestiario(room.bestiary).find(x=>x.id===str(payload.id,80));
+      if (!model) throw notFound("Criatura não encontrada.");
+      const count = intIn(payload.count,2,12);
+      const x=num(payload.x),y=num(payload.y),maxX=num(payload.maxX),maxY=num(payload.maxY);
+      if (!count || [x,y,maxX,maxY].some(n=>!Number.isFinite(n)) ||
+          maxX<64 || maxY<64 || maxX>100000 || maxY>100000) throw bad("Posição ou quantidade de criaturas inválida.");
+      if(room.tokens.length+count>600)throw bad("A mesa já está cheia demais para adicionar o grupo.");
+      const step=Math.max((num(room.map?.grid?.size)||64), model.size*1.18);
+      const cols=Math.ceil(Math.sqrt(count)), rows=Math.ceil(count/cols);
+      const radius=model.size/2;
+      if(!(radius*2+step*(cols-1)<=maxX && radius*2+step*(rows-1)<=maxY))
+        throw bad("O grupo não cabe neste mapa. Tente com menos criaturas.");
+      const left=Math.min(Math.max(radius,x-(cols-1)*step/2),maxX-radius-(cols-1)*step);
+      const top=Math.min(Math.max(radius,y-(rows-1)*step/2),maxY-radius-(rows-1)*step);
+      const secret=payload.secret!==false;
+      const used=new Set(room.tokens.map(t=>t.name));
+      const added=Array.from({length:count},(_,i)=>{
+        let n=i+1,name;
+        do {name=model.name.slice(0,72)+" "+n++;} while(used.has(name));
+        used.add(name);
+        return {id:uid(),name,x:left+(i%cols)*step,y:top+Math.floor(i/cols)*step,size:model.size,
+          layer:secret?"secreta":"publica",ownerId:null,
+          image:model.image,defense:model.defense,npcPhrase:model.phrase,npcPhraseVisible:false,
+          conditions:[],light:null,hp:{current:model.hpMax,max:model.hpMax,visible:true}};
+      });
+      room.tokens=room.tokens.concat(added);
+      if(!secret)registrarHistorico(room,"bestiario","Grupo de "+count+" criaturas adicionado.");
+      return {resposta:{added:count},evento:"state",
+        montar:(m,client)=>secret&&!ehMestre(m)?null:estadoPara(m,room,client?.powersVerified)};
+    }
+
     case "bestiary.add":
     case "bestiary.remove":
     case "bestiary.spawn": { // só mestre (ACOES_MESTRE), plugin
@@ -6074,10 +6388,16 @@ function aplicarAcao(room, member, type, payload) {
     }
 
     case "vfx.pin.add":
+    case "vfx.pin.clear":
     case "vfx.pin.remove": {
-      exigirPlugin(room, "vfx");
+      if (type !== "vfx.pin.clear") exigirPlugin(room, "vfx");
       if (!mestre) throw forbidden("Só o mestre fixa ou remove efeitos persistentes.");
       const pins = vfxPersistentesAtivos(room);
+      if (type === "vfx.pin.clear") {
+        room.vfxPins = [];
+        return { resposta:{ cleared:pins.length }, evento:"vfx.pins",
+          montar:(m)=>pins.some((pin)=>vfxPinVisivel(m,room,pin))?{vfxPins:vfxPinsPara(m,room)}:null };
+      }
       let pin;
       if (type === "vfx.pin.add") {
         const seconds = payload.seconds ?? 0;
@@ -6292,7 +6612,7 @@ function vagas(room) {
 }
 
 async function rotaApi(req, res, url, partes) {
-  if (["POST","PATCH","DELETE"].includes(req.method) && storageBlocked) {
+  if (["POST","PATCH","PUT","DELETE"].includes(req.method) && storageBlocked) {
     throw new HttpError(503, "Salvamento indisponível. Avise o responsável pelo Frontiers; nenhum dado foi substituído.", "storage_blocked");
   }
   // Community catalog does not accept room state, attached files or profile fields.
@@ -6345,6 +6665,16 @@ async function rotaApi(req, res, url, partes) {
     return responderJson(res, 200, { ok: true, activePlayers: players.size });
   }
 
+  // Only listed tables expose a cover. Serve bytes separately, never over SSE.
+  if(partes.length===4&&partes[1]==="public-rooms"&&partes[3]==="cover"&&["GET","HEAD"].includes(req.method)){
+    const room=rooms.get(partes[2].toUpperCase());
+    const bytes=room?.public&&decodeCover(room.tableSetup?.cover);
+    if(!bytes)throw new HttpError(404,"Capa indisponível.","missing_cover");
+    res.writeHead(200,{"Content-Type":"image/jpeg","Content-Length":bytes.length,
+      "Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Cross-Origin-Resource-Policy":"same-origin"});
+    return res.end(req.method==="HEAD"?undefined:bytes);
+  }
+
   // GET /api/public-rooms
   if (partes.length === 2 && partes[1] === "public-rooms" && req.method === "GET") {
     const lista = [...rooms.values()]
@@ -6355,6 +6685,8 @@ async function rotaApi(req, res, url, partes) {
         members: r.members.filter((m) => !m.kicked && m.role !== "espectador").length,
         activePlayers: membrosPublicos(r).filter((m) => m.role === "jogador" && m.online).length,
         createdAt: r.createdAt,
+        ...(r.tableSetup?{ setup:setupSummary(r) }:{}),
+        ...(r.entryAccess?.approval?{gmApproval:true}:{}),
       }));
     return responderJson(res, 200, { ok: true, rooms: lista });
   }
@@ -6366,7 +6698,7 @@ async function rotaApi(req, res, url, partes) {
     const autorNome = str(body.memberName ?? body.authorName ?? body.hostName, 40) || "Mestre";
     const pubBruto = isObj(body.public) ? body.public : { on: body.public === true };
     const pub = {
-      on: !!pubBruto.on,
+      on: pubBruto.on === true,
       description: typeof (pubBruto.description ?? body.description) === "string"
         ? (pubBruto.description ?? body.description).trim().slice(0, 300) : "",
       slots: null,
@@ -6376,26 +6708,52 @@ async function rotaApi(req, res, url, partes) {
       pub.slots = intIn(slotsBruto, 1, 100);
       if (pub.slots === null) throw bad("slots deve ser 1–100 ou null.");
     }
-    if (rooms.size >= 1000) throw new HttpError(503, "Muitas mesas abertas agora.", "lotado");
-    const room = novaSala(name, pub);
     const owner=contaDaSessao(req);
-    const mestre = { id: uid(), name: autorNome, role: "mestre", joinedAt: now(), kicked: false };
-    if(owner)mestre.profileOwnerId=owner.id;
-    const powersSeat = emitirSegredoPoder(mestre);
-    room.members.push(mestre);
-    rooms.set(room.code, room);
-    dirty = true;
-    try {
-      await garantirPersistido();
-    } catch (err) {
-      reconciliarPoderes(room, "room.delete");
-      rooms.delete(room.code);
-      throw err;
+    const ownerId=owner?.id||null;
+    const createKey=typeof body.createKey==="string"&&/^[a-z0-9-]{24,80}$/i.test(body.createKey)
+      ? crypto.createHash("sha256").update(body.createKey).digest("hex"):null;
+    let room,mestre,powersSeat;
+    if(createKey&&pendingRoomCreates.has(createKey))await pendingRoomCreates.get(createKey);
+    if(createKey){
+      room=[...rooms.values()].find(r=>r.createKeyHash===createKey&&Date.now()-Date.parse(r.createdAt)<=20*60_000);
+      if(room){
+        mestre=room.members.find(ehMestre);
+        if(!mestre||mestre.kicked||(mestre.profileOwnerId||null)!==ownerId)throw forbidden("Não deu para recuperar a criação da mesa.");
+        // Recreate only the browser's seat cookie; do not duplicate the room.
+        powersSeat=emitirSegredoPoder(mestre);
+        await garantirPersistido();
+      }
+    }
+    if(!room){
+      if (rooms.size >= 1000) throw new HttpError(503, "Muitas mesas abertas agora.", "lotado");
+      if (body.setup!==undefined&&!isObj(body.setup))throw bad("Configuração de mesa inválida.");
+      const setup=setupOf(body.setup);
+      if(body.setup){
+        if(!SYSTEMS.includes(body.setup.system)||setup.system==="custom"&&!setup.customSystem)throw bad("Escolha ou informe um sistema para a mesa.");
+        if(body.setup.cover&&!setup.cover)throw bad("Não consegui validar a capa da mesa.");
+      }
+      room=novaSala(name,pub);
+      if(body.setup){room.tableSetup=setup;room.profileKind=kindOf(body.setup.kind);}
+      if(body.gmApproval===true)room.entryAccess=accessOf({approval:true});
+      if(createKey)room.createKeyHash=createKey;
+      mestre = { id: uid(), name: autorNome, role: "mestre", joinedAt: now(), kicked: false };
+      if(ownerId)mestre.profileOwnerId=ownerId;
+      powersSeat=emitirSegredoPoder(mestre);
+      room.members.push(mestre);
+      rooms.set(room.code,room);
+      dirty=true;
+      const write=garantirPersistido();
+      if(createKey)pendingRoomCreates.set(createKey,write);
+      try{
+        await write;
+      }catch(err){
+        reconciliarPoderes(room,"room.delete");rooms.delete(room.code);throw err;
+      }finally{if(createKey)pendingRoomCreates.delete(createKey);}
     }
     cookiePoder(req, res, room, powersSeat);
     return responderJson(res, 201, {
       ok: true, code: room.code, hostKey: room.hostKey,
-      memberId: mestre.id, role: "mestre", revision: room.revision,
+      memberId: mestre.id, role: "mestre", revision: room.revision, public: room.public,
     });
   }
 
@@ -6706,17 +7064,301 @@ async function rotaApi(req, res, url, partes) {
     throw notFound("Rota de conta não encontrada.");
   }
 
+  if (partes[1] === "rooms" && partes[3] === "portable-backup") {
+    const isVersion = partes[4] === "versions" && [5,6].includes(partes.length);
+    const listVersion = isVersion && partes.length === 5 && req.method === "GET";
+    const saveVersion = isVersion && partes.length === 5 && req.method === "POST";
+    const removeVersion = isVersion && partes.length === 6 && req.method === "DELETE";
+    const original = partes.length === 4 && ["GET","POST"].includes(req.method);
+    if (!(original || listVersion || saveVersion || removeVersion))
+      throw new HttpError(405, "Método não permitido.", "portable_method");
+    const room = salaOu404(partes[2]);
+    const actor = url.searchParams.get("member");
+    function authorize(){
+      const member = membro(room, actor), account = contaDaSessao(req);
+      if(member)requireTransferAuthority(req,room,member);
+      if (!member || member.kicked || !ehMestre(member) || !sessaoPoderConfirmada(req, member) ||
+          !account || member.profileOwnerId !== account.id || ["cross-site","same-site"].includes(req.headers["sec-fetch-site"]))
+        throw new HttpError(403, "Abra com a conta vinculada ao lugar original de mestre.", "portable_auth");
+      if (req.headers.origin) {
+        let host;try { host = new URL(req.headers.origin).host; }catch { host = null; }
+        if (host !== req.headers.host) throw new HttpError(403, "Abra pelo Frontiers.", "portable_auth");
+      }
+      return {member,account};
+    }
+    const {member,account} = authorize();
+    exigirPlugin(room,"export");
+    if (lendoBackupGrande) throw new HttpError(429, "Já há uma operação de backup. Tente de novo em instantes.", "backup_ocupado");
+    lendoBackupGrande = true;
+    let reserved,undo;
+    try {
+      if (listVersion) {
+        const list = await checkpoints.values(room.code,account.id);
+        authorize();
+        return responderJson(res,200,{ok:true,...list});
+      }
+      if (removeVersion)
+        return responderJson(res,200,{ok:true,...await checkpoints.remove(room.code,account.id,partes[5],authorize)});
+      if (saveVersion || req.method === "GET") {
+        const options=saveVersion?await lerCorpo(req,4096):null;
+        if (saveVersion && (typeof options.name!=="string" ||
+            ["book","ownSheet"].some(k=>Object.hasOwn(options,k)&&typeof options[k]!=="boolean"))) {
+          throw new HttpError(400,"Confira o nome e as opções da versão.","checkpoint_name");
+        }
+        const snapshot = await roomDocuments.snapshot({code:room.code,owner:member.id,
+          book:saveVersion?options.book===true:url.searchParams.get("book")==="1",
+          sheet:saveVersion?options.ownSheet===true:url.searchParams.get("sheet")==="1",
+          validate:authorize,capture:()=>exportarCampanha(room)});
+        const body = await portableBackups.encode({snapshot,accountId:account.id,seat:member.id,
+          setup:setupOf(room.tableSetup),kind:kindOf(room.profileKind)});
+        authorize();
+        if (saveVersion) {
+          const item = await checkpoints.save({room:room.code,owner:account.id,name:options.name,payload:body,
+            meta:{book:!!snapshot.rulebook,ownSheetPdf:!!snapshot.ownSheet,playerPdfsOmitted:snapshot.omitted},validate:authorize});
+          return responderJson(res,201,{ok:true,item});
+        }
+        res.writeHead(200,{"Content-Type":"application/json; charset=utf-8","Content-Length":Buffer.byteLength(body),
+          "Content-Disposition":"attachment; filename=frontiers-portable.json",
+          "Cache-Control":"private, no-store, max-age=0","X-Content-Type-Options":"nosniff",
+          "Cross-Origin-Resource-Policy":"same-origin","Referrer-Policy":"no-referrer","X-Robots-Tag":"noindex, nofollow, noarchive"});
+        // Keep the existing one-backup concurrency budget until the response
+        // drains or the recipient disconnects.
+        await new Promise(resolve=>{
+          if (res.destroyed) return resolve();
+          function done(){res.removeListener("finish",done);res.removeListener("close",done);resolve();}
+          res.once("finish",done);res.once("close",done);res.end(body);
+        });
+        return;
+      }
+      if (!/^application\/json(?:\s*;|$)/i.test(String(req.headers["content-type"] || ""))) {
+        throw new HttpError(415,"Envie um backup JSON.","portable_invalid");
+      }
+      const intent = req.headers["x-frontiers-copy-key"];
+      if (typeof intent !== "string" || !/^[a-z0-9-]{24,80}$/i.test(intent)) {
+        throw new HttpError(400,"Falta a confirmação de cópia.","portable_invalid");
+      }
+      const versionId = url.searchParams.get("version");
+      if (versionId!==null && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(versionId))
+        throw new HttpError(404,"Versão não encontrada.","checkpoint_unknown");
+      const copyHash = digest(versionId===null?`portable-copy:${account.id}:${room.code}:${intent}`:
+        `portable-version:${account.id}:${room.code}:${versionId}:${intent}`);
+      let copy=[...rooms.values()].find(r=>r.portableRestore?.key===copyHash);
+      if (copy) {
+        req.resume();
+        const returned=await perfilSerial(()=>resumeProfileSeat(req,res,copy,account));
+        return responderJson(res,200,{ok:true,...returned,report:copy.portableRestore.report,recovered:true});
+      }
+      const raw = await lerCorpo(req,versionId===null?PORTABLE_MAX:4096);
+      const saved = versionId===null?null:await checkpoints.load(room.code,account.id,versionId,authorize);
+      const data = await portableBackups.decodePackage(saved?.data||raw,account.id);
+      authorize();
+      if (rooms.size + pendingPortableRoomCodes.size >= 1000) throw new HttpError(503,"Muitas mesas abertas agora.","lotado");
+      copy = novaSala("Cópia da campanha",{on:false,description:"",slots:null});
+      reserved=copy.code;pendingPortableRoomCodes.add(reserved);
+      const keeper = {id:uid(),name:member.name,role:"mestre",joinedAt:now(),kicked:false,profileOwnerId:account.id};
+      copy.members=[keeper];
+      copy.tableSetup=setupOf(data.setup);copy.profileKind=kindOf(data.kind);
+      // Normalization and campaign validation occur off the room map. Only a
+      // cryptographically verified former owner participates in legacy remapping.
+      importarCampanha(copy,keeper,data.campaign);
+      if(copy.sheets[keeper.id])copy.sheets[keeper.id].ownerId=keeper.id;
+      const requestedName="Cópia · "+(saved?saved.meta.name+" · ":"")+copy.name;
+      copy.name=requestedName.slice(0,80);
+      const report={book:!!data.book,ownSheetPdf:!!data.ownSheet,ownPdfOmitted:data.ownPdfOmitted,
+        playerPdfsOmitted:data.playerPdfsOmitted,nativeSheetsOmitted:data.nativeSheetsOmitted,legacy:data.legacy,
+        ...(saved?{versionName:saved.meta.name}:{})};
+      copy.portableRestore={key:copyHash,report};
+      const token=emitirSegredoPoder(keeper);
+      undo=await roomDocuments.stagePortable({code:copy.code,owner:keeper.id,rulebook:data.book,ownSheet:data.ownSheet,validate:authorize});
+      authorize();
+      rooms.set(copy.code,copy);dirty=true;
+      try{await garantirPersistido();}
+      catch(err){rooms.delete(copy.code);throw err;}
+      undo=null;
+      cookiePoder(req,res,copy,token);
+      return responderJson(res,201,{ok:true,code:copy.code,memberId:keeper.id,role:keeper.role,report});
+    } catch(e) {
+      if (undo) await undo().catch(()=>{});
+      if (e instanceof HttpError) throw e;
+      const safe=typeof e.code==="string"&&/^(portable|pdf|checkpoint)_/.test(e.code)?e.code:"portable_storage";
+      throw new HttpError(e.status||503,"Não foi possível concluir o backup portátil.",safe);
+    } finally {
+      if (reserved) pendingPortableRoomCodes.delete(reserved);
+      lendoBackupGrande = false;
+    }
+  }
+
+  // Documents never travel in room state, SSE events or public room lists.
+  if (partes[1] === "rooms" && partes[3] === "documents") {
+    const requested = partes[4];
+    const book = requested === "book" && partes.length === 5;
+    const personal = requested === "sheet" && partes.length === 7 && partes[6] === "from-account";
+    const sheet = requested === "sheet" && (partes.length === 6 || personal);
+    if (!book && !sheet) throw notFound("PDF não encontrado.");
+    const mode = personal ? (req.method === "GET" ? "sources" : req.method === "POST" ? "copy" : "") :
+      req.method === "GET" && url.searchParams.get("meta") === "1" ? "info" :
+      req.method === "GET" || req.method === "HEAD" ? "download" :
+      req.method === "PUT" ? "upload" : req.method === "DELETE" ? "delete" : "";
+    if (!mode) throw new HttpError(405, "Método não permitido.", "pdf_method");
+    const room = salaOu404(partes[2]);
+    const owner = sheet ? partes[5] : null;
+    const actor = url.searchParams.get("member");
+    const denied = () => new HttpError(403, "Abra a mesa com o seu lugar autenticado. Este PDF não é público.", "pdf_seat");
+    function validate() {
+      if (["cross-site","same-site"].includes(req.headers["sec-fetch-site"])) throw denied();
+      if (req.headers.origin) {
+        let host;try { host = new URL(req.headers.origin).host; }catch { throw denied(); }
+        if (host !== req.headers.host) throw denied();
+      }
+      const member = membro(room, actor);
+      if(!member)throw denied();
+      requireTransferAuthority(req,room,member);
+      if (member.kicked || !sessaoPoderConfirmada(req, member) ||
+          (member.profileOwnerId && contaDaSessao(req)?.id !== member.profileOwnerId)) throw denied();
+      const writing = mode === "upload" || mode === "delete" || mode === "copy";
+      if (personal && (member.id!==owner || !member.profileOwnerId || contaDaSessao(req)?.id!==member.profileOwnerId)) throw denied();
+      if (book) {
+        if (member.role === "espectador" || (writing && !ehMestre(member))) throw denied();
+      } else {
+        const target = membro(room, owner);
+        if (!target || target.kicked || target.role === "espectador" ||
+            member.role === "espectador" || (member.id !== target.id && (writing || !ehMestre(member)))) throw denied();
+      }
+    }
+    validate();
+    try {
+      if (mode === "sources") {
+        const account = contaDaSessao(req);
+        const page = Math.min(50,Math.max(0,Math.trunc(Number(url.searchParams.get("page")))||0));
+        const linked = perfilPara(account).rooms.filter(r=>r.code!==room.code && r.role!=="espectador");
+        const sources = [];
+        // Bounded per visit; list only PDFs actually present on a linked,
+        // current seat of this account, never other room member metadata.
+        for (const candidate of linked.slice(page*24,page*24+24)) {
+          const from = rooms.get(candidate.code);
+          const seat = from && profileSeat(from,account);
+          if (!seat || seat.role === "espectador") continue;
+          const pdf = await roomDocuments.handle({mode:"info",code:candidate.code,owner:seat.id});
+          if (pdf.available) sources.push({code:candidate.code,name:candidate.name,updatedAt:pdf.updatedAt});
+        }
+        validate();
+        return responderJson(res,200,{ok:true,sources,hasNext:linked.length>page*24+24});
+      }
+      if (mode === "copy") {
+        if (!/^application\/json(?:\s*;|$)/i.test(String(req.headers["content-type"]||"")))
+          throw new HttpError(415,"Envie JSON.","pdf_source");
+        const body=await lerCorpo(req,4096);
+        if (typeof body.source!=="string"||!/^[A-Z0-9]{6}$/.test(body.source)||body.source===room.code ||
+            !Object.hasOwn(body,"expected") || (body.expected!==null &&
+            (!isObj(body.expected)||!Number.isInteger(body.expected.size)||typeof body.expected.updatedAt!=="string"||
+             !Number.isFinite(Date.parse(body.expected.updatedAt)))))
+          throw new HttpError(400,"Confira a mesa de origem e o PDF de destino.","pdf_source");
+        validate();
+        const account=contaDaSessao(req),from=rooms.get(body.source);
+        const sourceSeat=from && profileSeat(from,account);
+        function validateBoth(){
+          validate();
+          if (!sourceSeat || sourceSeat.role==="espectador" || profileSeat(from,account)!==sourceSeat)
+            throw new HttpError(404,"O PDF da mesa de origem não está disponível para esta conta.","pdf_source");
+        }
+        validateBoth();
+        const copy=await roomDocuments.copyPersonal({code:room.code,owner,source:from.code,sourceOwner:sourceSeat.id,
+          expected:body.expected,validate:validateBoth});
+        return responderJson(res,200,{ok:true,...copy});
+      }
+      const result = await roomDocuments.handle({req,res,mode,code:room.code,owner,validate});
+      if (mode === "download") return;
+      return responderJson(res,200,{ok:true,...result});
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      const code = typeof err.code === "string" && err.code.startsWith("pdf_") ? err.code : "pdf_storage";
+      throw new HttpError(err.status || 503, "Não foi possível concluir a operação no PDF.", code);
+    }
+  }
+
   // /api/rooms/:code/...
   if (partes.length === 4 && partes[1] === "rooms") {
     const room = salaOu404(partes[2]);
     const acao = partes[3];
 
+    if(acao==="gm-transfer"&&req.method==="POST"){
+      if(["cross-site","same-site"].includes(req.headers["sec-fetch-site"]))throw forbidden("Abra pelo Frontiers.");
+      if(req.headers.origin){
+        let origin;try{origin=new URL(req.headers.origin).host;}catch{}
+        if(origin!==req.headers.host)throw forbidden("Abra pelo Frontiers.");
+      }
+      const body=await lerCorpo(req,4096);
+      const owner=contaDaSessao(req),actor=membro(room,body.memberId);
+      const denied=()=>new HttpError(403,"Use o lugar autenticado mais recente da sua conta nesta mesa.","gm_transfer_seat");
+      const changed=()=>new HttpError(409,"A proposta expirou ou os participantes precisam reconectar.","gm_transfer_changed");
+      const active=m=>Boolean(m?.profileOwnerId&&m.powersSeatHash&&[...(sseClients.get(room.code)||[])]
+        .some(c=>{
+          const session=c.studioSession?sessoesConta.get(c.studioSession):null;
+          return c.memberId===m.id&&c.latestSeatDigest===m.powersSeatHash&&!c.res.destroyed&&
+            c.authorityOwner===m.profileOwnerId&&session?.accountId===m.profileOwnerId&&session.expiresAt>Date.now();
+        }));
+      const check=()=>{
+        if(!actor||actor.kicked||!owner||owner.id!==actor.profileOwnerId||!newestSeatDigest(req,actor))throw denied();
+        requireTransferAuthority(req,room,actor);
+      };
+      const candidates=()=>room.members.filter(m=>m.role==="jogador"&&!m.kicked&&m.id!==actor.id&&
+        m.profileOwnerId!==actor.profileOwnerId&&active(m));
+      const uniqueGM=()=>room.members.filter(m=>!m.kicked&&ehMestre(m)).length===1;
+      const summary=()=>{
+        const p=readOffer(room),own=p&&(p.from===actor.id||p.to===actor.id);
+        return {ok:true,
+          canPropose:ehMestre(actor)&&uniqueGM()&&active(actor),
+          candidates:ehMestre(actor)?candidates().map(m=>({id:m.id,name:m.name})):[],
+          offer:own?{id:p.id,from:membro(room,p.from)?.name||"",to:membro(room,p.to)?.name||"",
+            incoming:p.to===actor.id,expiresAt:p.expiresAt}:null};
+      };
+      check();
+      if(body.cmd==="read")return responderJson(res,200,summary());
+      const outcome=await perfilSerial(async()=>{
+        check();
+        const current=readOffer(room);
+        if(body.cmd==="propose"){
+          if(body.confirm!==true||!ehMestre(actor)||!uniqueGM()||!active(actor))throw denied();
+          if(current)throw new HttpError(409,"Já há uma proposta de mestria aguardando.","gm_transfer_pending");
+          const target=candidates().find(m=>m.id===body.targetId);
+          if(!target)throw changed();
+          proposeTransfer(room,actor,target);
+          return summary();
+        }
+        if(!current||current.id!==body.id||![current.from,current.to].includes(actor.id))throw changed();
+        if(body.cmd==="cancel"){clearTransfer(room);return summary();}
+        if(body.cmd!=="accept"||body.confirm!==true||current.to!==actor.id||current.toOwner!==owner.id)throw denied();
+        const from=membro(room,current.from);
+        if(!from||from.kicked||!ehMestre(from)||!uniqueGM()||from.profileOwnerId!==current.fromOwner||
+          actor.role!=="jogador"||from.profileOwnerId===actor.profileOwnerId||!active(from)||!active(actor))
+          throw changed();
+        const prev={hostKey:room.hostKey,revision:room.revision,hadAuthority:Object.hasOwn(room,"gmAuthority"),authority:room.gmAuthority};
+        lockTransfer(room);
+        try{
+          from.role="jogador";actor.role="mestre";
+          room.hostKey=crypto.randomBytes(32).toString("base64url");
+          room.gmAuthority={seat:actor.id,account:owner.id,at:Date.now()};
+          room.revision++;
+          await studioPersist(()=>{
+            from.role="mestre";actor.role="jogador";room.hostKey=prev.hostKey;room.revision=prev.revision;
+            if(prev.hadAuthority)room.gmAuthority=prev.authority;else delete room.gmAuthority;
+          });
+          clearTransfer(room);
+        }finally{unlockTransfer(room);}
+        broadcast(room,"state",(m,c)=>estadoPara(m,room,c.powersVerified));
+        return {ok:true,accepted:true};
+      });
+      return responderJson(res,200,outcome);
+    }
+
     if(acao==="restore-seat"&&req.method==="POST"){
+      if(room.gmAuthority||transferBusy(room))throw new HttpError(403,"Recupere a mestria com sua conta vinculada, em Meu perfil.","gm_authority");
       if(["cross-site","same-site"].includes(req.headers["sec-fetch-site"]))throw forbidden("Abra pelo Frontiers.");
       const body=await lerCorpo(req),m=membro(room,str(body.memberId,80)),secret=String(body.hostKey||"");
       if(!m||m.kicked||!ehMestre(m)||secret.length!==room.hostKey.length||
          !crypto.timingSafeEqual(Buffer.from(digest(secret),"hex"),Buffer.from(digest(room.hostKey),"hex")))throw forbidden("Não consegui confirmar o lugar original do mestre.");
       await perfilSerial(async()=>{
+        if(room.gmAuthority||transferBusy(room)||!ehMestre(m)||m.kicked)throw forbidden("Recupere seu lugar pelo perfil.");
         const before=m.powersSeatHash,history=m.powersSeatHashes;
         const token=emitirSegredoPoder(m);
         await studioPersist(()=>{m.powersSeatHash=before;m.powersSeatHashes=history;});
@@ -6725,8 +7367,80 @@ async function rotaApi(req, res, url, partes) {
       return responderJson(res,200,{ok:true});
     }
 
+    if(acao==="access"&&req.method==="POST"){
+      if(["cross-site","same-site"].includes(req.headers["sec-fetch-site"]))throw forbidden("Abra pelo Frontiers.");
+      const body=await lerCorpo(req,190*1024);
+      const member=membroOu403(room,body.memberId);
+      const check=()=>{
+        requireTransferAuthority(req,room,member);
+        if(!ehMestre(member)||member.kicked||!sessaoPoderConfirmada(req,member)||
+           (member.profileOwnerId&&contaDaSessao(req)?.id!==member.profileOwnerId))
+          throw new HttpError(403,"Abra a mesa no lugar autenticado do mestre.","access_seat");
+      };
+      const payload=()=>{
+        const summary=setupSummary(room);
+        return {ok:true,entry:accessSummary(room),pending:pendingRequests(room),room:{
+          name:room.name,description:room.description||"",listed:room.public===true,setup:summary,
+          cover:room.tableSetup?.cover||null,slots:room.slots??null
+        }};
+      };
+      check();
+      if(body.cmd==="read")return responderJson(res,200,body.pendingOnly===true?{ok:true,entry:accessSummary(room),pending:pendingRequests(room)}:payload());
+      if(["approve","deny"].includes(body.cmd)){
+        if(!decideRequest(room,body.id,body.cmd==="approve"))throw new HttpError(409,"Pedido expirado ou já resolvido.","wait_changed");
+        return responderJson(res,200,payload());
+      }
+      const result=await perfilSerial(async()=>{
+        check();
+        const prev={entryAccess:room.entryAccess,public:room.public,revision:room.revision,
+          name:room.name,description:room.description,profileKind:room.profileKind,tableSetup:room.tableSetup,slots:room.slots};
+        let token=null,clearPending=false;
+        if(body.cmd==="save"){
+          if(typeof body.approval!=="boolean"||typeof body.listed!=="boolean")throw bad("Informe as opções de entrada.");
+          const name=str(body.name,80),draft=body.setup;
+          if(!name||!isObj(draft)||!SYSTEMS.includes(draft.system)||!Object.hasOwn(TABLE_KINDS,draft.kind))
+            throw bad("Confira o nome, tipo e sistema da mesa.");
+          const metadata=setupOf({...draft,cover:draft.cover===undefined?room.tableSetup?.cover:draft.cover});
+          if(metadata.system==="custom"&&!metadata.customSystem)throw bad("Informe o nome do sistema próprio.");
+          if(draft.cover&&!metadata.cover)throw bad("Não consegui validar a capa.");
+          if(body.listed&&room.entryAccess?.digest)throw bad("Para listar, reative a entrada por código.");
+          if(body.listed&&!room.public&&body.confirmListed!==true)throw bad("Confirme que quer publicar esta mesa.");
+          let slots=room.slots;
+          if(body.slots!==undefined){slots=body.slots===null?null:intIn(body.slots,1,100);if(body.slots!==null&&slots===null)throw bad("Vagas precisa estar entre 1 e 100.");}
+          room.name=name;room.profileKind=draft.kind;room.tableSetup=metadata;room.slots=slots;
+          room.description=str(body.description,300)||"";
+          room.public=body.listed;room.entryAccess={...accessOf(room.entryAccess),approval:body.approval};
+          clearPending=prev.entryAccess?.approval===true&&!body.approval;
+        }else if(body.cmd==="rotate"){
+          if(body.confirm!==true)throw bad("Confirme que quer substituir o convite.");
+          token=rotateInvite(room,body.hours);
+          if(!token)throw bad("Escolha a duração do convite.");
+          clearPending=true;
+        }else if(body.cmd==="enableCode"){
+          if(body.confirm!==true)throw bad("Confirme que quer reativar o código.");
+          room.entryAccess=accessOf({approval:room.entryAccess?.approval});clearPending=true;
+        }else throw bad("Ação de acesso inválida.");
+        room.revision++;
+        await studioPersist(()=>Object.assign(room,prev));
+        if(clearPending)discardRequests(room);
+        if(privateSeatRequired(room))for(const c of sseClients.get(room.code)||[])if(!c.powersVerified)c.res.end();
+        broadcast(room,"state",(m,c)=>estadoPara(m,room,c.powersVerified));
+        return {...payload(),...(token?{invite:token}:{})};
+      });
+      return responderJson(res,200,result);
+    }
+
+    if(acao==="access-wait"&&req.method==="POST"){
+      const body=await lerCorpo(req,4096);
+      const ownerId=contaDaSessao(req)?.id||null;
+      const r=getRequest(room,body.waitToken,ownerId);
+      if(body.cancel===true){cancelRequest(room,body.waitToken,ownerId);return responderJson(res,200,{ok:true,status:"cancelled"});}
+      return responderJson(res,200,{ok:true,status:r?.claiming?"pending":r?.status||"expired"});
+    }
+
     if (acao === "join" && req.method === "POST") {
       const body = await lerCorpo(req);
+      if(transferBusy(room))throw new HttpError(409,"O papel de mestre está sendo transferido.","gm_transfer_busy");
       const owner=contaDaSessao(req);
       const seat=owner?profileSeat(room,owner):null;
       if(seat){
@@ -6734,16 +7448,36 @@ async function rotaApi(req, res, url, partes) {
         return responderJson(res,200,resumed);
       }
       if(owner&&room.members.some(x=>x.profileOwnerId===owner.id&&x.kicked))throw forbidden("Você foi removido desta mesa.");
-      const name = str(body.name, 40);
+      const proof=body.waitToken?getRequest(room,body.waitToken,owner?.id||null):null;
+      if(body.waitToken&&!proof)throw new HttpError(403,"O pedido de entrada expirou.","wait_expired");
+      if(proof&&proof.status!=="approved")throw new HttpError(403,"Seu pedido ainda não foi aprovado.","wait_pending");
+      if(proof?.claiming)throw new HttpError(409,"Entrada sendo confirmada.","wait_claiming");
+      if(proof?.claimed){
+        const existing=membroOu403(room,proof.claimed);
+        // Rotating the cookie on receipt does not create a second seat.
+        const token=emitirSegredoPoder(existing);
+        await garantirPersistido();
+        cookiePoder(req,res,room,token);
+        return responderJson(res,200,{ok:true,code:room.code,memberId:existing.id,role:existing.role,revision:room.revision});
+      }
+      const name = proof?.name||str(body.name,40);
       if (!name) throw bad("Informe seu nome para entrar.");
       // Expulso não volta: sem login, o bloqueio é pelo memberId e pelo nome.
       if (room.members.some((m) => m.kicked &&
           semAcento(m.name) === semAcento(name))) {
         throw forbidden("Você foi removido desta mesa.");
       }
-      const querEspectador = body.spectator === true || semAcento(body.role) === "espectador";
+      const querEspectador = proof?proof.spectator:body.spectator === true || semAcento(body.role) === "espectador";
       const role = querEspectador ? "espectador"
-        : body.hostKey && body.hostKey === room.hostKey ? "mestre" : "jogador";
+        : !proof&&!room.gmAuthority&&body.hostKey && body.hostKey === room.hostKey ? "mestre" : "jogador";
+      if(role!=="mestre"&&!proof){
+        if(!isInvited(room,body.invite))throw new HttpError(403,"Este convite não está mais válido. Peça o link atual ao mestre.","invite_invalid");
+        if(room.entryAccess?.approval){
+          const waitToken=newRequest(room,{name,spectator:querEspectador,ownerId:owner?.id||null});
+          if(!waitToken)throw new HttpError(429,"Há muitos pedidos de entrada aguardando.","wait_full");
+          return responderJson(res,202,{ok:true,waiting:true,waitToken});
+        }
+      }
       if (room.members.filter((m) => !m.kicked).length >= MAX_MEMBERS) {
         throw new HttpError(409, "Mesa cheia.", "lotado");
       }
@@ -6755,15 +7489,17 @@ async function rotaApi(req, res, url, partes) {
       if(owner)member.profileOwnerId=owner.id;
       const powersSeat = emitirSegredoPoder(member);
       room.members.push(member);
+      if(proof)proof.claiming=true;
       room.revision += 1;
       dirty = true;
       try {
         await garantirPersistido();
+        if(proof)proof.claimed=member.id;
       } catch (err) {
         room.members = room.members.filter((m) => m.id !== member.id);
         room.revision -= 1;
         throw err;
-      }
+      }finally{if(proof)proof.claiming=false;}
       avisarPresenca(room);
       cookiePoder(req, res, room, powersSeat);
       return responderJson(res, 200, {
@@ -6773,6 +7509,8 @@ async function rotaApi(req, res, url, partes) {
 
     if (acao === "state" && req.method === "GET") {
       const member = membroOu403(room, url.searchParams.get("member") || url.searchParams.get("memberId"));
+      if(privateSeatRequired(room)&&!sessaoPoderConfirmada(req,member))throw new HttpError(403,"Confirme seu lugar nesta mesa.","access_seat");
+      requireTransferAuthority(req,room,member);
       const state = estadoPara(member, room, sessaoPoderConfirmada(req, member));
       if (url.searchParams.get("format") === "compact") return responderJson(res, 200, { ok: true, state });
       // Estado no topo e também em .state, para o cliente ler do jeito que preferir.
@@ -6781,9 +7519,12 @@ async function rotaApi(req, res, url, partes) {
 
     if (acao === "events" && req.method === "GET") {
       const member = membroOu403(room, url.searchParams.get("member") || url.searchParams.get("memberId"));
+      requireTransferAuthority(req,room,member);
       const powersVerified = sessaoPoderConfirmada(req, member);
+      if(privateSeatRequired(room)&&!powersVerified)throw new HttpError(403,"Confirme seu lugar nesta mesa.","access_seat");
       const guest = powersVerified ? ensureStudioGuest(req,res) : null;
       const client = { res, memberId: member.id, powersVerified, studioGuest:guest,
+        authorityOwner:contaDaSessao(req)?.id||null,latestSeatDigest:newestSeatDigest(req,member),
         studioSession: powersVerified ? studioSessionHash(req) : null };
       res.writeHead(200, {
         "Content-Type": "text/event-stream; charset=utf-8",
@@ -6827,6 +7568,8 @@ async function rotaApi(req, res, url, partes) {
       } else body = await lerCorpo(req);
 
       const member = membroOu403(room, body.memberId || body.member);
+      requireTransferAuthority(req,room,member);
+      if(privateSeatRequired(room)&&!sessaoPoderConfirmada(req,member))throw new HttpError(403,"Confirme seu lugar nesta mesa.","access_seat");
       const type = str(body.type, 40);
       if (!type) throw bad("Ação sem type.");
       const payload = isObj(body.payload) ? body.payload : {};
@@ -6902,7 +7645,42 @@ async function rotaApi(req, res, url, partes) {
         return responderJson(res, 200, { ok: true, type, ...result });
       }
 
+      if (type === "combat.undo.peek" || type === "combat.undo") {
+        if (!ehMestre(member) || !sessaoPoderConfirmada(req, member) || ["cross-site","same-site"].includes(req.headers["sec-fetch-site"]))
+          throw forbidden("Abra no navegador original do mestre para desfazer combate.");
+        if (type === "combat.undo.peek") return responderJson(res, 200, { ok:true, receipt:resumoUndoCombate(room) });
+      }
+
+      // The preparation preview is private and read-only. A known member ID alone is not proof.
+      if (type === "scene.preview" || type === "scene.duplicate") {
+        if (!ehMestre(member) || !sessaoPoderConfirmada(req, member) ||
+            ["cross-site","same-site"].includes(req.headers["sec-fetch-site"]) ||
+            (member.profileOwnerId && contaDaSessao(req)?.id !== member.profileOwnerId))
+          throw forbidden("Abra a mesa no lugar original de mestre para preparar cenas.");
+        if (type === "scene.preview") {
+          const scene = listaCenas(room).find(s => s.id === payload.id);
+          if (!scene) throw notFound("Cena não encontrada.");
+          const data = scene.board.map?.image;
+          const match = typeof data === "string" && data.length <= 2 * 1024 * 1024 &&
+            data.match(/^data:(image\/(?:webp|png|jpeg));base64,([A-Za-z0-9+/]+={0,2})$/);
+          const preview = match && tipoRaster(Buffer.from(match[2].slice(0,16),"base64")) === match[1] ? data : null;
+          const summary = listaCenasProntas(room).scenes.find(s => s.id === scene.id);
+          return responderJson(res, 200, { ok:true, type, scene:{...summary, preview} });
+        }
+      }
+
+      if ((type === "initiative.group" || type === "initiative.ungroup") &&
+          (!ehMestre(member) || !sessaoPoderConfirmada(req,member) || ["cross-site","same-site"].includes(req.headers["sec-fetch-site"])))
+        throw forbidden("Abra a sessão original do mestre para gerenciar grupos.");
+
       // Idempotência: mesmo clientId não aplica duas vezes (nem após reiniciar).
+      if (type === "master.clue.share" || type === "master.session.plan" || type === "master.recap.save" || type === "bestiary.spawnBatch" || type === "vfx.pin.clear") {
+        if (!ehMestre(member) || !sessaoPoderConfirmada(req,member) ||
+            ["cross-site","same-site"].includes(req.headers["sec-fetch-site"]) ||
+            (member.profileOwnerId && contaDaSessao(req)?.id !== member.profileOwnerId))
+          throw forbidden("Abra a mesa com seu lugar autenticado de mestre para fazer essa alteração.");
+      }
+
       const chave = clientId ? `${member.id}:${clientId}` : null;
       if (chave && room.processed[chave]) {
         if (dirty) await garantirPersistido();
@@ -6958,6 +7736,7 @@ async function rotaApi(req, res, url, partes) {
         id: p.id, publico: !p.private && !room.curtain &&
           (!p.tokenId || room.tokens.some((t) => t.id === p.tokenId && t.layer !== "secreta")),
       }));
+      const undoAntes = prepararUndoCombate(room, type);
       room.revision += 1;
       let resultado;
       // Count only official actions by the authenticated owner of this seat.
@@ -6974,6 +7753,7 @@ async function rotaApi(req, res, url, partes) {
         if(rollOwner)actionRolls.delete(room);
       }
       if(rollOwner&&newRolls.length&&(type!=="initiative.add"||resultado.resposta.entry?.memberId===member.id))somarCriticos(rollOwner,newRolls,member);
+      fimUndoCombate(room, member, type, undoAntes);
       reconciliarPoderes(room, type === "scene.importMap" && payload.open === true ? "scene.importMap.open" : type);
       let expiraram = [];
       if (vinculadosAntes.length || (room.vfxPins || []).some((p) => p.lifetime)) {
@@ -7047,13 +7827,21 @@ async function servirArquivo(req, res, caminhoAbs, url) {
       ? "public, max-age=31536000, immutable"
       : "no-cache";
   const etag = `"${stat.size}-${Math.floor(stat.mtimeMs)}"`;
+  if (caminhoAbs.startsWith(path.join(PUBLIC_DIR, "pdf-reader") + path.sep) && ext === ".mjs") res.setHeader("Access-Control-Allow-Origin", "null");
   if (req.headers["if-none-match"] === etag && !versionado) {
     res.writeHead(304, { "Cache-Control": cache, ETag: etag });
     return res.end();
   }
+  const pdfReader = caminhoAbs.startsWith(path.join(PUBLIC_DIR, "pdf-reader") + path.sep);
+  const readerSecurity = pdfReader ? {
+    "Referrer-Policy": "no-referrer",
+    ...(ehHtml ? {"Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; font-src blob: data:; img-src blob: data:; connect-src 'none'; worker-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; sandbox allow-scripts"} :
+      ext === ".mjs" ? {"Access-Control-Allow-Origin": "null"} : {}),
+  } : {};
   res.writeHead(200, {
     "Content-Type": MIME[ext] || "application/octet-stream",
     "Content-Length": stat.size,
+    ...readerSecurity,
     "Cache-Control": cache,
     ETag: etag,
     "X-Content-Type-Options": "nosniff",

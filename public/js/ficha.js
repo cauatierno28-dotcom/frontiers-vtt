@@ -535,6 +535,7 @@ if (typeof document !== 'undefined') {
       '</div>' +
       (leitura ? '' : '<button type="button" class="fch-btn-adicionar" data-acao="adicionar" ' +
         ("title=\"" + UI("Adicionar bloco") + "\" aria-label=\"" + UI("Adicionar bloco") + "\">+</button>"));
+    window.FrontiersPDF?.mountSheet(conteudo(), leitura ? fichaAlheia.memberId : eu().id);
     aplicarFiltroMagia();
     ligarArrasto();
   }
