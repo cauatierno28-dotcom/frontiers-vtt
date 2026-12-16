@@ -282,7 +282,11 @@
         if (k < 1) ativo = true; else el._anim = null;
       });
     });
-    if (tokenMexeu) { drawFog(); } // visao acompanha; luz ja tem rAF proprio
+    if (tokenMexeu) {
+      drawFog();
+      // Lights without cosmetic flicker have no autonomous rAF to follow tokens.
+      if (!lightRAF) drawLight();
+    }
     if (ativo) animRAF = requestAnimationFrame(passoAnimacao);
   }
   function posExibida(t) {
@@ -333,15 +337,21 @@
     var stage = $('#stage'), r = stage.getBoundingClientRect();
     if (!r.width) return;
     view.scale = fitScale(r);
-    // At first load on a narrow portrait screen, show enough of the map
-    // to play rather than squeezing a landscape board into a thin strip.
-    // Centered panning remains available; the Fit map button is unchanged.
+    var box = {left:0, top:0, width:r.width, height:r.height};
+    // On portrait, frame the playable area between the real header and footer.
+    // Keep the original world dimensions and uniform transform for grid, tokens,
+    // fog and synced camera. "Mapa todo" still uses contain, not this cover.
     if (usePortrait === true && window.matchMedia('(max-width:680px) and (orientation:portrait)').matches) {
-      var readableScale = Math.min(r.height * .70 / world.h, view.scale * 2.45, 3.5);
-      view.scale = Math.max(view.scale, readableScale);
+      var top = $('#table-top').getBoundingClientRect(), bottom = $('#main-nav').getBoundingClientRect();
+      box.top = Math.max(0, Math.min(r.height, top.bottom - r.top));
+      var floor = bottom.height ? Math.min(r.height,bottom.top-r.top) : r.height;
+      box.height = Math.max(1, floor-box.top);
+      if (box.height > r.height*.25) {
+        view.scale = Math.max(view.scale, Math.min(3.5, Math.max(box.width/world.w,box.height/world.h)));
+      } else {box.top=0;box.height=r.height;}
     }
-    view.x = (r.width - world.w * view.scale) / 2;
-    view.y = (r.height - world.h * view.scale) / 2;
+    view.x = box.left + (box.width - world.w * view.scale) / 2;
+    view.y = box.top + (box.height - world.h * view.scale) / 2;
     applyView();
   }
   function zoomAt(cx, cy, factor) {
@@ -981,25 +991,34 @@
       return { x: pos.x, y: pos.y, radius: alcanceLuz(luz), id: t.id, luz: luz };
     });
   }
+  var lightSnapshot=null;
+  var crowdedLightScreen=window.matchMedia('(max-width:680px)');
   function drawLight(t) {
     var c = $('#light-canvas'); if (!c) return;
     var stage = $('#stage'), r = stage.getBoundingClientRect();
-    var dpr = Math.min(window.devicePixelRatio || 1, 1.5); // leve no celular
+    if(!r.width||!r.height){lightSnapshot=null;return;}
+    var luzes = luzesAtivas(), segs = sightGeometry().blockers;
+    var economia = crowdedLightScreen.matches && luzes.length >= 6;
+    // This is a cosmetic light canvas, not the fog/visibility mask.
+    var dpr = Math.min(window.devicePixelRatio || 1, economia ? 1 : 1.5);
+    var semMovimento = economia || reducedMotion();
+    var key = null;
+    if(!luzes.length || semMovimento){
+      if(lightRAF){cancelAnimationFrame(lightRAF);lightRAF=null;}
+      key = luzes.length ? JSON.stringify([r.width,r.height,dpr,isMaster(),view.x,view.y,view.scale,
+        luzes.map(function(l){return [l.id,l.x,l.y,l.radius,l.luz.kind,l.luz.angle,l.luz.direction,l.luz.edge];})])
+        : 'empty:' + r.width + ':' + r.height + ':' + dpr;
+      if(lightSnapshot && lightSnapshot.key===key && lightSnapshot.segs===segs)return;
+    }
+    lightSnapshot = key===null?null:{key:key,segs:segs};
     if (c.width !== Math.round(r.width * dpr) || c.height !== Math.round(r.height * dpr)) {
       c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr);
     }
     var ctx = c.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, r.width, r.height);
-    var luzes = luzesAtivas();
-    if (!luzes.length) {
-      if (lightRAF) { cancelAnimationFrame(lightRAF); lightRAF = null; }
-      return;
-    }
+    if (!luzes.length) return;
     var agora = typeof t === 'number' ? t : performance.now();
-    var semMovimento = window.matchMedia &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    var segs = sightGeometry().blockers;
     // escurece o resto de leve (mestre vê um pouco mais)
     ctx.fillStyle = isMaster() ? 'rgba(8,4,20,.30)' : 'rgba(6,3,18,.46)';
     ctx.fillRect(0, 0, r.width, r.height);
@@ -1011,6 +1030,8 @@
       var raio = luz.radius * tremor;
       var cx = view.x + luz.x * view.scale, cy = view.y + luz.y * view.scale;
       var raioTela = raio * view.scale;
+      // Offscreen circles cannot affect the current pixels or their occlusion.
+      if(cx+raioTela<-3||cy+raioTela<-3||cx-raioTela>r.width+3||cy-raioTela>r.height+3)return;
       var poly = segs.length ? visibilityPolygon(luz, segs, raio) : null;
       function caminho() {
         ctx.beginPath();
@@ -2471,31 +2492,9 @@
     }
     App.toast('Os dados ainda estão carregando… tenta de novo em instantes.');
   }
-  /* Toque mostra o nome e age; toque longo só mostra o nome. */
   function wireNavButton(btn, action) {
     if (btn.closest('#main-nav')) {wireTouchControl(btn,action);return;}
-    var timer = null, longPressed = false;
-    function showTip() {
-      var tip = $('#nav-tip'), r = btn.getBoundingClientRect(), tr = $('#table').getBoundingClientRect();
-      tip.textContent = btn.getAttribute('data-label') || btn.getAttribute('aria-label');
-      tip.style.left = (r.left - tr.left + r.width / 2) + 'px';
-      tip.style.top = (r.top - tr.top - 10) + 'px';
-      tip.hidden = false;
-      clearTimeout(showTip._t);
-      showTip._t = setTimeout(function () { tip.hidden = true; }, 1100);
-    }
-    btn.addEventListener('pointerdown', function (ev) {
-      if (ev.pointerType === 'mouse') return;
-      longPressed = false; showTip();
-      timer = setTimeout(function () { longPressed = true; showTip(); }, 500);
-    });
-    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (t) {
-      btn.addEventListener(t, function () { clearTimeout(timer); });
-    });
-    btn.addEventListener('click', function (ev) {
-      if (longPressed) { longPressed = false; return; }
-      action(ev);
-    });
+    btn.addEventListener('click',action);
   }
 
   /* ================= iniciativa simples ================= */
@@ -6450,7 +6449,7 @@
       b.addEventListener('click', function () { fn(b.getAttribute('data-val')); });
     });
   }
-  function readImage(file, maxSide, quality) {
+  function readImage(file, maxSide, quality, transparent) {
     return new Promise(function (resolve, reject) {
       if (!file) { reject(new Error('nenhum arquivo')); return; }
       if (/heic|heif/i.test(file.type || file.name || '')) {
@@ -6462,17 +6461,22 @@
         URL.revokeObjectURL(url);
         try {
           var lado = maxSide || 1920, q = quality || .85, saida = '';
+          var mime = transparent ? 'image/webp' : 'image/jpeg';
+          var limit = transparent ? 900000 : 5 * 1024 * 1024;
           for (var tentativa = 0; tentativa < 6; tentativa++) {
             var scale = Math.min(1, lado / Math.max(img.naturalWidth, img.naturalHeight));
             var c = document.createElement('canvas');
             c.width = Math.max(1, Math.round(img.naturalWidth * scale));
             c.height = Math.max(1, Math.round(img.naturalHeight * scale));
             c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-            saida = c.toDataURL('image/jpeg', q);
-            if (saida.length < 5 * 1024 * 1024) break; // cabe no save sem pesar
+            // WebP keeps transparent pixels; browsers without WebP encoding
+            // fall back to the canvas default PNG without losing the alpha.
+            saida = c.toDataURL(mime, q);
+            if (saida.length < limit) break; // cabe no save sem pesar
             lado = Math.round(lado * 0.75); q = Math.max(0.55, q - 0.1);
           }
           if (!saida || saida.length < 100) throw new Error('imagem vazia');
+          if (transparent && saida.length >= limit) throw new Error('imagem do token muito grande');
           resolve(saida);
         } catch (e) { reject(e); }
       };
@@ -6845,7 +6849,7 @@
     on('hub-token-file', 'change', async function (ev) {
       var f = ev.target.files[0]; if (!f) return;
       try {
-        pendingTokenPhoto = await readImage(f, 320, .88);
+        pendingTokenPhoto = await readImage(f, 320, .88, true);
         $('#hub-token-photo-note').textContent = 'Foto pronta ✓ — agora põe no mapa.';
       } catch (e) { App.toast('Não consegui ler essa foto.'); }
     });
@@ -7650,6 +7654,16 @@
       var writing=(active&&active.closest('#chat-form'))||pane;
       var shrink=v&&writing&&Math.abs(v.scale-1)<.03&&mobile.matches?Math.max(0,r.bottom-v.offsetTop-v.height):0;
       table.classList.toggle('touch-keyboard',shrink>65);
+      if(portrait&&r.width&&r.height){
+        var topBar=$('#table-top').getBoundingClientRect(), nav=$('#main-nav').getBoundingClientRect();
+        var visTop=v&&shrink>65?v.offsetTop:r.top;
+        var visBottom=v&&shrink>65?v.offsetTop+v.height:r.bottom;
+        var topLimit=Math.max(r.top,visTop,shrink>65?visTop:topBar.bottom)+4;
+        var bottomLimit=Math.min(r.bottom,visBottom,shrink>65||!nav.height?visBottom:nav.top)-4;
+        table.style.setProperty('--more-bottom',Math.max(0,r.bottom-bottomLimit)+'px');
+        table.style.setProperty('--more-height',Math.max(0,bottomLimit-topLimit)+'px');
+      }
+
       if(v){table.style.setProperty('--mobile-keyboard',shrink+'px');table.style.setProperty('--mobile-visual-height',v.height+'px');}
       if(!pane||shrink<=65){keyboardFocus=null;keyboardHeight=0;return;}
       if(keyboardFocus===active&&keyboardHeight===v.height)return;
@@ -7663,6 +7677,11 @@
         else if(field.top<top+10)pane.scrollTop-=Math.ceil(top+10-field.top);
       });
     }
+    if(window.ResizeObserver){
+      var hudObserver=new ResizeObserver(keyboardLayout);
+      [table,$('#table-top'),$('#main-nav')].forEach(function(el){hudObserver.observe(el);});
+    }else window.addEventListener('resize',keyboardLayout);
+    keyboardLayout();
     if(window.visualViewport){
       ['resize','scroll'].forEach(function(name){window.visualViewport.addEventListener(name,keyboardLayout);});
       table.addEventListener('focusin',keyboardLayout);

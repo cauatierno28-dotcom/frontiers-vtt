@@ -689,7 +689,9 @@
     ["▶ Iniciar combate","▶ Start combat"],
     ["Começar pelo maior resultado de iniciativa","Start with the highest initiative result"],
     ["Crie uma habilidade em Mais › Mais ferramentas › Personagens › Habilidades e magias para preencher os espaços.","Create an ability under More › More tools › Characters › Abilities and spells to fill the slots."],
-    ["Trilha do YouTube, dados 3D e Estúdio de VFX. No modo rápido, você descreve o efeito e o Estúdio monta a animação a partir de modelos, sem IA.","YouTube soundtrack, 3D dice and VFX Studio. In quick mode, describe an effect to build an animation from templates without AI."]
+    ["Trilha do YouTube, dados 3D e Estúdio de VFX. Com o Modo rápido, você descreve a ação e cria uma animação a partir de modelos do Estúdio, sem IA e sem chave.","YouTube soundtrack, 3D dice and VFX Studio. With Quick mode, describe an action and create an animation from Studio templates, with no AI or API key."],
+    ["Qual a diferença entre o Modo rápido e a criação com IA?","What is the difference between Quick mode and creating with AI?"],
+    ["O Modo rápido usa modelos do Estúdio e não envia a descrição a um serviço de IA. Criar com IA é um recurso separado e só aparece quando o serviço de IA está configurado e disponível. Você pode usar o Modo rápido sem configurar uma chave.","Quick mode uses Studio templates and does not send your description to an AI service. Create with AI is separate and only appears when the AI service is configured and available. You do not need to set up a key to use Quick mode."]
   );
   var en = new Map(pairs), pt = new Map(pairs.map(function(p){return [p[1],p[0]];}));
   var lang = 'pt-BR';

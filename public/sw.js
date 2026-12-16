@@ -2,12 +2,14 @@
    Regra (lição do cache velho): versão nova assume na hora (skipWaiting +
    clients.claim), caches antigos são apagados, /api/ NUNCA é guardado e
    navegação/HTML é rede-primeiro. Cache só como reserva offline do shell. */
-var VERSION = 'fvtt-v112-primeiros-passos';
+var VERSION = 'fvtt-v113-retrato-fluido';
 var SHELL = [
   '/js/mesa-demo.js?v=110',
   '/js/primeiros-passos.js?v=112',
   '/css/primeiros-passos.css?v=112',
-  '/css/mesa-mobile-110.css?v=111',
+  '/css/mesa-mobile-110.css?v=113',
+  '/css/toque-dicas.css?v=113',
+  '/js/toque-dicas.js?v=113',
   '/js/mais-essencial.js?v=110',
   '/css/mais-essencial.css?v=110',
   '/css/mesa-fluxo.css?v=109',
@@ -42,7 +44,7 @@ var SHELL = [
   '/js/qr.js?v=1',
   '/js/efeitos-visuais.js?v=3',
   '/js/vfx-moldes.js?v=2',
-  '/js/mesa.js?v=111',
+  '/js/mesa.js?v=113',
   '/js/poderes-vfx-dirigidos.js?v=1',
   '/js/poderes-invocacoes.js?v=1',
   '/js/poderes-materiais.js?v=1',
@@ -68,7 +70,7 @@ var SHELL = [
   '/art/token-familiar.webp',
   '/art/token-cavaleiro.webp',
   '/css/frontiers-105.css?v=106',
-  '/js/idioma.js?v=111',
+  '/js/idioma.js?v=113',
   '/art/selo-frontiers.svg',
   '/js/perfil.js?v=109',
   '/js/ficha.js?v=110',

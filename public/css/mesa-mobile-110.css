@@ -51,7 +51,9 @@
   }
   #table #drawer-more:not([hidden]){
     overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scroll-padding-top:3.6rem;
-    padding-bottom:.4rem;min-width:0;
+    padding-bottom:.4rem;min-width:0;min-height:0;
+    bottom:var(--more-bottom,var(--m-nav));max-height:var(--more-height,calc(100dvh - var(--v110-panel-top) - var(--m-nav)));
+    overflow-x:hidden;animation:none;
   }
   #table #drawer-more>.drawer-head{
     position:sticky;top:0;z-index:3;padding:.25rem .55rem;
@@ -63,8 +65,8 @@
     min-height:auto;max-height:none;overflow:visible;width:100%;padding:.35rem .65rem .7rem
   }
   #table.touch-keyboard #drawer-more:not([hidden]){
-    bottom:calc(var(--mobile-keyboard,0px) + .25rem);
-    max-height:calc(var(--mobile-visual-height,100dvh) - var(--safe-t,0px) - 1rem);
+    bottom:var(--more-bottom,calc(var(--mobile-keyboard,0px) + .25rem));
+    max-height:var(--more-height,calc(var(--mobile-visual-height,100dvh) - var(--safe-t,0px) - 1rem));
   }
   #table.touch-keyboard #trilha-panel:not([hidden]){
     bottom:calc(var(--mobile-keyboard,0px) + .25rem);
