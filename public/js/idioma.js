@@ -457,9 +457,9 @@
     ["Opcional por mesa. Desligado, não aparece pra ninguém nem polui a tela.","Optional per table. Disabled plugins are hidden from everyone."],
     ["Ativar todos os plugins","Enable all plugins"],
     ["ativos","active"],
-    ["Inclui regras opcionais, como limite de movimento, peso e sobrevivência. O Estúdio IA só liga manualmente.","Includes optional rules for movement, weight and survival. AI Studio must be enabled manually."],
+    ["Inclui regras opcionais, como limite de movimento, peso e sobrevivência. O Estúdio de VFX é ativado separadamente.","Includes optional rules for movement, weight and survival. VFX Studio is enabled separately."],
     ["Não consegui ativar todos os plugins.","Could not enable all plugins."],
-    ["Plugins liberados em lote. O Estúdio IA tem controle separado.","Plugins enabled together. AI Studio is controlled separately."],
+    ["Plugins liberados em lote. O Estúdio de VFX tem controle separado.","Plugins enabled together. VFX Studio is controlled separately."],
     ["Não consegui mexer no plugin.","Could not change this plugin."],
     ["Indique a direção do contato; o gesto é curto.","Choose the direction of contact for this short move."],
     ["Clique no token inimigo ou no ponto de chegada. A distância é automática.","Click the enemy token or destination. Distance is automatic."],
@@ -677,7 +677,9 @@
     ["Desvincular faixa de ","Unlink track from "], ["Desvincular faixa","Unlink track"],
     ["Faixa atual vinculada. A fila da mesa não mudou.","Current track linked. The table queue stayed the same."],
     ["Faixa desvinculada. A fila da mesa não mudou.","Track unlinked. The table queue stayed the same."],
-    ["Suavizar troca de faixa neste aparelho","Fade between tracks on this device"]
+    ["Suavizar troca de faixa neste aparelho","Fade between tracks on this device"],
+    ["participante on-line","participant online"],["participantes on-line","participants online"],
+    ["Trilha do YouTube, dados 3D e Estúdio de VFX. No modo rápido, você descreve o efeito e o Estúdio monta a animação a partir de modelos, sem IA.","YouTube soundtrack, 3D dice and VFX Studio. In quick mode, describe an effect to build an animation from templates without AI."]
   );
   var en = new Map(pairs), pt = new Map(pairs.map(function(p){return [p[1],p[0]];}));
   var lang = 'pt-BR';

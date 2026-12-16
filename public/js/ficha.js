@@ -301,6 +301,8 @@ if (typeof document !== 'undefined') {
   };
 
   let ficha = null;          // ficha local (minha), normalizada
+  let contextoFicha = '', aplicandoModeloInicial = false;
+  const chaveFicha = () => (estado().code || $app()?.roomCode?.() || '') + ':' + (eu().id || '');
   let fichaAlheia = null;    // {memberId, ficha} em modo leitura
   let visao = 'ficha';       // ficha | imagem | editar | adicionar | modelos
   let editandoId = null;
@@ -333,6 +335,10 @@ if (typeof document !== 'undefined') {
     registradoOnState = true;
     a.onState((state) => {
       const me = eu(); if (!me.id) return;
+      if (contextoFicha && contextoFicha !== chaveFicha()) {
+        clearTimeout(timerSalvar); ficha = null; suja = false; ultimoEnviado = ''; contextoFicha = '';
+        if (gaveta && gaveta.classList.contains('aberta')) fechar();
+      }
       if (fichaAlheia && !(state && state.sheets && state.sheets[fichaAlheia.memberId])) {
         fechar(); conteudo().replaceChildren();
         toast(UI("Esta ficha não está mais compartilhada com você."));
@@ -350,7 +356,8 @@ if (typeof document !== 'undefined') {
 
   function carregarMinhaFicha() {
     registrarOnState();
-    const me = eu(), state = estado();
+    const me = eu(), state = estado(), key = chaveFicha();
+    if (contextoFicha !== key) { clearTimeout(timerSalvar); ficha = null; suja = false; ultimoEnviado = ''; contextoFicha = key; }
     const doServidor = me.id && state.sheets ? state.sheets[me.id] : null;
     if (doServidor && !suja) ficha = L.normalizarFicha(doServidor, me.id);
     if (!ficha) ficha = L.fichaEmBranco(me.id);
@@ -362,7 +369,9 @@ if (typeof document !== 'undefined') {
   function salvar(agora) {
     suja = true;
     clearTimeout(timerSalvar);
+    const key = chaveFicha();
     const enviar = () => {
+      if (!ficha || key !== chaveFicha()) return Promise.resolve();
       const me = eu();
       const payload = L.fichaParaServidor(ficha); payload.id = me.id;
       ultimoEnviado = JSON.stringify(payload);
@@ -498,6 +507,52 @@ if (typeof document !== 'undefined') {
     return '<section class="fch-bloco fch-bloco-' + b.tipo + '" data-bloco="' + b.id + '">' + controles + corpo + '</section>';
   }
 
+  function htmlFichaInicial() {
+    const opcoes = [
+      ['modelo-inicial', '▤', 'Usar modelo', 'Identidade, habilidades, inventário e notas. Sem regras prontas.'],
+      ['pdf-inicial', '▧', 'Importar PDF', 'Anexe uma ficha em PDF sem alterar os blocos desta ficha.'],
+      ['zero-inicial', '+', 'Começar do zero', 'Escolha o primeiro bloco no editor e monte do seu jeito.'],
+    ];
+    return '<section class="fch-primeira" aria-labelledby="fch-primeira-titulo">' +
+      '<span class="fch-primeira-selo" aria-hidden="true">✦</span>' +
+      '<h2 id="fch-primeira-titulo">' + esc(UI('Sua primeira ficha')) + '</h2>' +
+      '<p>' + esc(UI('Escolha um ponto de partida. Você pode editar tudo depois.')) + '</p>' +
+      '<div class="fch-primeira-opcoes">' + opcoes.map(([acao,icon,titulo,descricao]) =>
+        '<button type="button" class="fch-primeira-opcao" data-acao="' + acao + '"' +
+        (acao === 'pdf-inicial' ? ' aria-haspopup="dialog"' : '') + '>' +
+        '<span class="fch-primeira-icone" aria-hidden="true">' + icon + '</span>' +
+        '<span><strong>' + esc(UI(titulo)) + '</strong><small>' + esc(UI(descricao)) + '</small></span>' +
+        '<span class="fch-primeira-seta" aria-hidden="true">›</span></button>').join('') +
+      '</div></section>';
+  }
+  async function usarModeloInicial() {
+    if (fichaAlheia || aplicandoModeloInicial || !ficha || ficha.blocos.length) return;
+    const key = chaveFicha(), owner = eu().id, area = conteudo();
+    if (!owner || !estado().code) { toast(UI('Entre numa mesa para criar sua ficha.')); return; }
+    aplicandoModeloInicial = true; area.inert = true; area.setAttribute('aria-busy','true');
+    try {
+      await flushSalvar();
+      if (key !== chaveFicha() || !ficha || ficha.blocos.length) return;
+      const draft = L.clone(ficha);
+      draft.blocos = ['Identidade','Habilidades','Inventário','Notas'].map((titulo) =>
+        L.criarBloco('texto',{titulo:UI(titulo),texto:''}));
+      const resposta = await api('sheet.save',{ sheet:L.fichaParaServidor(draft), starter:true });
+      if (key !== chaveFicha()) return;
+      ficha = L.normalizarFicha(resposta.sheet,owner);
+      ultimoEnviado = JSON.stringify(ficha); suja = false; visao = 'ficha'; renderFicha();
+      requestAnimationFrame(() => { if (key === chaveFicha()) conteudo().querySelector('[data-campo="nome"]')?.focus(); });
+      toast(UI('Modelo aplicado. Tudo continua editável.'));
+    } catch (e) {
+      if (key !== chaveFicha()) return;
+      if (e?.status === 409 && $app()?.refresh) {
+        try { await $app().refresh(); } catch (_) { /* mantém a edição atual */ }
+        if (key === chaveFicha() && !suja) { carregarMinhaFicha(); renderFicha(); }
+      }
+      toast(e?.message || UI('Não consegui aplicar o modelo. Tente de novo.'));
+    } finally {
+      aplicandoModeloInicial = false; area.inert = false; area.removeAttribute('aria-busy');
+    }
+  }
   function renderFicha() {
     const leitura = !!fichaAlheia;
     const f = leitura ? fichaAlheia.ficha : ficha;
@@ -531,7 +586,7 @@ if (typeof document !== 'undefined') {
         btnSimbolo('so-favoritas', soFavoritas ? '★' : '☆', UI("Mostrar só favoritas")) + '</div>' : '') +
       '<div class="fch-blocos">' +
         (f.blocos.length ? f.blocos.map((b, i) => htmlBloco(b, i, f.blocos.length, leitura)).join('')
-          : ("<p class=\"fch-vazio\">" + UI("Ficha em branco. Toque no + para adicionar barra, atributo, contador, texto ou magia — do seu jeito, sem sistema imposto.") + "</p>")) +
+          : leitura ? '<p class="fch-vazio">' + esc(UI('Esta ficha ainda não tem blocos.')) + '</p>' : htmlFichaInicial()) +
       '</div>' +
       (leitura ? '' : '<button type="button" class="fch-btn-adicionar" data-acao="adicionar" ' +
         ("title=\"" + UI("Adicionar bloco") + "\" aria-label=\"" + UI("Adicionar bloco") + "\">+</button>"));
@@ -918,6 +973,15 @@ if (typeof document !== 'undefined') {
       case 'meu-token-mesa': aplicarMeuToken(id, true); break;
       case 'apagar-meu-token':
         gravarMeusTokens(meusTokens().filter((t) => t.id !== id)); renderMinhaImagem(); break;
+      case 'modelo-inicial': usarModeloInicial(); break;
+      case 'pdf-inicial':
+        if (!fichaAlheia && eu().id && window.FrontiersPDF?.open)
+          window.FrontiersPDF.open({ownerId:eu().id,from:alvo});
+        else toast(UI('O PDF da ficha ainda não está disponível.'));
+        break;
+      case 'zero-inicial':
+        if (fichaAlheia || ficha.blocos.length) break;
+        visao = 'adicionar'; renderAdicionar(); conteudo().querySelector('[data-acao="novo-bloco"]')?.focus(); break;
       case 'adicionar': visao = 'adicionar'; renderAdicionar(); break;
       case 'modelos': visao = 'modelos'; renderModelos(); break;
       case 'colocar-na-mesa': colocarNaMesa(); break;

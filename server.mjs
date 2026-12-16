@@ -1,3 +1,4 @@
+import {lerUvtt,ajustarUvtt} from './public/js/mapas-formato.mjs';
 import {createCheckpoints} from './lib/checkpoints-master.mjs';
 import {createPortableBackup,PORTABLE_MAX} from './lib/backup-portatil.mjs';
 import {accessOf,accessSummary,privateSeatRequired,isInvited,rotateInvite,newRequest,getRequest,cancelRequest,decideRequest,pendingRequests,discardRequests} from './lib/sala-acesso.mjs';
@@ -73,8 +74,8 @@ const community = createCommunity(DATA_DIR, { reviewers: process.env.FRONTIERS_C
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
 const VERSION = "1.0.0";
-const RELEASE = "v109-master";
-const PRE_UPGRADE_DB = path.join(DATA_DIR,"frontiers-v2.pre-v109.json");
+const RELEASE = "v110";
+const PRE_UPGRADE_DB = path.join(DATA_DIR,"frontiers-v2.pre-v110.json");
 let backupBeforeUpgrade = false;
 async function protectUpgrade(){
   if(!RAILWAY_MOUNT||storageBlocked||!fs.existsSync(DATA_FILE))return;
@@ -92,7 +93,7 @@ async function protectUpgrade(){
     const fh=await fsp.open(PRE_UPGRADE_DB,"r");try{await fh.sync();}finally{await fh.close();}
     const dh=await fsp.open(DATA_DIR,"r");try{await dh.sync();}finally{await dh.close();}
     backupBeforeUpgrade=true;
-  }catch(e){storageBlocked=true;loadError="pre_v109_backup_failed";console.error("[frontiers] backup antes da atualização indisponível; escrita bloqueada",e.code||"erro");}
+  }catch(e){storageBlocked=true;loadError="pre_v110_backup_failed";console.error("[frontiers] backup antes da atualização indisponível; escrita bloqueada",e.code||"erro");}
 }
 const FORMAT = "frontiers-v2";
 
@@ -2786,7 +2787,7 @@ function estadoPara(member, room, powersVerified = false) {
     ...(room.tableSetup ? { tableSetup: setupSummary(room) } : {}),
     nextSession: planoSessao(room),
     ...(room.entryAccess ? { entry:accessSummary(room) } : {}),
-    ...(mestre ? { preparedScenes: listaCenasProntas(room) } : {}),
+    ...(mestre ? { preparedScenes: listaCenasProntas(room), demoReady: tabuleiroAceitaDemo(room) } : {}),
     curtain: room.curtain,
     public: room.public,
     description: room.description || "",
@@ -3019,7 +3020,7 @@ function registrarRolagem(room, member, roll, textoChat) {
 // -------------------------------------------------------------------- ações
 
 const ACOES_MESTRE = new Set([
-  "scene.save", "scene.importMap", "scene.open", "scene.return", "scene.remove", "scene.duplicate", "scene.music",
+  "scene.demo", "scene.save", "scene.importMap", "scene.open", "scene.return", "scene.remove", "scene.duplicate", "scene.music",
   "map.set", "curtain", "walls.set", "vision.set", "handout.add", "handout.reveal", "vfx.pin.add", "vfx.pin.remove", "vfx.pin.clear",
   "handout.remove", "secret.add", "secret.reveal", "secret.remove",
   "weather", "music", "ambience", "calendar", "journal.summary", "public", "kick",
@@ -3347,6 +3348,48 @@ function tabuleiroDeMapaImportado(payload, room) {
     tokens:[], walls:segs(payload.walls,2000), doors:segs(payload.doors,500,true),
     vision:payload.vision===true, visionShared:false, fog:{on:payload.fog===true,cells:[]},fogScene:chaveNevoaImagem(img),
     props:[],drawings:[],areas:[],terrain:[],vfxPins:[],weather:null};
+}
+// Never seed demos from client content or into a board with any work in progress.
+function tabuleiroAceitaDemo(room) {
+  if (room.map || room.sceneReturn || room.activePreparedSceneId || room.boardEpoch ||
+      room.curtain || room.vision === true || room.visionShared || room.weather) return false;
+  if (["tokens","walls","doors","props","drawings","areas","terrain","vfxPins"]
+      .some(key => Array.isArray(room[key]) && room[key].length)) return false;
+  const fog = normalizarNevoa(room.fog);
+  if (fog.on || pesoNevoa(fog)) return false;
+  const ini = room.initiative;
+  return !(ini?.entries?.length || ini?.turnId || ini?.call ||
+    (room.groupRoll?.call && !room.groupRoll.call.closed) ||
+    (room.macroUses || []).some(u => u.status === "pending") ||
+    (room.abilityUses || []).some(u => u.status === "pending") ||
+    (room.reactions || []).some(u => u.status === "pendente"));
+}
+let demoOficial;
+function montarDemoOficial(room) {
+  if (!demoOficial) {
+    try {
+      const source = JSON.parse(fs.readFileSync(path.join(ROOT,"public/art/observatorio-eclipse.uvtt"),"utf8"));
+      const uv = lerUvtt(source);
+      const geometry = ajustarUvtt(uv,1260,840);
+      demoOficial = { image:uv.image, grid:{size:geometry.gridSize,offsetX:0,offsetY:0},
+        walls:geometry.walls, doors:geometry.doors };
+    } catch {
+      throw new HttpError(503,"O material do Observatório não está disponível.","demo_unavailable");
+    }
+  }
+  const board = tabuleiroDeMapaImportado(demoOficial,room);
+  // Keep the official map embedded so saved scenes can still preview and travel
+  // with their exports. Token portraits are versioned first-party assets.
+  board.tokens = [
+    ["Arquivista","arquivista",525,651,22,11],
+    ["Cavaleiro do Eclipse","cavaleiro",609,651,32,14],
+    ["Familiar","familiar",483,609,12,9],
+    ["Constructo sentinela","constructo",609,273,34,13],
+  ].map(([name, art, x, y, max, defense]) => ({
+    id:uid(), name, image:"/art/token-"+art+".webp", x, y, size:42, ownerId:null,
+    layer:"publica", hp:{current:max,max}, defense, conditions:[], light:null
+  }));
+  return board;
 }
 function capturarMesa(room, salvarTrilha = false) {
   return {
@@ -3839,6 +3882,17 @@ function aplicarAcao(room, member, type, payload) {
       };
     }
 
+    case "scene.demo": {
+      if (Object.keys(payload).length) throw bad("A demonstração não recebe conteúdo personalizado.");
+      if (!tabuleiroAceitaDemo(room)) throw new HttpError(409,
+        "Só uma mesa com o tabuleiro completamente vazio pode receber a demonstração.",
+        "demo_board_not_blank");
+      const board = montarDemoOficial(room);
+      abrirMesaPronta(room,board,null);
+      return { resposta:{ name:"Observatório do Eclipse", tokenCount:board.tokens.length, boardEpoch:room.boardEpoch },
+        evento:"state", montar:(m, client)=>estadoPara(m,room,client?.powersVerified) };
+    }
+
     case "scene.importMap":
     case "scene.music":
     case "scene.save":
@@ -4176,7 +4230,18 @@ function aplicarAcao(room, member, type, payload) {
     case "sheet.save": {
       if (!isObj(payload.sheet)) throw bad("sheet.save precisa de {sheet: {...}}.");
       if (JSON.stringify(payload.sheet).length > 1024 * 1024) throw bad("Ficha grande demais.");
-      const sheet = { ...clone(payload.sheet), ownerId: member.id }; // dono forçado
+      let sheet = { ...clone(payload.sheet), ownerId: member.id }; // dono forçado
+      if (payload.starter === true) {
+        const atual = room.sheets[member.id];
+        if ((Array.isArray(atual?.blocos) && atual.blocos.length) || (Array.isArray(atual?.blocks) && atual.blocks.length))
+          throw new HttpError(409, "A ficha já tem blocos. Nenhum conteúdo foi substituído.", "ficha_ja_iniciada");
+        if (!Array.isArray(sheet.blocos) || sheet.blocos.length !== 4 ||
+            sheet.blocos.some((block) => !isObj(block) || block.tipo !== "texto" || !str(block.id,80) || !str(block.titulo,80)))
+          throw bad("Modelo inicial de ficha inválido.");
+        const blocos = sheet.blocos.map((b) => ({ id:b.id, tipo:"texto", titulo:b.titulo, texto:"" }));
+        // O modelo só acrescenta blocos. Metadados e privacidade da ficha atual vencem.
+        sheet = { ...(isObj(atual) ? clone(atual) : sheet), ownerId:member.id, blocos, blocks:clone(blocos) };
+      }
       // Clientes antigos não devem desprivatizar uma ficha ao salvá-la.
       sheet.private = typeof sheet.private === "boolean" ? sheet.private
         : room.sheets[member.id]?.private === true;
@@ -7652,7 +7717,7 @@ async function rotaApi(req, res, url, partes) {
       }
 
       // The preparation preview is private and read-only. A known member ID alone is not proof.
-      if (type === "scene.preview" || type === "scene.duplicate") {
+      if (type === "scene.preview" || type === "scene.duplicate" || type === "scene.demo") {
         if (!ehMestre(member) || !sessaoPoderConfirmada(req, member) ||
             ["cross-site","same-site"].includes(req.headers["sec-fetch-site"]) ||
             (member.profileOwnerId && contaDaSessao(req)?.id !== member.profileOwnerId))

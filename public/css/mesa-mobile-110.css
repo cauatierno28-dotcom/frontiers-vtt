@@ -1,0 +1,84 @@
+/* Portrait table: compact labeled map rails, room to play behind sheets,
+   and one predictable vertical scroll in More. Desktop/landscape stay as-is. */
+@media (max-width:680px) and (orientation:portrait){
+  #table{--v110-side:56px;--v110-panel-top:calc(4rem + var(--safe-t,0px))}
+  #table :is(#zoom-box,#measure-box){
+    grid-template-columns:var(--v110-side);gap:3px;
+    max-height:calc(100dvh - var(--m-nav) - var(--v110-panel-top));overflow:auto;scrollbar-width:none;
+  }
+  #table :is(#zoom-box,#measure-box)>.icon-btn:not([hidden]){
+    display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:21px auto;align-content:center;
+    justify-items:center;gap:3px;width:var(--v110-side);min-width:var(--v110-side);
+    height:48px;min-height:48px;padding:4px 2px;border-radius:10px;
+  }
+  #table :is(#zoom-box,#measure-box)>.icon-btn:not([hidden])::after{
+    content:var(--v110-tool-label,attr(data-label));display:block;position:static;transform:none;opacity:1;
+    visibility:visible;pointer-events:none;padding:0;margin:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;
+    border:0;background:none;color:#e4e7ef;box-shadow:none;white-space:nowrap;text-align:center;
+    font:650 10px/1.1 system-ui,sans-serif;letter-spacing:normal;grid-row:2;
+  }
+  #table :is(#zoom-box,#measure-box)>.icon-btn[aria-pressed=true]::after{color:#ffe6b6}
+  #table :is(#zoom-box,#measure-box)>.icon-btn svg{width:20px;height:20px;grid-row:1}
+  #table #measure-btn{--v110-tool-label:"Régua"}
+  #table #draw-btn{--v110-tool-label:"Desenho"}
+  #table #ping-btn{--v110-tool-label:"Apontar"}
+  #table #react-btn{--v110-tool-label:"Reação"}
+  #table #fog-btn{--v110-tool-label:"Névoa"}
+  #table #undo-btn{--v110-tool-label:"Desfazer"}
+  #table #zoom-in{--v110-tool-label:"Zoom +"}
+  #table #zoom-out{--v110-tool-label:"Zoom −"}
+  #table #fit-world{--v110-tool-label:"Mapa todo"}
+  #table #touch-camera{--v110-tool-label:"Navegar"}
+  #table #touch-clean{--v110-tool-label:"Tela limpa"}
+  #table #quick-token{--v110-tool-label:"Novo token"}
+  #table #powers-open{--v110-tool-label:"Criar VFX"}
+  #table #quick-fx{--v110-tool-label:"Efeitos"}
+  html[lang=en] #table #measure-btn{--v110-tool-label:"Ruler"}
+  html[lang=en] #table #draw-btn{--v110-tool-label:"Draw"}
+  html[lang=en] #table #ping-btn{--v110-tool-label:"Ping"}
+  html[lang=en] #table #react-btn{--v110-tool-label:"React"}
+  html[lang=en] #table #fog-btn{--v110-tool-label:"Fog"}
+  html[lang=en] #table #undo-btn{--v110-tool-label:"Undo"}
+  html[lang=en] #table #fit-world{--v110-tool-label:"Fit map"}
+  html[lang=en] #table #touch-camera{--v110-tool-label:"Pan"}
+  html[lang=en] #table #touch-clean{--v110-tool-label:"Clean view"}
+  html[lang=en] #table #quick-token{--v110-tool-label:"New token"}
+  html[lang=en] #table #powers-open{--v110-tool-label:"Create VFX"}
+  html[lang=en] #table #quick-fx{--v110-tool-label:"Effects"}
+  #table #combat-bar{max-width:calc(100vw - 2 * (var(--v110-side) + .8rem));min-width:0}
+  #table :is(#drawer-chat,#drawer-initiative,#drawer-more):not([hidden]){
+    max-height:min(56dvh,calc(100dvh - var(--v110-panel-top) - var(--m-nav)));
+  }
+  #table #drawer-more:not([hidden]){
+    overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scroll-padding-top:3.6rem;
+    padding-bottom:.4rem;min-width:0;
+  }
+  #table #drawer-more>.drawer-head{
+    position:sticky;top:0;z-index:3;padding:.25rem .55rem;
+    background:#252438;box-shadow:0 3px 8px #0c0a185e;
+  }
+  #table #drawer-more>.drawer-head .horizonte-heading{overflow-wrap:anywhere}
+  #table #drawer-more>:not([hidden]){flex-shrink:0;min-width:0}
+  #table #drawer-more #more-scroll{
+    min-height:auto;max-height:none;overflow:visible;width:100%;padding:.35rem .65rem .7rem
+  }
+  #table.touch-keyboard #drawer-more:not([hidden]){
+    bottom:calc(var(--mobile-keyboard,0px) + .25rem);
+    max-height:calc(var(--mobile-visual-height,100dvh) - var(--safe-t,0px) - 1rem);
+  }
+  #table #drawer-more .table-utility{gap:.3rem .5rem;padding-block:.22rem}
+  #table #drawer-more .hub-tabs{
+    display:flex;flex-wrap:wrap;gap:.3rem;overflow:visible;padding-bottom:.4rem;
+  }
+  #table #drawer-more .hub-tabs button{min-height:44px;padding:.35rem .55rem}
+  #table #drawer-more :is(.hub-row,.ini-form-row){max-width:100%;flex-wrap:wrap}
+  #table #drawer-more :is(.hub-row,.ini-form-row)>*{min-width:0;max-width:100%}
+  #table #drawer-more :is(input:not([type=checkbox]):not([type=radio]),select,textarea){min-width:0;max-width:100%}
+  #table #drawer-more :is(.switch-row,.hub-section,.fluxo-actions .btn){overflow-wrap:anywhere}
+  #table #drawer-more .fluxo-quick .fluxo-actions{max-height:none;overflow:visible}
+  /* Keep a visible slice of map behind secondary controls during play. */
+  #table #powers-panel:not([hidden]){max-height:min(57dvh,calc(100dvh - 10rem - var(--safe-t,0px) - var(--safe-b,0px)))}
+  #table.has-ability-hotbar #powers-panel:not([hidden]){max-height:min(53dvh,calc(100dvh - 13rem - var(--safe-t,0px) - var(--safe-b,0px)))}
+  #table :is(#scrawl-painel,#trilha-panel):not([hidden]){max-height:min(52dvh,calc(100dvh - var(--m-tray) - var(--v110-panel-top)));overscroll-behavior:contain}
+  #table #drawer-chat .drawer-scroll,#table #drawer-initiative .drawer-scroll{flex:1 1 auto;min-height:0}
+}

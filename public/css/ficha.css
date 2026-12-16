@@ -191,3 +191,22 @@
 }
 .fch-meu-token > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .85rem; }
 .fch-meu-acoes { display: flex; gap: 4px; }
+
+/* Entrada da ficha em branco, sem sobrepor os controles já existentes. */
+.fch-primeira { padding: clamp(.85rem,3vw,1.25rem); border:1px solid var(--fch-borda); border-radius:18px;
+  background:var(--fch-panel);
+  background:radial-gradient(ellipse at 12% 0%,color-mix(in srgb,var(--fch-roxo) 27%,transparent),transparent 74%),var(--fch-panel); }
+.fch-primeira-selo { display:grid; place-items:center; width:37px; height:37px; border-radius:11px;
+  background:var(--fch-panel-2); color:var(--fch-accent); border:1px solid var(--fch-borda); }
+.fch-primeira h2 { margin:.65rem 0 .22rem; font-size:clamp(1.1rem,5vw,1.35rem); line-height:1.2; }
+.fch-primeira p { margin:0 0 .8rem; color:var(--fch-muted); font-size:.9rem; line-height:1.4; }
+.fch-primeira-opcoes { display:grid; gap:.45rem; }
+.fch-primeira-opcao { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:.65rem;
+  width:100%; min-height:60px; padding:.62rem; text-align:left; cursor:pointer;
+  border:1px solid var(--fch-borda); border-radius:12px; background:var(--fch-bg); }
+.fch-primeira-opcao:hover { border-color:var(--fch-accent); }
+.fch-primeira-icone { width:30px; height:30px; border-radius:9px; display:grid; place-items:center;
+  color:var(--fch-accent); background:var(--fch-panel-2); font-weight:700; }
+.fch-primeira-opcao strong,.fch-primeira-opcao small { display:block; overflow-wrap:anywhere; }
+.fch-primeira-opcao small { margin-top:.16rem; color:var(--fch-muted); line-height:1.35; }
+.fch-primeira-seta { color:var(--fch-muted); font-size:1.22rem; }

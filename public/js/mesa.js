@@ -328,11 +328,18 @@
     renderCompass();
     if (typeof renderAreas === 'function') renderAreas();
   }
-  function fitView() {
+  function fitView(usePortrait) {
     if (viewRAF) { cancelAnimationFrame(viewRAF); viewRAF = null; }
     var stage = $('#stage'), r = stage.getBoundingClientRect();
     if (!r.width) return;
     view.scale = fitScale(r);
+    // At first load on a narrow portrait screen, show enough of the map
+    // to play rather than squeezing a landscape board into a thin strip.
+    // Centered panning remains available; the Fit map button is unchanged.
+    if (usePortrait === true && window.matchMedia('(max-width:680px) and (orientation:portrait)').matches) {
+      var readableScale = Math.min(r.height * .70 / world.h, view.scale * 2.45, 3.5);
+      view.scale = Math.max(view.scale, readableScale);
+    }
     view.x = (r.width - world.w * view.scale) / 2;
     view.y = (r.height - world.h * view.scale) / 2;
     applyView();
@@ -368,12 +375,12 @@
       sizeWorld(img.naturalWidth || 1600, img.naturalHeight || 1000);
       drawMap();
       renderEmptyMap();
-      if (!fitted) { fitted = true; fitView(); }
+      if (!fitted) { fitted = true; fitView(true); }
     };
     img.onerror = function () {
       if (src !== mapImgSrc) return;
       App.toast('O mapa não carregou. Confira a imagem.');
-      sizeWorld(1600, 1000); drawMap(); fitView();
+      sizeWorld(1600, 1000); drawMap(); fitView(true);
     };
     img.src = src;
   }
@@ -2197,8 +2204,9 @@
     setMesaLabel('#mesa-titulo',S().name||'Frontiers');
     setMesaLabel('#mesa-papel',window.FrontiersIdioma.t(isMaster()?'MESTRE DA MESA':isSpectator()?'ESPECTADOR':'JOGADOR'));
     var chip = $('#table-online-count');
-    var active = members().filter(function (m) { return m.online && (m.role === 'jogador' || m.role === 'player'); }).length;
-    var label = window.FrontiersIdioma.players(active);
+    var participantRoles = ['jogador', 'player', 'mestre', 'master', 'host', 'gm'];
+    var active = new Set(members().filter(function (m) { return m.online && participantRoles.includes(m.role); }).map(function (m) { return m.id; })).size;
+    var label = active + ' ' + window.FrontiersIdioma.t(active === 1 ? 'participante on-line' : 'participantes on-line');
     if (chip.title !== label) {
       chip.title = label;
       chip.setAttribute('aria-label', label);
@@ -2432,7 +2440,10 @@
       renderChat();
       if (desktopChat) $('#chat-input').focus({ preventScroll: true });
     }
-    if (which === 'more') buildHub(true);
+    if (which === 'more') {
+      buildHub(true);
+      if (openedDrawer && previous !== $('#drawer-more')) $('#drawer-more').scrollTop = 0;
+    }
     if (which && trigger && trigger.detail === 0 && !(which === 'chat' && desktopChat)) {
       var title = $('#drawer-' + which).querySelector('.drawer-head h2');
       if (title) { title.tabIndex = -1; title.focus({ preventScroll: true }); }
@@ -5053,7 +5064,7 @@
     html += '<div class="hub-row plugin-bulk"><button type="button" class="btn primary" id="hub-plugins-all"' +
       (batchComplete ? ' disabled' : '') + (">" + UI("Ativar todos os plugins") + "</button>") +
       '<span class="muted">' + total + '/' + PLUGIN_INFO.length + (" " + UI("ativos") + "</span></div>") +
-      ("<p class=\"muted\">" + UI("Inclui regras opcionais, como limite de movimento, peso e sobrevivência. O Estúdio IA só liga manualmente.") + "</p>");
+      ("<p class=\"muted\">" + UI("Inclui regras opcionais, como limite de movimento, peso e sobrevivência. O Estúdio de VFX é ativado separadamente.") + "</p>");
     PLUGIN_INFO.forEach(function (p) {
       html += switchRow('hub-plugin-' + p[0], UI(p[1]), UI(p[2]), pluginOn(p[0]));
     });
@@ -5065,7 +5076,7 @@
       btn.disabled = true;
       try {
         await App.act('plugin.enableAll', {}, UI("Não consegui ativar todos os plugins."));
-        App.toast(UI("Plugins liberados em lote. O Estúdio IA tem controle separado."));
+        App.toast(UI("Plugins liberados em lote. O Estúdio de VFX tem controle separado."));
         buildHub(true);
       } catch (e) { btn.disabled = false; }
     });
@@ -6538,16 +6549,20 @@
       });
       tabs.appendChild(b);
     });
+    var mais = window.FrontiersMais?.prepare(tabs, filtrar, function () {
+      hubGroup = ''; busca.value = hubSearch = ''; filtrar();
+    });
     function simples(s) { return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
     function filtrar() {
       var q = simples(hubSearch.trim());
+      mais?.sync(hubGroup);
       $$('.hub-tabs button', box).forEach(function (b) {
         b.setAttribute('aria-pressed', String(b.dataset.grupo === hubGroup));
       });
       $$('.hub-section', box).forEach(function (sec) {
         var grupo = HUB_GROUPS[grupoDe(sec)];
         sec.hidden = (!!hubGroup && hubGroup !== (grupo ? grupo[0] : 'Outros')) ||
-          (!!q && simples(sec.textContent).indexOf(q) < 0);
+          (!!q && simples(sec.textContent).indexOf(q) < 0) || Boolean(mais?.hides(sec, hubGroup, q));
       });
       $$('.hub-group', box).forEach(function (head) {
         var n = head.nextElementSibling, algum = false;
@@ -7622,7 +7637,10 @@
     else window.addEventListener('resize',resizeStage);
     function keyboardLayout(){
       var v=window.visualViewport,r=table.getBoundingClientRect();
-      var writing=document.activeElement&&document.activeElement.closest('#chat-form');
+      var active=document.activeElement;
+      var typingMore=active&&active.closest('#drawer-more')&&active.matches('input:not([type=checkbox]):not([type=radio]):not([type=file]),textarea,[contenteditable=true]')&&
+        window.matchMedia('(max-width:680px) and (orientation:portrait)').matches;
+      var writing=(active&&active.closest('#chat-form'))||typingMore;
       var shrink=v&&writing&&Math.abs(v.scale-1)<.03&&mobile.matches?Math.max(0,r.bottom-v.offsetTop-v.height):0;
       table.classList.toggle('touch-keyboard',shrink>65);
       if(v){table.style.setProperty('--mobile-keyboard',shrink+'px');table.style.setProperty('--mobile-visual-height',v.height+'px');}
@@ -7742,7 +7760,7 @@
     setWeather(normWeather(S().weather));
     drawFog();
     drawLight();
-    if (!fitted && (!mapImgSrc || mapImg) && (S().map || S().tokens)) { fitted = true; fitView(); }
+    if (!fitted && (!mapImgSrc || mapImg) && (S().map || S().tokens)) { fitted = true; fitView(true); }
     if (!$('#drawer-more').hidden) {buildHub(false);syncVfxPinList();}
     if (!$('#drawer-initiative').hidden) renderInitiative(false);
     else { var ini = iniData();
@@ -7887,7 +7905,8 @@
     wireNavButton($('#fog-close'), function () { setFog(false); });
     wireNavButton($('#nav-chat'), function (ev) { toggleDrawer('chat', ev); });
     wireNavButton($('#nav-more'), function (ev) {
-      hubSearch = ''; hubGroup = isMaster() ? 'Cena' : 'Personagens'; toggleDrawer('more', ev);
+      window.FrontiersMais?.reset();
+      hubSearch = ''; hubGroup = window.FrontiersMais ? '' : (isMaster() ? 'Cena' : 'Personagens'); toggleDrawer('more', ev);
     });
     document.addEventListener('keydown', function (ev) {
       if (!ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.repeat ||
@@ -7920,6 +7939,7 @@
       if (heading) {
         pulsoMesa($('#drawer-more'),'plugins');
         $('#more-scroll').scrollTop = 0;
+        if (window.matchMedia('(max-width:680px) and (orientation:portrait)').matches) heading.scrollIntoView({ block: 'start' });
         heading.focus({ preventScroll: true });
       }
     });
