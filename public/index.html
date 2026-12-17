@@ -18,9 +18,9 @@
 <link rel="stylesheet" href="/css/mesa-mestria.css?v=109">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/art/selo-frontiers.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/css/app.css?v=109">
+<link rel="stylesheet" href="/css/app.css?v=115">
 <link rel="stylesheet" href="/css/atalhos.css?v=1">
-<link rel="stylesheet" href="/css/fog-tools.css?v=96">
+<link rel="stylesheet" href="/css/fog-tools.css?v=115">
 <link rel="stylesheet" href="/css/mapas-importar.css?v=977">
 <link rel="stylesheet" href="/css/scrawl-painel.css?v=977">
 <link rel="stylesheet" href="/css/vfx-moldes.css?v=3">
@@ -39,12 +39,12 @@
 <link rel="stylesheet" href="/css/frontiers-105.css?v=106">
 <link rel="stylesheet" href="/css/mesa-fluxo.css?v=109">
 <link rel="stylesheet" href="/css/comunidade.css?v=106">
-<script src="/js/idioma.js?v=113" defer></script>
+<script src="/js/idioma.js?v=115" defer></script>
 <script src="/js/horizonte-luz.js?v=101" defer></script>
 <link rel="stylesheet" href="/css/documentos-pdf.css?v=111">
 <link rel="stylesheet" href="/css/mesa-preparo.css?v=109">
 <link rel="stylesheet" href="/css/backup-portatil.css?v=109">
-<link rel="stylesheet" href="/css/mais-essencial.css?v=110">
+<link rel="stylesheet" href="/css/mais-essencial.css?v=115">
 <link rel="stylesheet" href="/css/mesa-mobile-110.css?v=113">
 <link rel="stylesheet" href="/css/toque-dicas.css?v=113">
 <link rel="stylesheet" href="/css/primeiros-passos.css?v=112">
@@ -494,8 +494,12 @@
   <!-- gaveta: mais (hub) -->
   <aside id="drawer-more" class="drawer" hidden aria-label="Mais opções da mesa">
     <div class="drawer-head"><div class="horizonte-heading"><span aria-hidden="true">CONTROLES</span><h2>Mais</h2></div>
-      <button type="button" class="btn" id="nav-plugins" aria-controls="more-scroll">🧩 Plugins</button>
+      <button type="button" class="btn" id="nav-plugins" aria-controls="more-scroll" hidden>🧩 Plugins</button>
       <button type="button" class="icon-btn" data-close-drawer aria-label="Fechar" data-label="Fechar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    </div>
+    <div class="hub-role-switch" id="hub-role-switch" role="group" hidden>
+      <button type="button" class="btn" id="hub-role-player" aria-controls="more-scroll" aria-pressed="true">Para todos</button>
+      <button type="button" class="btn" id="hub-role-master" aria-controls="more-scroll" aria-pressed="false">Ferramentas do mestre</button>
     </div>
     <div class="table-utility"><button type="button" class="btn locale-toggle" data-language-toggle lang="en">English</button>
     <details><summary>Atalhos de teclado</summary><p>Alt + 1 Mapa · Alt + 2 Ficha · Alt + 3 Dados · Alt + 4 Iniciativa · Alt + 5 Chat · Alt + 6 Mais. Esc fecha os painéis.</p></details></div>
@@ -628,7 +632,7 @@
   <div id="profile-content"></div><p role="status" aria-live="polite" id="profile-status"></p>
 </dialog>
 <script src="/js/sala-wizard.js?v=109" defer></script>
-<script src="/js/app.js?v=109" defer></script>
+<script src="/js/app.js?v=115" defer></script>
 <script src="/js/sala-acesso.js?v=109" defer></script>
 <script src="/js/mesa-mestria.js?v=109" defer></script>
 <script src="/js/perfil.js?v=109" defer></script>
@@ -644,16 +648,16 @@
 <script src="/js/poderes-som.js?v=1" defer></script>
 <script src="/js/poderes.js?v=112" defer></script>
 <script src="/js/mais-essencial.js?v=110" defer></script>
-<script src="/js/mesa.js?v=113" defer></script>
+<script src="/js/mesa.js?v=115" defer></script>
 <script src="/js/toque-dicas.js?v=113" defer></script>
-<script src="/js/ficha.js?v=110" defer></script>
+<script src="/js/ficha.js?v=115" defer></script>
 <script src="/js/dados-classicos.js?v=1" defer></script>
 <script src="/js/dados-especiais.js?v=1" defer></script>
 <script src="/js/dados-materiais.js?v=2" defer></script>
 <script src="/vendor/cannon.js?v=0.6.2" defer></script>
 <script src="/js/dados3d.js?v=8" defer></script>
 <script src="/js/dados-fisica.js?v=11" defer></script>
-<script src="/js/dados.js?v=106" defer></script>
+<script src="/js/dados.js?v=115" defer></script>
 <script src="/js/trilha.js?v=109" defer></script>
 <script src="/js/medir-dados.js?v=106" defer></script>
 <dialog id="mapas-importar" aria-labelledby="mapas-titulo">
@@ -693,11 +697,11 @@
 </dialog>
 <script src="/js/scrawl-painel.js?v=106" defer></script>
 <script type="module" src="/js/mapas-ui.mjs?v=106"></script>
-<script defer src="/js/documentos-pdf.js?v=111"></script>
-<script src="/js/mesa-fluxo.js?v=109" defer></script>
+<script defer src="/js/documentos-pdf.js?v=115"></script>
+<script src="/js/mesa-fluxo.js?v=115" defer></script>
 <script defer src="/js/mesa-preparo.js?v=111"></script>
 <script defer src="/js/backup-portatil.js?v=109"></script>
 <script defer src="/js/mesa-demo.js?v=110"></script>
-<script defer src="/js/primeiros-passos.js?v=112"></script>
+<script defer src="/js/primeiros-passos.js?v=115"></script>
 </body>
 </html>

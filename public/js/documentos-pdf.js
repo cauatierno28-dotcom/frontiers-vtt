@@ -66,11 +66,11 @@
   header.append(title,close);dialog.append(header,content,status);document.body.append(dialog);
   let rev=0,opening=null,trigger=null;
   const sameRoom=c=>c.code===App.roomCode?.()&&c.memberId===App.memberId?.();
-  function open({book=false,ownerId,from,pageLink}={}){
+  function open({book=false,ownerId,from,pageLink,readFirst=false}={}){
     const context=current();
     if(!context.code){App.toast(T('Entre numa mesa para usar o PDF.','Join a table to use a PDF.'));return;}
     const target=book?null:(ownerId||context.memberId);
-    opening={context,target,pageLink,write:target===null?App.isMaster?.():target===context.memberId};
+    opening={context,target,pageLink,readFirst:readFirst && target!==null,write:target===null?App.isMaster?.():target===context.memberId};
     trigger=from||document.activeElement;
     if(!dialog.open)dialog.showModal();
     render();
@@ -99,10 +99,16 @@
     dialog.classList.remove('room-pdf-lendo');
   }
   const version=info=>String(info.updatedAt)+':'+String(info.size);
+  function downloadLink(context,target){
+    const link=el('a',T('Baixar PDF','Download PDF'),'btn');
+    link.href=address(context,target);link.download='';link.rel='noreferrer';
+    return link;
+  }
   function startReading(context,target,info,download,linkedPage){
     if(!dialog.open||!sameRoom(context))return;
     stopReading();
     ++rev;
+    status.textContent='';
     dialog.classList.add('room-pdf-lendo');
     const controller=new AbortController(), signal=controller.signal;
     leitura=controller;
@@ -312,14 +318,20 @@
       const info=await request(context,target,'GET');
       if(previous!==rev||!dialog.open||!sameRoom(context))return;
       if(info.available){
-        const download=el('a',T('Baixar PDF','Download PDF'),'btn');
-        download.href=address(context,target);download.download='';download.rel='noreferrer';
+        const download=downloadLink(context,target);
+        if(selected.readFirst){
+          selected.readFirst=false; // Voltar returns to file management, not the reader again.
+          startReading(context,target,info,download);return;
+        }
         const opts={maximumFractionDigits:1};
         const size=Intl.NumberFormat(window.FrontiersIdioma?.lang?.()||'pt-BR',opts).format(info.size/1024/1024);
         const date=new Date(info.updatedAt).toLocaleString(window.FrontiersIdioma?.lang?.()||'pt-BR');
         feedbackArea.append(el('p',size+' MiB · '+date),
           button(T('Ler na mesa','Read at table'),()=>startReading(context,target,info,download),'btn primary'),download);
-      }else feedbackArea.append(el('p',T('Nenhum PDF anexado.','No PDF attached.')));
+      }else{
+        selected.readFirst=false;
+        feedbackArea.append(el('p',T('Nenhum PDF anexado.','No PDF attached.')));
+      }
       if(write)mountWrite(feedbackArea,info.available);
       if(selected.pageLink&&book){
         const link=selected.pageLink;selected.pageLink=null;
@@ -430,8 +442,14 @@
         if(available&&!confirm(T('Substituir o PDF anterior?','Replace the existing PDF?')))return;
         busy(true);say(T('Enviando PDF…','Uploading PDF…'));
         try{
-          await upload(file,context,target);
-          if(previous===rev&&dialog.open)render(T('PDF salvo.','PDF saved.'));
+          const saved=await upload(file,context,target);
+          if(previous===rev&&dialog.open&&sameRoom(context)){
+            if(!book&&saved.available){
+              selected.readFirst=false;
+              startReading(context,target,saved,downloadLink(context,target));
+              say(T('PDF salvo.','PDF saved.'));
+            }else render(T('PDF salvo.','PDF saved.'));
+          }
         }catch(e){if(previous===rev)say(message(e));}
         finally{busy(false);}
       });
@@ -472,10 +490,10 @@
       if(!root||!ownerId||!App.memberId?.()||$('#table')?.hidden||
         (ownerId!==App.memberId()&&!App.isMaster?.()))return;
       root.querySelector('.room-pdf-sheet')?.remove();
-      const b=button(T('PDF da ficha','Sheet PDF'),ev=>open({ownerId,from:ev.currentTarget}),'fch-btn room-pdf-sheet');
+      const b=button(T('Abrir PDF da ficha','Open sheet PDF'),ev=>open({ownerId,from:ev.currentTarget,readFirst:true}),'fch-btn room-pdf-sheet');
       b.setAttribute('aria-haspopup','dialog');
       const top=$('.fch-acoes-topo',root);
-      if(top)top.append(b);else $('.fch-cabecalho-meio',root)?.append(b);
+      if(top)top.prepend(b);else $('.fch-cabecalho-meio',root)?.append(b);
     },
   };
 })();

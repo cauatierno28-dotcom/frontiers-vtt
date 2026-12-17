@@ -152,11 +152,14 @@ $('#forget-table')?.addEventListener('click',()=>{storage.remove('fvtt:resume-ca
 let quickTitle=null;
 function arrangeQuickTools(){
   if(!utility||!group.isConnected)return;
+  const masterGroup=ui('div',null,'fluxo-actions fluxo-actions-master');
+  for (const button of [squad]) masterGroup.append(button);
+  utility.closest('.drawer').insertBefore(masterGroup,$('#more-scroll'));
   const tools=ui('details',null,'fluxo-quick');tools.open=storage.get('fvtt:master-tools-closed')!=='1';
   quickTitle=ui('summary',t('Ferramentas da mesa','Table tools'));
   group.before(tools);tools.append(quickTitle,group);
-  for(const selector of ['#open-room-access','#gm-transfer-open','#prep-room-open','.room-pdf-book','.room-pdf-master','.portable-backup-open']){
-    const node=$('#drawer-more '+selector);if(node)group.append(node);
+  for(const selector of ['#open-room-access','#gm-transfer-open','#prep-room-open','#prep-organizer-open','.room-pdf-book','.room-pdf-master','.portable-backup-open']){
+    const node=$('#drawer-more '+selector);if(node)(selector==='.room-pdf-book'?group:masterGroup).append(node);
   }
   tools.addEventListener('toggle',()=>storage.set('fvtt:master-tools-closed',tools.open?'0':'1'));
 }

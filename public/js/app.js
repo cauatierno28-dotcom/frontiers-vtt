@@ -906,7 +906,7 @@
   }
 
   /* ---------- entrar na mesa ---------- */
-  async function enterTable(initial) {
+  function showTable() {
     clearInterval(presenceTimer);
     var current = session;
     if (state && (state.code !== current.code || state.you.memberId !== current.memberId)) state = null;
@@ -914,10 +914,19 @@
     if (!state) showLoading();
     document.title = T('Sala') + ' ' + session.code + ' · Frontiers VTT';
     if (window.Mesa && window.Mesa.mount) window.Mesa.mount();
-    try { if (initial) setState(initial, 'resume'); else await refreshState(); } catch (e) { /* SSE pode trazer; se não, avisa */ 
-      if (!state) loadingMessage('Sem conexão com a mesa. Confira a internet ou tente novamente.');
+  }
+  async function enterTable(initial) {
+    var current = session;
+    showTable();
+    if (initial) setState(initial, 'resume');
+    // A conexão ao vivo também traz um estado completo. Não espere o GET
+    // de retomada estourar o timeout para tentar a outra rota.
+    if (session === current && (!es || es.readyState===EventSource.CLOSED)) connectEvents();
+    if (!initial) {
+      try { await refreshState(); } catch (e) {
+        if (session === current && !state) loadingMessage('Sem conexão com a mesa. Confira a internet ou tente novamente.');
+      }
     }
-    if (session === current) connectEvents();
   }
 
   async function resync() {
@@ -982,7 +991,11 @@
   async function resumeOrGate(code) {
     var prev = loadSession(code);
     if (prev && prev.memberId) {
-      session = prev; showLoading();
+      session = prev;
+      // Lugares normais aceitam o mesmo controle de acesso em /state e /events.
+      // Inicie ambos no retorno à mesa; mantenha a recuperação antiga do mestre
+      // intacta, porque pode precisar restaurar seu cookie de autoridade.
+      if (!prev.hostKey) { showTable(); connectEvents(); } else showLoading();
       try {
         var stateUrl='/api/rooms/'+encodeURIComponent(code)+'/state?format=compact&member='+encodeURIComponent(prev.memberId);
         var initial;
@@ -1010,6 +1023,8 @@
         return enterTable(initial);
       } catch (e) {
         if (session !== prev) return;
+        if (![403,404].includes(e.status) && state && state.code === code && state.you?.memberId === prev.memberId) return;
+        disconnectEvents(); state = null;
         session = null; clearTimeout(loadingTimer); $('#table-loading').hidden = true;
         if (![403,404].includes(e.status)) {
           showGate(code);

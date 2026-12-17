@@ -976,7 +976,7 @@ if (typeof document !== 'undefined') {
       case 'modelo-inicial': usarModeloInicial(); break;
       case 'pdf-inicial':
         if (!fichaAlheia && eu().id && window.FrontiersPDF?.open)
-          window.FrontiersPDF.open({ownerId:eu().id,from:alvo});
+          window.FrontiersPDF.open({ownerId:eu().id,from:alvo,readFirst:true});
         else toast(UI('O PDF da ficha ainda não está disponível.'));
         break;
       case 'zero-inicial':

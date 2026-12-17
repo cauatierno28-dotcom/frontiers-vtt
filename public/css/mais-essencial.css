@@ -3,3 +3,12 @@
 #more-scroll .hub-more-tools summary:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 #more-scroll .hub-more-tools p{font-size:.83rem;margin:.2rem 0 .55rem}
 #more-scroll .hub-more-categories{display:flex;flex-wrap:wrap;gap:.35rem;padding-bottom:.45rem}
+
+#drawer-more .hub-role-switch:not([hidden]){display:flex;flex:none;gap:.35rem;flex-wrap:wrap;padding:.35rem .65rem}
+#drawer-more .hub-role-switch button{font-size:.84rem;min-height:44px;text-align:left}
+#drawer-more .hub-role-switch button[aria-pressed=true]{border-color:#cdacff;background:#35274c;color:#f6edff;font-weight:700}
+#drawer-more .fluxo-actions-master{padding:.3rem .65rem;margin:0;flex-wrap:wrap}
+#drawer-more:not([data-hub-view=master]) :is(.fluxo-actions-master,[data-hub-master]),
+#drawer-more[data-hub-view=master] > :is(.table-utility,.fluxo-quick,#dice-diag,.profile-more,#table-motion){display:none!important}
+/* Keep the guide available on the board without blocking the menu. */
+#table:has(#drawer-more:not([hidden])) #table-tour{visibility:hidden}

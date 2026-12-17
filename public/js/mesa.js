@@ -57,7 +57,7 @@
   var drawDraft = null, textDrag = null, erasing = false, textPoint = null;
   var pingEls = {};                             // authorId -> marcador
   try { snap = localStorage.getItem('fvtt:snap') === '1'; } catch (e) {}
-  var followMaster = false, hubSearch = '', hubGroup = '';
+  var followMaster = false, hubSearch = '', hubGroup = '', hubRole = 'player';
   var breathing = true; // preferência da pessoa (Mais > Mesa); padrão ligado, bem sutil
   try { breathing = localStorage.getItem('fvtt:breathing') !== '0'; } catch (e) {}
   var weatherOn = true; // clima na tela é de cada pessoa (Mais > Mesa)
@@ -657,6 +657,7 @@
     }).catch(function (e) { App.toast(e.message || 'A região não foi salva.'); })
       .finally(function () { fogRegionBusy = false; refreshFogTools(); });
   }
+  var fogTogglePending = false;
   function refreshFogTools() {
     var finish = $('#fog-finish'); if (finish) finish.disabled = !(fogDraft && !fogPreview && fogDraft.kind === 'polygon' && fogDraft.points.length >= 3);
     var shape = $('#fog-shape'), size = $('#fog-size'), sizeBox = $('#fog-size-box');
@@ -666,11 +667,22 @@
     var sync = $('#fog-sync'), n = fogQueue.length;
     if (sync) sync.textContent = n ? (fogRetry ? 'Sem conexão · ' : 'Salvando · ') + n : '';
     ['#fog-toggle', '#fog-clear'].forEach(function (s) {
-      var btn = $(s); if (btn) btn.disabled = fogPreview || fogSaving || n > 0;
+      var btn = $(s); if (btn) btn.disabled = fogPreview || fogSaving || fogTogglePending || n > 0;
     });
     $$('[data-fog-mode]').forEach(function (b) { b.disabled = fogPreview; });
     refreshRegioesNevoa();
     var status = $('#fog-hint');
+    if (status) {
+      var layer = $('#fog-layer-state'), on = nevoaManual().on;
+      if (!layer) {
+        layer = document.createElement('strong');
+        layer.id = 'fog-layer-state'; layer.setAttribute('role', 'status');
+        status.before(layer);
+      }
+      var label = on ? UI("Névoa da mesa ligada · áreas cobertas ficam opacas para jogadores") :
+        UI("Névoa da mesa desligada · os recortes continuam guardados");
+      if (layer.textContent !== label) layer.textContent = label;
+    }
     if (status) status.textContent = fogPreview ? 'Prévia local. Saia da prévia para editar.' :
       fogPrepareName ? (fogReshape ? 'Trace a nova área. O recorte atual só muda ao confirmar.' :
         ('Delimite «' + fogPrepareName + '». Salvar a região não revela nada.')) :
@@ -700,6 +712,15 @@
     if (toggle) {
       toggle.classList.toggle('active', nevoaManual().on);
       toggle.setAttribute('aria-pressed', nevoaManual().on);
+      toggle.setAttribute('aria-describedby', 'fog-layer-state');
+      toggle.setAttribute('aria-label', UI(nevoaManual().on ? 'Desligar névoa da mesa' : 'Ligar névoa da mesa'));
+      toggle.dataset.label = toggle.getAttribute('aria-label');
+      var opacity = $('#fog-opacity');
+      if (opacity) {
+        opacity.disabled = fogPreview || !nevoaManual().on;
+        opacity.setAttribute('aria-label', UI('Opacidade só para o mestre'));
+        opacity.closest('label').firstChild.nodeValue = UI('Opacidade só para o mestre');
+      }
     }
   }
   function identidadeFilaNevoa() {
@@ -1561,15 +1582,18 @@
   }
   function buildToken(t) {
     var el = document.createElement('div');
-    el.className = 'token'; el.setAttribute('role', 'button'); el.tabIndex = 0;
+    el.className = 'token'; el.dataset.tokenGestureId = t.id; el.setAttribute('role', 'button'); el.tabIndex = 0;
     el.addEventListener('pointerdown', function (ev) {
       // Ferramentas de mapa continuam funcionando sobre tokens.
       if (drawOn || fogOn || pingOn || measureOn || tool !== 'move' || ev.button !== 0) return;
       if (tapMoveId) return; // um destino também pode conter outro token
-      ev.stopPropagation();
       var tok = currentToken(t.id); if (!tok) return;
+      // Um token de outra pessoa continua disponível para um toque, mas não
+      // engole o arraste do mapa inteiro quando é o primeiro ponto do gesto.
+      if (!canMove(tok)) return;
+      ev.stopPropagation();
       select(t.id);
-      if (!canMove(tok) || dragging) return;
+      if (dragging) return;
       el.setPointerCapture(ev.pointerId);
       var p = screenToWorld(ev.clientX, ev.clientY);
       dragging = { id: t.id, pointer: ev.pointerId, sx: ev.clientX, sy: ev.clientY,
@@ -2880,20 +2904,29 @@
     var ativo = document.activeElement;
     var foco = ativo && ativo.id && box.contains(ativo) ? ativo.id : null;
     var cursor = foco && ativo.selectionStart != null ? [ativo.selectionStart, ativo.selectionEnd] : null;
+    var settingsOpen = !!$('#ini-settings')?.open;
     iniSig = sig;
-    var html = ("<section class=\"hub-section\"><h3>" + UI("Ordem de combate") + "</h3>");
-    if (master) {
-      html += '<div class="hub-row"><button type="button" class="btn primary" id="ini-call-all" ' +
-        ("title=\"" + UI("Chama todo mundo para rolar iniciativa") + "\">" + UI("⚔ Rolar iniciativa para todos") + "</button></div>");
+    var cur = ini.entries.find(function (e) { return e.id === ini.turnId; });
+    var group = cur && (ini.turns || []).find(function (turn) { return turn.ids.indexOf(cur.id) >= 0; });
+    var count = ini.entries.length;
+    var status = cur ? UI("Vez de ") + (group?.name || cur.name)
+      : master && ini.call && count ? UI("Aguardando o mestre iniciar o combate.")
+      : count ? UI("Resultados confirmados.") : UI("Nenhuma iniciativa rolada.");
+    var html = '<section class="hub-section ini-main" aria-labelledby="ini-order-heading">' +
+      '<div class="ini-summary"><h3 id="ini-order-heading" tabindex="-1" aria-describedby="ini-order-status">' +
+      UI("Ordem de combate") + '</h3><p id="ini-order-status"><b>' + esc(status) + '</b><span> · ' +
+      (count ? UI("Rodada ") + esc(ini.round) + ' · ' : '') + count + ' ' + UI("na ordem") + '</span></p></div>';
+    if (master && count) {
+      var inicioChamado = Boolean(ini.call && !ini.turnId);
+      html += '<div class="hub-row"><button type="button" class="btn primary" id="ini-next" ' +
+        ('title="' + UI(inicioChamado ? "Começar pelo maior resultado de iniciativa" : "Passar para o próximo turno") + '">' +
+          UI(inicioChamado ? "▶ Iniciar combate" : "▶ Próximo turno") + '</button></div>');
     }
     if (master) {
-      var tt = turnTimer();
-      html += switchRow('ini-timer-on', UI("Timer de turno"),
-          UI("Opcional: conta o tempo da vez e avisa no fim, sem passar o turno sozinho"), !!tt.on) +
-        ("<label>" + UI("Segundos por turno") + "<select id=\"ini-timer-seconds\">") +
-        [30, 60, 90, 120, 180].map(function (n) {
-          return '<option value="' + n + '"' + (n === tt.seconds ? ' selected' : '') + '>' + n + 's</option>';
-        }).join('') + '</select></label>';
+      html += '<div class="hub-row ini-roll-actions"><button type="button" class="btn" id="ini-call-all" ' +
+        ('title="' + UI("Chama todo mundo para rolar iniciativa") + '">' + UI("Pedir rolagens aos jogadores") + '</button>') +
+        '<button type="button" class="btn" id="ini-npcs" ' +
+        ('title="' + UI("Rolar pelos seus tokens e NPCs") + '">' + UI("Rolar meus tokens e NPCs") + '</button></div>');
     }
     html += '<p id="turn-timer" class="turn-timer" hidden></p>' +
       '<p id="turn-movement" class="turn-timer" hidden></p>';
@@ -2903,16 +2936,10 @@
     } else if (ini.call && ini.entries.length) {
       html += ("<p class=\"ini-pending\">" + UI("✓ Todo mundo rolou.") + "</p>");
     }
+    var livres = master ? ini.entries.filter(function (e) { return e.tokenId && !e.groupId; }).length : 0;
     if (!ini.entries.length) {
-      html += ("<p class=\"muted\">" + UI("Ninguém na ordem ainda.")) +
-        (spec ? '' : UI(" Escolhe o personagem, ajusta o modificador e rola.")) + '</p>';
+      if (!spec && !master) html += '<p class="muted">' + UI(" Escolhe o personagem, ajusta o modificador e rola.") + '</p>';
     } else {
-      var livres = master ? ini.entries.filter(function (e) { return e.tokenId && !e.groupId; }).length : 0;
-      if (livres >= 2) {
-        html += '<form id="ini-group-form"><label>Nome do grupo<input id="ini-group-name" maxlength="48" placeholder="Ex.: Guardas do cais" required></label>' +
-          '<button type="submit" class="btn small">Agrupar selecionados</button>' +
-          '<p class="muted">Marque de 2 a 20 tokens. O grupo age junto na posição do maior resultado, mas cada criatura mantém seu próprio PV, condições e movimento.</p></form>';
-      }
       var firsts=new Map((ini.turns||[]).filter(function(turn){return turn.ids.length>1;}).map(function(turn){return [turn.ids[0],turn];}));
       var idsAtivos=new Set(ini.activeEntryIds||(ini.turnId?[ini.turnId]:[]));
       html += '<ol class="ini-list">' + ini.entries.map(function (e) {
@@ -2941,18 +2968,25 @@
               '" aria-label="Remover ' + esc(e.name) + (" da iniciativa\" data-label=\"" + UI("Remover") + "\" title=\"" + UI("Remover") + "\">✕</button>")
             : '') + '</li>';
       }).join('') + '</ol>';
+      if (livres >= 2) {
+        html += '<form id="ini-group-form"><label>Nome do grupo<input id="ini-group-name" maxlength="48" placeholder="Ex.: Guardas do cais" required></label>' +
+          '<button type="submit" class="btn small">Agrupar selecionados</button>' +
+          '<p class="muted">Marque de 2 a 20 tokens. O grupo age junto na posição do maior resultado, mas cada criatura mantém seu próprio PV, condições e movimento.</p></form>';
+      }
     }
-    if (master && ini.entries.length) {
-      var inicioChamado = Boolean(ini.call && !ini.turnId);
-      html += '<div class="hub-row"><button type="button" class="btn primary" id="ini-next" ' +
-        ('title="' + UI(inicioChamado ? "Começar pelo maior resultado de iniciativa" : "Passar para o próximo turno") + '">' +
-          UI(inicioChamado ? "▶ Iniciar combate" : "▶ Próximo turno") + '</button>') +
-        '<button type="button" class="btn" id="ini-npcs" ' +
-        ("title=\"" + UI("Rolar pelos seus tokens e NPCs") + "\">" + UI("⚄ Meus tokens/NPCs") + "</button>") +
-        ("<button type=\"button\" class=\"btn ghost\" id=\"ini-clear\" title=\"" + UI("Limpar a iniciativa") + "\">" + UI("Limpar") + "</button></div>");
-    } else if (master) {
-      html += '<div class="hub-row"><button type="button" class="btn" id="ini-npcs" ' +
-        ("title=\"" + UI("Rolar pelos seus tokens e NPCs") + "\">" + UI("⚄ Rolar pelos meus tokens/NPCs") + "</button></div>");
+    if (master) {
+      var tt = turnTimer();
+      html += '<details id="ini-settings" class="ini-settings"' + (settingsOpen ? ' open' : '') + '>' +
+        '<summary>' + UI("Configurar turnos") + '</summary>' +
+        switchRow('ini-timer-on', UI("Timer de turno"),
+          UI("Opcional: conta o tempo da vez e avisa no fim, sem passar o turno sozinho"), !!tt.on) +
+        ("<label>" + UI("Segundos por turno") + "<select id=\"ini-timer-seconds\">") +
+        [30, 60, 90, 120, 180].map(function (n) {
+          return '<option value="' + n + '"' + (n === tt.seconds ? ' selected' : '') + '>' + n + 's</option>';
+        }).join('') + '</select></label>';
+      if (count) html += '<button type="button" class="btn small ghost" id="ini-clear">' +
+        UI("Limpar a iniciativa") + '</button>';
+      html += '</details>';
     }
     if (!spec) {
       html += ("<section class=\"hub-section\"><h3>" + UI("Entrar na ordem") + "</h3>") +
@@ -2999,6 +3033,22 @@
     }
     wireInitiative();
     renderTurnTimer();
+  }
+  function mostrarOrdemIniciativa(result, room, member) {
+    function sameSeat() { return room === App.roomCode() && member === App.memberId(); }
+    function mostrar() {
+      if (!sameSeat() || openedDrawer !== 'initiative' || !iniData().entries.length) return;
+      var heading = $('#ini-order-heading'), box = $('#initiative-scroll');
+      if (!heading || !box) return;
+      box.scrollTop = 0;
+      heading.focus({preventScroll:true});
+    }
+    if (!sameSeat() || openedDrawer !== 'initiative') return;
+    var expected = result?.initiative?.entries;
+    if (expected?.length && expected.some(function (e) {
+      return !iniData().entries.some(function (atual) { return atual.id === e.id; });
+    })) App.refresh().catch(function () {}).finally(mostrar);
+    else mostrar();
   }
   function wireInitiative() {
     on('ini-timer-on', 'click', function () {
@@ -3130,12 +3180,17 @@
     });
     on('ini-call-all', 'click', function () {
       App.act('initiative.call', {}, 'Não consegui chamar a iniciativa.')
-        .then(function () { App.toast('⚔ Chamado enviado: rolar iniciativa!'); })
+        .then(function () { App.toast(UI("Pedido enviado. As respostas aparecem aqui na ordem de combate.")); })
         .catch(function () {});
     });
     on('ini-npcs', 'click', function () {
-      App.act('initiative.rollNpcs', {}, 'Nenhum token seu fora da iniciativa.')
-        .catch(function () {});
+      var room=App.roomCode(), member=App.memberId();
+      App.act('initiative.rollNpcs', {}, UI("Nenhum token seu fora da iniciativa."))
+        .then(function (r) {
+          if (room !== App.roomCode() || member !== App.memberId()) return;
+          App.toast(r.rolled + ' ' + UI("rolagem(ns) adicionada(s) à ordem."));
+          mostrarOrdemIniciativa(r,room,member);
+        }).catch(function () {});
     });
     on('ini-group-form', 'submit', function (ev) {
       ev.preventDefault();
@@ -3165,6 +3220,7 @@
       App.act('initiative.clear', {}, 'Não consegui limpar.').catch(function () {});
     });
     on('ini-add', 'click', function () {
+      var room=App.roomCode(), member=App.memberId();
       var tokenId = ($('#ini-token') || {}).value || '';
       var nome = (($('#ini-name') || {}).value || '').trim();
       App.act('initiative.add', {
@@ -3172,9 +3228,11 @@
         name: nome || undefined,
         sides: +($('#ini-sides') || {}).value || 20,
         modifier: Math.max(-99, Math.min(99, +($('#ini-mod') || {}).value || 0))
-      }, 'Não consegui entrar na iniciativa.').then(function () {
+      }, 'Não consegui entrar na iniciativa.').then(function (r) {
+        if (room !== App.roomCode() || member !== App.memberId()) return;
         var n = $('#ini-name'); if (n) n.value = '';
         App.toast('Entrou na ordem de turno!');
+        mostrarOrdemIniciativa(r,room,member);
       }).catch(function () {});
     });
     $$('[data-ini-remove]').forEach(function (b) {
@@ -3472,7 +3530,7 @@
   /* ================= reações rápidas =================
      Um símbolo só abre a fileira: emojis + pixel art do BaKz.
      Flutua subindo na tela de todos e some; efêmero, não grava. */
-  var reactAberto = false;
+  var reactAberto = false, reacoesVistas = new Set();
   function fecharReacoes() {
     reactAberto = false;
     var bar = $('#react-bar'); if (bar) bar.hidden = true;
@@ -3490,6 +3548,12 @@
   function mostrarReacao(reaction) {
     var layer = $('#react-layer');
     if (!layer || !reaction) return;
+    // O recibo da própria reação e a conexão ao vivo podem chegar juntos.
+    if (reaction.at && reaction.authorId) {
+      var chave=JSON.stringify([reaction.authorId,reaction.at,reaction.kind,reaction.value]);
+      if(reacoesVistas.has(chave))return;
+      reacoesVistas.add(chave);setTimeout(function(){reacoesVistas.delete(chave);},5000);
+    }
     while (layer.children.length >= 24) layer.removeChild(layer.firstChild);
     var el = document.createElement('div');
     el.className = 'react-float';
@@ -5248,6 +5312,7 @@
     if (kind === 'bestiary' && !pluginOn('bestiary')) return false;
     var attr = kind === 'asset' ? 'data-library-use' : 'data-bestiary-spawn';
     hubSearch = '';
+    hubRole = kind === 'bestiary' ? 'master' : 'player';
     hubGroup = kind === 'asset' ? 'Campanha' : 'Personagens'; // Reveals the actual advanced section.
     openDrawer('more');
     var control = $$('[' + attr + ']').find(function (x) { return x.getAttribute(attr) === id; });
@@ -6197,6 +6262,7 @@
     }
     if (master) {
       html += ("<section class=\"hub-section\"><h3>" + UI("Mestre") + "</h3>") +
+        '<div class="hub-row"><button type="button" class="btn" id="hub-share-camera">'+UI('◎ Compartilhar visão')+'</button></div>' +
         switchRow('hub-curtain', UI("Cortina"), UI("Esconde a cena dos jogadores enquanto você prepara"), !!st.curtain) +
         switchRow('hub-vision', UI("Visão dinâmica"), UI("Paredes e portas fechadas bloqueiam a visão dos jogadores"), visionOn()) +
         switchRow('hub-vision-shared', UI("Visão do grupo"), UI("Com a visão dinâmica ligada, jogadores compartilham a visão dos tokens do grupo. A névoa manual tem prioridade."), st.visionShared === true) +
@@ -6421,7 +6487,7 @@
       '<div class="hub-row"><button type="button" class="btn" id="hub-fit">⛶ Enquadrar mapa</button>' +
       '<button type="button" class="btn" id="hub-center-me">◎ Centralizar meu personagem</button></div>' +
       '<div class="hub-row">' + (master
-        ? '<button type="button" class="btn" id="hub-share-camera">◎ Compartilhar visão</button>'
+        ? ''
         : '<button type="button" class="btn" id="hub-follow" aria-pressed="' + followMaster + '">' +
           (followMaster ? '👁 Seguindo o mestre (tocar p/ parar)' : '👁 Seguir mestre') + '</button>') +
       '<button type="button" class="btn ghost" id="hub-resync">↻ Ressincronizar</button></div>' +
@@ -6511,15 +6577,68 @@
     ['Campanha', /miss|facç|loja|diário|histórico|busca|exportar|biblioteca|convite|qr|presença|quem está/i],
     ['Configurações', /plugin|mesa pública|^mesa$|configura/i]
   ];
+  function hubRolePaint() {
+    if (!isMaster()) hubRole = 'player';
+    var drawer = $('#drawer-more'), master = isMaster(), manage = hubRole === 'master';
+    drawer.dataset.hubView = hubRole;
+    $('#hub-role-switch').hidden = !master;
+    $('#hub-role-switch').setAttribute('aria-label', window.FrontiersIdioma.lang() === 'en' ? 'Tool groups' : 'Grupos de ferramentas');
+    $('#hub-role-player').textContent = window.FrontiersIdioma.lang() === 'en' ? 'For everyone' : 'Para todos';
+    $('#hub-role-master').textContent = window.FrontiersIdioma.lang() === 'en' ? 'GM tools' : 'Ferramentas do mestre';
+    $('#hub-role-player').setAttribute('aria-pressed', String(!manage));
+    $('#hub-role-master').setAttribute('aria-pressed', String(manage));
+    $('#nav-plugins').hidden = !master || !manage;
+  }
+  // Role scope is separate from the category filter; changes no action permissions.
+  function hubForMaster(sec) {
+    return !!sec.querySelector('#hub-plugins-heading,#hub-map-file,#hub-curtain,#hub-layer,#hub-weather,#hub-music-url,#hub-ambience-url,#hub-public-on,#best-name,#hub-ambush,#npctalk-token,#campaign-export,#hub-token-team,#hub-npc-name') ||
+      /^(Cenas prontas|Preparar cenas|Mestre|Mapa|Camada de trabalho|Paredes e portas|Clima|Novo token|Ficha rápida de NPC|Música|Sons de ambiente|Mesa pública|(?:👁 )?Emboscada)$/u.test(
+        window.FrontiersIdioma.source(sec.querySelector('h3')?.textContent || ''));
+  }
+  function hubSwitch(role) {
+    if (role === 'master' && !isMaster()) return;
+    hubRole = role;
+    hubSearch = ''; hubGroup = '';
+    window.FrontiersMais?.reset();
+    buildHub(true);
+    $('#drawer-more').scrollTop = $('#more-scroll').scrollTop = 0;
+  }
   function decorateHub() {
     var box = $('#more-scroll'); if (!box) return;
+    hubRolePaint();
     var busca = document.createElement('input');
     busca.className = 'hub-search'; busca.type = 'search';
     var T = window.FrontiersIdioma.t;
-    busca.placeholder = T('🔎 Buscar no Mais…'); busca.value = hubSearch;
-    busca.setAttribute('aria-label', T('Buscar no menu Mais'));
+    busca.placeholder = hubRole === 'master' ? (window.FrontiersIdioma.lang() === 'en' ? '🔎 Search GM tools…' : '🔎 Buscar ferramentas do mestre…') : T('🔎 Buscar no Mais…'); busca.value = hubSearch;
+    busca.setAttribute('aria-label', hubRole === 'master' ? busca.placeholder.slice(3) : T('Buscar no menu Mais'));
     box.insertBefore(busca, box.firstChild);
-    var sections = $$('.hub-section', box);
+    // Scope mixed sections without rebuilding their forms or duplicating IDs.
+    if (isMaster()) {
+      var sharedEdits = [
+        '[data-handout-remove]','[data-handout-reveal]','[data-secret-remove]','[data-secret-reveal]','[data-kick]',
+        '#hub-share-camera','#hub-handout-kind','#hub-handout-title','#hub-handout-text','#hub-handout-to',
+        '#hub-secret-title','#hub-secret-text','[data-shop-remove]','#hub-shop-name','#hub-shop-price','#hub-shop-stock','#hub-shop-desc',
+        '#hub-journal-summary','#world-image-file','[data-world-open]','[data-world-remove]','#world-region-name','#world-region-x','#world-region-y',
+        '#world-region-note','#world-region-handout','[data-skill-remove]','[data-quest-complete]','[data-quest-fail]',
+        '[data-quest-reveal]','[data-quest-remove]','[data-terrain-remove]','[data-faction-rep]','[data-faction-remove]',
+        '#generator-secret','[data-survival]','[data-cal-advance]','#hub-cal-day','#hub-cal-time'
+      ];
+      $$(sharedEdits.join(','), box).forEach(function (node) {
+        if (node.dataset.survival?.split('|')[0] === me().id) return;
+        (node.closest('.handout-reveal,label') || node).dataset.hubMaster = 'true';
+      });
+      $$('#hub-handout-add,#hub-secret-add,#hub-shop-add,#hub-journal-save,#world-region-add,#world-image-clear,#skill-add,#quest-add,#movelimit-set,#terrain-add,#backpack-set,#faction-add,#poll-create,#poll-clear,#hub-cal-start,#hub-cal-dawn,#hub-cal-save', box).forEach(function (node) {
+        (node.closest('.hub-form,.hub-row,.ini-form-row') || node).dataset.hubMaster = 'true';
+      });
+    }
+    var all = $$('.hub-section', box);
+    var sections = all.filter(function (sec) {
+      var gm = hubForMaster(sec);
+      var mixed = sec.querySelector('[data-hub-master]');
+      var visible = hubRole === 'master' ? gm || mixed : !gm;
+      sec.hidden = !visible;
+      return Boolean(visible);
+    });
     function grupoDe(sec) {
       var fixed = HUB_GROUPS.findIndex(function (g) { return g[0] === sec.dataset.hubGroup; });
       if (fixed !== -1) return fixed;
@@ -6569,10 +6688,10 @@
       $$('.hub-tabs button', box).forEach(function (b) {
         b.setAttribute('aria-pressed', String(b.dataset.grupo === hubGroup));
       });
-      $$('.hub-section', box).forEach(function (sec) {
+      sections.forEach(function (sec) {
         var grupo = HUB_GROUPS[grupoDe(sec)];
         sec.hidden = (!!hubGroup && hubGroup !== (grupo ? grupo[0] : 'Outros')) ||
-          (!!q && simples(sec.textContent).indexOf(q) < 0) || Boolean(mais?.hides(sec, hubGroup, q));
+          (!!q && simples(sec.textContent).indexOf(q) < 0) || Boolean(hubRole !== 'master' && mais?.hides(sec, hubGroup, q));
       });
       $$('.hub-group', box).forEach(function (head) {
         var n = head.nextElementSibling, algum = false;
@@ -7266,8 +7385,39 @@
     },true);
     var touchPoints = {}, cameraGesture = false, touchAnchor = null;
     var table=$('#table'), mobile=window.matchMedia('(max-width:680px), (pointer:coarse) and (max-height:520px)');
-    var cameraOnly=false;
-    var cameraButton=$('#touch-camera'); 
+    var cameraOnly=false, spaceCamera=false, mousePan=null;
+    var cameraButton=$('#touch-camera');
+    function panAllowedTarget(target){
+      return !target.closest('#empty-map-actions, button, input, textarea, select, [contenteditable=true]');
+    }
+    document.addEventListener('keydown',function(ev){
+      if(ev.code!=='Space'||ev.altKey||ev.metaKey||ev.ctrlKey||$('#table').hidden||
+        !panAllowedTarget(ev.target) || ev.target.closest('[role=dialog], .drawer:not([hidden]), [role=button]'))return;
+      if(document.querySelector('dialog[open]'))return;
+      spaceCamera=true;ev.preventDefault();
+    },true);
+    document.addEventListener('keyup',function(ev){if(ev.code==='Space')spaceCamera=false;},true);
+    window.addEventListener('blur',function(){spaceCamera=false;mousePan=null;stage.classList.remove('panning');});
+    stage.addEventListener('pointerdown',function(ev){
+      if(ev.pointerType==='touch' || mousePan || !(ev.button===1 || (ev.button===0 && (spaceCamera||cameraOnly))) ||
+        !panAllowedTarget(ev.target))return;
+      ev.preventDefault();ev.stopImmediatePropagation();cancelStageEdit();
+      mousePan={id:ev.pointerId,x:ev.clientX,y:ev.clientY,vx:view.x,vy:view.y};
+      stage.classList.add('panning');
+      try{stage.setPointerCapture(ev.pointerId);}catch(_){}
+    },true);
+    stage.addEventListener('pointermove',function(ev){
+      if(!mousePan||mousePan.id!==ev.pointerId)return;
+      ev.stopImmediatePropagation();
+      view.x=mousePan.vx+ev.clientX-mousePan.x;view.y=mousePan.vy+ev.clientY-mousePan.y;scheduleView();
+    },true);
+    function finishMousePan(ev){
+      if(!mousePan||mousePan.id!==ev.pointerId)return;
+      mousePan=null;stage.classList.remove('panning');ev.stopImmediatePropagation();
+    }
+    stage.addEventListener('pointerup',finishMousePan,true);
+    stage.addEventListener('pointercancel',finishMousePan,true);
+    stage.addEventListener('lostpointercapture',finishMousePan,true); 
     function cameraMode(on){
       cameraOnly=on;
       cameraButton.setAttribute('aria-pressed',String(on));
@@ -7402,7 +7552,12 @@
       }
       pararInercia();
       pointers[ev.pointerId] = { x: ev.clientX, y: ev.clientY };
-      stage.setPointerCapture(ev.pointerId);
+      var targetTokenEl=ev.target.closest('[data-token-gesture-id]'), tokenTap=null;
+      if (targetTokenEl && !tapMoveId && tool==='move' && !drawOn && !measureOn && !fogOn && !pingOn) {
+        var targetToken=currentToken(targetTokenEl.dataset.tokenGestureId);
+        if (targetToken&&!canMove(targetToken)) tokenTap=targetToken.id;
+      }
+      if (!tokenTap) stage.setPointerCapture(ev.pointerId);
       var pts = Object.values(pointers);
       if (fogOn && !fogPreview && pts.length === 1) {
         ev.preventDefault(); // não deixe o navegador iniciar seleção/arraste nativo
@@ -7438,10 +7593,10 @@
       } else {
         panStart = { x: ev.clientX, y: ev.clientY, vx: view.x, vy: view.y,
           px: ev.clientX, py: ev.clientY, pt: performance.now(), velX: 0, velY: 0 };
-        tapStart = { x: ev.clientX, y: ev.clientY, t: Date.now() };
+        tapStart = { x: ev.clientX, y: ev.clientY, t: Date.now(), token: tokenTap };
         stage.classList.add('panning');
         // segurar no mapa (sem o modo apontar) também pinga, estilo Pointer
-        if (tool === 'move' && !measureOn && !drawOn && !fogOn && !tapMoveId) {
+        if (tool === 'move' && !measureOn && !drawOn && !fogOn && !tapMoveId && !tokenTap) {
           longPing = false;
           clearTimeout(longTimer);
           longTimer = setTimeout(function () {
@@ -7476,6 +7631,7 @@
       }
       if (tapStart && Math.hypot(ev.clientX - tapStart.x, ev.clientY - tapStart.y) > 9) {
         clearTimeout(longTimer);
+        if(tapStart.token){try{stage.setPointerCapture(ev.pointerId);}catch(_){} tapStart=null;}
       }
       if (drawDraft && pointers[ev.pointerId]) {
         var dp = screenToWorld(ev.clientX, ev.clientY);
@@ -7579,7 +7735,8 @@
             {x:Math.round(t.x),y:Math.round(t.y)}, t.name || 'token');
           return;
         }
-        if (!stageTap(screenToWorld(ev.clientX, ev.clientY))) { select(null); selectProp(null); }
+        if (tapStart.token && currentToken(tapStart.token)) select(tapStart.token);
+        else if (!stageTap(screenToWorld(ev.clientX, ev.clientY))) { select(null); selectProp(null); }
       }
       tapStart = null;
     }
@@ -7847,9 +8004,15 @@
     wireNavButton($('#nav-dice'), openDice);
     wireNavButton($('#nav-initiative'), function (ev) { toggleDrawer('initiative', ev); });
     on('ini-call-roll', 'click', function () {
+      var room=App.roomCode(), member=App.memberId();
       var mod = Math.max(-99, Math.min(99, +($('#ini-call-mod') || {}).value || 0));
       App.act('initiative.rollMine', { modifier: mod }, 'Não consegui rolar a iniciativa.')
-        .then(function () { App.toast('⚔ Iniciativa rolada!'); toggleDrawer('initiative'); })
+        .then(function (r) {
+          if (room !== App.roomCode() || member !== App.memberId()) return;
+          App.toast('⚔ Iniciativa rolada!');
+          if (openedDrawer !== 'initiative') openDrawer('initiative');
+          mostrarOrdemIniciativa(r,room,member);
+        })
         .catch(function () {});
     });
     on('grp-call-roll', 'click', function () {
@@ -7927,11 +8090,14 @@
       sightPreviewOwner = ev.target.value || null; drawFog();
     });
     wireNavButton($('#fog-toggle'), function () {
-      if (!isMaster() || fogPreview || fogSaving || fogQueue.length) return;
+      if (!isMaster() || fogPreview || fogSaving || fogTogglePending || fogQueue.length) return;
+      var desired = !nevoaManual().on;
+      fogTogglePending = true;
       cancelarRascunhoNevoa();
-      App.act('fog.set', { on: !nevoaManual().on, sceneKey: S().fogScene }, 'Não consegui mexer na névoa.')
-        .then(function () { App.toast(nevoaManual().on ? 'Névoa ligada.' : 'Névoa desligada.'); })
-        .catch(function () {});
+      App.act('fog.set', { on: desired, sceneKey: S().fogScene }, 'Não consegui mexer na névoa.')
+        .then(function () { App.toast(UI(desired ? 'Névoa ligada.' : 'Névoa desligada.')); })
+        .catch(function () {})
+        .finally(function () { fogTogglePending = false; refreshFogTools(); });
     });
     wireNavButton($('#fog-clear'), function () {
       if (!isMaster() || fogPreview || fogSaving || fogQueue.length) return;
@@ -7943,6 +8109,7 @@
     wireNavButton($('#nav-chat'), function (ev) { toggleDrawer('chat', ev); });
     wireNavButton($('#nav-more'), function (ev) {
       window.FrontiersMais?.reset();
+      hubRole = 'player';
       hubSearch = ''; hubGroup = window.FrontiersMais ? '' : (isMaster() ? 'Cena' : 'Personagens'); toggleDrawer('more', ev);
     });
     document.addEventListener('keydown', function (ev) {
@@ -7958,7 +8125,7 @@
     });
     window.addEventListener('frontiers:language', function () {
       if (!App.state()) return;
-      renderTop(); renderConditionPanel(); renderEmptyMap();
+      renderTop(); renderConditionPanel(); refreshFogTools(); renderEmptyMap();
       var clueBadge = $('#handout-pop-body .clue-kind');
       var article = clueBadge && clueBadge.closest('.clue-card');
       var key = article && Object.keys(CLUE_KINDS).find(function (k) { return article.classList.contains('clue-' + k); });
@@ -7968,9 +8135,12 @@
       if (!$('#drawer-more').hidden) buildHub(true);
       if (!$('#drawer-initiative').hidden) renderInitiative(true);
     });
+    on('hub-role-player', 'click', function () { hubSwitch('player'); });
+    on('hub-role-master', 'click', function () { hubSwitch('master'); });
     on('nav-plugins', 'click', function () {
       if (!isMaster()) { App.toast('Só o mestre pode configurar os plugins desta mesa.'); return; }
       hubSearch = '';
+      hubRole = 'master';
       hubGroup = 'Configurações';
       buildHub(true);
       var heading = $('#hub-plugins-heading');
@@ -7987,6 +8157,7 @@
     $('#fit-world').addEventListener('click', fitView);
     $('#quick-fx').addEventListener('click', function () {
       hubSearch = '';
+      hubRole = 'player';
       hubGroup = 'Efeitos';
       openDrawer('more');
       $('#more-scroll').scrollTop = 0;
@@ -8166,6 +8337,7 @@
     });
     function abrirNovoToken() {
       if (isSpectator()) return;
+      hubRole = isMaster() ? 'master' : 'player';
       hubGroup = 'Personagens'; hubSearch = '';
       openDrawer('more');
       var input = $('#hub-token-name');

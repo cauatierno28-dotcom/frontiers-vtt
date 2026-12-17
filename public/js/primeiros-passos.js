@@ -29,6 +29,7 @@
   }
   const opener=button(null,()=>{
     if(!activeSeat())return;
+    $('#drawer-more [data-close-drawer]')?.click();
     show(true);
   },'btn table-tour-open');
   opener.hidden=true;opener.setAttribute('aria-controls',panel.id);opener.setAttribute('aria-expanded','false');

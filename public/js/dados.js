@@ -2235,6 +2235,7 @@
 
   /* ===== Modo mapa: dado grande rolando SOBRE a cena, p/ todos =====
    * Mesmo corpo 3D e mesma regra: face de cima = resultado oficial.
+   * Rolagens recebidas começam compactas; ampliar é local.
    * Evento já vem filtrado do servidor (reservada/cega não vazam). */
   var vistos = new Map(), mapaEls, atual;
   var filaMapa = [], pendentesMapa = new Map();
@@ -2263,6 +2264,8 @@
       if (!atual.remoto) { esconderMapa(); avancarMapa(); return; }
       atual.mini = !atual.mini;
       atual.desenhar(performance.now());
+      // A ação explícita dá tempo para ler; redimensionamento não adia a fila.
+      if (atual && atual.fim && !filaMapa.length) agendarFimMapa(atual, 4200);
     });
     window.addEventListener('resize', function () {
       if (atual && atual.fim) atual.desenhar(performance.now());
@@ -2279,6 +2282,12 @@
     mapaEls.wrap.hidden = true;
     document.body.classList.remove('dados-sobre-mapa');
     velho.terminar();
+  }
+  function agendarFimMapa(cena, atraso) {
+    clearTimeout(cena.timer);
+    cena.timer = setTimeout(function () {
+      if (atual === cena) { esconderMapa(); avancarMapa(); }
+    }, atraso);
   }
   function avancarMapa() {
     if (!filaMapa.length || atual) return;
@@ -2313,7 +2322,7 @@
     var pronto = new Promise(function (resolve) { resolver = resolve; });
     vistos.set(roll.id, pronto);
     if (vistos.size > 128) vistos.delete(vistos.keys().next().value);
-    var cena = atual = { remoto:remoto, mini:remoto && roll.displayMode !== 'mapa',
+    var cena = atual = { remoto:remoto, mini:!!remoto,
       desenhar:quadro, terminar:terminar, fim:false };
     marcarAnimando(roll);
     ov.wrap.hidden = false;
@@ -2329,8 +2338,10 @@
     }
     function quadro(agora) {
       if(atual!==cena)return;
-      try{desenharQuadro(agora);}catch(_){avisarFalhaVisual();terminar();clearTimeout(cena.timer);
-        cena.timer=setTimeout(function(){if(atual===cena){esconderMapa();avancarMapa();}},2200);}
+      try { desenharQuadro(agora); } catch (_) {
+        avisarFalhaVisual();
+        if (!cena.fim) { terminar(); agendarFimMapa(cena, 2200); }
+      }
     }
     function desenharQuadro(agora) {
       if (atual !== cena) return;
@@ -2339,6 +2350,8 @@
       ov.wrap.classList.toggle('dados-mini', !!mini);
       var action = window.FrontiersIdioma.t(remoto ? (mini ? 'Ampliar ↗' : 'Reduzir ↙') : 'Fechar ×');
       if (ov.acao.textContent !== action) ov.acao.textContent = action;
+      if (remoto) ov.registro.setAttribute('aria-expanded', mini ? 'false' : 'true');
+      else ov.registro.removeAttribute('aria-expanded');
       var stage = document.getElementById('stage');
       var area = stage && stage.getBoundingClientRect();
       var w = area && area.width || innerWidth, h = area && area.height || innerHeight;
@@ -2399,12 +2412,9 @@
       }
       desenharParesPercentuais(local,corpos,W,H);
       if (movendo) cena.raf = requestAnimationFrame(quadro);
-      else {
+      else if (!cena.fim) {
         terminar();
-        clearTimeout(cena.timer);
-        cena.timer = setTimeout(function () {
-          if (atual === cena) { esconderMapa(); avancarMapa(); }
-        }, filaMapa.length ? 550 : 4200);
+        agendarFimMapa(cena, filaMapa.length ? 550 : 4200);
       }
     }
     iniciarMedicaoVisual(roll.id);
