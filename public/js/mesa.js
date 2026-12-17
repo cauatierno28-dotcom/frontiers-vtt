@@ -2280,20 +2280,89 @@
     var pessoas = members().filter(function (m) {
       return m.id !== me().id && m.role !== 'espectador' && m.role !== 'spectator';
     });
-    if (chatTo && !pessoas.some(function (m) { return m.id === chatTo; })) chatTo = '';
-    var html = '<option value="">👥 Todos</option>' + pessoas.map(function (m) {
+    var missing = chatTo && !pessoas.some(function (m) { return m.id === chatTo; });
+    var html = '<option value="">' + esc(UI('👥 Todos')) + '</option>' + pessoas.map(function (m) {
       return '<option value="' + esc(m.id) + '">🤫 ' + esc(m.name) + '</option>';
     }).join('');
+    if (missing) html += '<option value="' + esc(chatTo) + '">' +
+      esc(chatLabel('Destinatário indisponível', 'Recipient unavailable')) + '</option>';
     if (sel.innerHTML !== html) sel.innerHTML = html;
     sel.value = chatTo;
     sel.classList.toggle('whispering', !!chatTo);
     var input = $('#chat-input');
     if (input) input.placeholder = chatTo
-      ? 'Sussurrar para ' + (memberName(chatTo) || 'alguém') + '…' : 'Fala aí…';
+      ? UI('Sussurrar para ') + (memberName(chatTo) || UI('alguém')) + '…' : UI('Fala aí…');
   }
-  var chatSig = '';
+  var chatSig = '', pendingChatSeat = '', failedChat = [], failedChatSig = '';
+  function chatLabel(pt,en) { return document.documentElement.lang === 'en' ? en : pt; }
+  function chatSeat() { return (App.roomCode() || '') + ':' + (App.memberId() || ''); }
+  function chatDestinationAvailable(id) {
+    return !id || members().some(function (m) { return m.id === id && !/^(espectador|spectator)$/.test(m.role); });
+  }
+  function accountForChatSeat() {
+    var key = chatSeat();
+    if (key !== pendingChatSeat) {
+      if (pendingChatSeat && $('#chat-input')) $('#chat-input').value = '';
+      pendingChatSeat = key; failedChat = []; chatTo = '';
+    }
+    return key;
+  }
+  function renderFailedChat() {
+    var box = $('#chat-retry'); if (!box) return;
+    box.setAttribute('aria-label',chatLabel('Envios pendentes','Pending messages'));
+    box.hidden = !failedChat.length;
+    var sig = [document.documentElement.lang, failedChat.map(function (entry) {
+      return [entry.id,entry.busy,chatDestinationAvailable(entry.payload.toId)];
+    })];
+    sig = JSON.stringify(sig);
+    if (sig === failedChatSig) return;
+    failedChatSig = sig;
+    box.replaceChildren();
+    if (!failedChat.length) return;
+    failedChat.forEach(function (entry) {
+      var item = document.createElement('div'); item.className = 'chat-retry-item';
+      var dest = document.createElement('strong');
+      dest.textContent = entry.payload.toId
+        ? chatLabel('Sussurro para ', 'Whisper to ') + entry.toName
+        : chatLabel('Mensagem para todos', 'Message to everyone');
+      var line = document.createElement('p'); line.textContent = entry.payload.text;
+      var tryAgain = document.createElement('button'); tryAgain.type = 'button'; tryAgain.className = 'btn small';
+      var available = chatDestinationAvailable(entry.payload.toId);
+      tryAgain.disabled = entry.busy || !available;
+      tryAgain.textContent = !available ? chatLabel('Destinatário indisponível','Recipient unavailable')
+        : entry.busy ? chatLabel('Enviando…','Sending…') : chatLabel('Reenviar ao mesmo destino','Retry to original recipient');
+      tryAgain.onclick = function () { sendChatEntry(entry); };
+      var dismiss = document.createElement('button'); dismiss.type = 'button'; dismiss.className = 'btn small';
+      dismiss.textContent = chatLabel('Dispensar','Dismiss');
+      dismiss.disabled = entry.busy;
+      dismiss.onclick = function () {
+        failedChat = failedChat.filter(function (m) { return m !== entry; }); renderFailedChat();
+      };
+      var actions = document.createElement('div'); actions.className = 'chat-retry-actions';
+      actions.append(tryAgain,dismiss);
+      item.append(dest,line,actions); box.append(item);
+    });
+  }
+  async function sendChatEntry(entry) {
+    if(entry.seat !== chatSeat() || entry.busy || !chatDestinationAvailable(entry.payload.toId)) return;
+    entry.busy = true; renderFailedChat();
+    try {
+      // Se só o recibo se perdeu, reenviar a mesma tentativa não duplica o chat.
+      await App.api('chat', entry.payload, {clientId:entry.id,signal:AbortSignal.timeout(12000)});
+      if(entry.seat === chatSeat()) failedChat = failedChat.filter(function (m) { return m !== entry; });
+    } catch (e) {
+      if(entry.seat !== chatSeat()) return;
+      if(!failedChat.includes(entry)) failedChat.push(entry);
+      App.toast(chatLabel('Não confirmei o envio. Confira em Envios pendentes.', 'Delivery not confirmed. Check pending messages.'));
+    } finally {
+      entry.busy = false;
+      if(entry.seat === chatSeat()) renderFailedChat();
+    }
+  }
   function renderChat() {
+    accountForChatSeat();
     syncChatTo();
+    renderFailedChat();
     var log = $('#chat-log'), msgs = S().chat || [];
     var sigChat = msgs.length + '|' +
       (msgs.length ? msgs[msgs.length - 1].id : '') + '|' +
@@ -2303,37 +2372,37 @@
     var nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 90;
     log.innerHTML = msgs.map(function (m) {
       var fromId = m.authorId || m.from || m.memberId;
-      var from = m.authorName || memberName(fromId) || m.fromName || m.name || 'Alguém';
+      var from = m.authorName || memberName(fromId) || m.fromName || m.name || chatLabel('Alguém','Someone');
       var mine = fromId === me().id;
       if (m.kind === 'system') return '<div class="msg system">' + esc(m.text || '') + '</div>';
       if (m.kind === 'whisper') {
         var outro = mine ? m.toId : fromId;
-        var rotulo = mine ? '🤫 para ' + (m.toName || memberName(m.toId) || 'alguém')
-          : '🤫 de ' + from + ' · só você';
+        var rotulo = mine ? chatLabel('🤫 para ','🤫 to ') + (m.toName || memberName(m.toId) || UI('alguém'))
+          : chatLabel('🤫 de ','🤫 from ') + from + chatLabel(' · só você',' · only you');
         return '<div class="msg whisper' + (mine ? ' mine' : '') + '" tabindex="0" role="button" ' +
-          'data-whisper-to="' + esc(outro || '') + '" title="Tocar para responder no sussurro">' +
+          'data-whisper-to="' + esc(outro || '') + '" title="' + esc(chatLabel('Tocar para responder no sussurro','Tap to reply privately')) + '">' +
           '<span class="from">' + esc(rotulo) + '</span>' +
           '<span class="text">' + esc(m.text || '') + '</span></div>';
       }
       var card = m.card;
       if (card || m.kind === 'roll' || m.kind === 'spell') {
         card = card || {};
-        var title = card.title || card.name || (m.kind === 'spell' ? 'Magia' : 'Rolagem');
+        var title = card.title || card.name || (m.kind === 'spell' ? UI('Magia') : chatLabel('Rolagem','Roll'));
         var total = card.total != null ? card.total : (card.result != null ? card.result : '');
         var detail = card.detail || card.formula || card.description || m.text || '';
         var roll = m.roll;
         if (roll && m.kind === 'roll') {
-          if (roll.receipt) { title = 'Rolagem cega'; total = ''; detail = 'Enviada ao mestre.'; }
+          if (roll.receipt) { title = chatLabel('Rolagem cega','Blind roll'); total = ''; detail = chatLabel('Enviada ao mestre.','Sent to the GM.'); }
           else if (window.Dados && Dados.isAnimating && Dados.isAnimating(roll.id)) {
-            title = roll.label || 'Rolagem'; total = '🎲'; detail = 'rolando…';
+            title = roll.label || chatLabel('Rolagem','Roll'); total = '🎲'; detail = chatLabel('rolando…','rolling…');
           } else {
-            title = roll.label || 'Rolagem';
+            title = roll.label || chatLabel('Rolagem','Roll');
             total = roll.total;
             detail = (roll.dice || []).map(function (g) {
               return g.count + 'd' + g.sides + ' [' + (g.results || []).join(', ') + ']';
             }).join(' + ') + (roll.modifier ? (roll.modifier > 0 ? ' +' : ' ') + roll.modifier : '') +
               ' = ' + roll.total +
-              (roll.mode === 'reservada' ? ' · reservada' : roll.mode === 'cega' ? ' · cega' : '');
+              (roll.mode === 'reservada' ? chatLabel(' · reservada',' · private') : roll.mode === 'cega' ? chatLabel(' · cega',' · blind') : '');
           }
         }
         return '<div class="msg card' + (mine ? ' mine' : '') + '"><span class="from">' + esc(from) +
@@ -2343,7 +2412,7 @@
       }
       return '<div class="msg' + (mine ? ' mine' : '') + '"><span class="from">' + esc(from) +
         '</span><span class="text">' + esc(m.text || '') + '</span></div>';
-    }).join('') || '<p class="muted" style="text-align:center">Ninguém falou ainda. Quebra o gelo!</p>';
+    }).join('') || '<p class="muted" style="text-align:center">' + esc(UI('Ninguém falou ainda. Quebra o gelo!')) + '</p>';
     if (nearBottom || !chatInit) log.scrollTop = log.scrollHeight;
     if (!chatInit) { chatInit = true; chatSeen = msgs.length; }
     else if (!$('#drawer-chat').hidden) chatSeen = msgs.length;
@@ -2924,7 +2993,8 @@
     }
     if (master) {
       html += '<div class="hub-row ini-roll-actions"><button type="button" class="btn" id="ini-call-all" ' +
-        ('title="' + UI("Chama todo mundo para rolar iniciativa") + '">' + UI("Pedir rolagens aos jogadores") + '</button>') +
+        ('title="' + UI(count ? "Reinicia a ordem e pede novas rolagens" : "Chama todo mundo para rolar iniciativa") + '">' +
+          UI(count ? "Reiniciar iniciativa…" : "Pedir rolagens aos jogadores") + '</button>') +
         '<button type="button" class="btn" id="ini-npcs" ' +
         ('title="' + UI("Rolar pelos seus tokens e NPCs") + '">' + UI("Rolar meus tokens e NPCs") + '</button></div>');
     }
@@ -2951,10 +3021,10 @@
             (block ? '<span>'+esc(block.ids.length)+' na mesma vez</span>' : '')+'</span>'+
             (master && e.groupId ? ((ini.pendingUngroup||[]).indexOf(e.groupId)>=0
               ? '<small>Divisão na próxima rodada</small>'
-              : '<button type="button" class="btn small" data-ini-ungroup="'+esc(e.groupId)+'" aria-label="Dissolver '+esc(title)+'">Dissolver</button>') : '')+'</li>';
+              : '<button type="button" class="btn small" id="ini-ungroup-'+esc(e.id)+'" data-ini-ungroup="'+esc(e.groupId)+'" aria-label="Dissolver '+esc(title)+'">Dissolver</button>') : '')+'</li>';
         }
         var pick = master && livres >= 2 && e.tokenId && !e.groupId
-          ? '<input type="checkbox" style="width:auto" aria-label="Agrupar '+esc(e.name)+'" data-ini-group-entry value="'+esc(e.id)+'"'+(checksGrupo.has(e.id)?' checked':'')+'>'
+          ? '<input type="checkbox" id="ini-select-'+esc(e.id)+'" style="width:auto" aria-label="Agrupar '+esc(e.name)+'" data-ini-group-entry value="'+esc(e.id)+'"'+(checksGrupo.has(e.id)?' checked':'')+'>'
           : '';
         var podeRemover = !spec && (master || !e.ownerId || e.ownerId === me().id);
         return group + '<li class="ini-row' + (atual ? ' current' : '') + '"' + (atual ? ' aria-current="true"' : '') + '>' + pick +
@@ -2964,7 +3034,7 @@
           '<span>d' + esc(e.sides) + (e.modifier ? (e.modifier > 0 ? ' +' : ' ') + esc(e.modifier) : '') +
           (atual ? UI(" · vez dele") : '') + '</span></span>' +
           (podeRemover
-            ? '<button type="button" class="icon-btn ini-remove" data-ini-remove="' + esc(e.id) +
+            ? '<button type="button" class="icon-btn ini-remove" id="ini-remove-'+esc(e.id)+'" data-ini-remove="' + esc(e.id) +
               '" aria-label="Remover ' + esc(e.name) + (" da iniciativa\" data-label=\"" + UI("Remover") + "\" title=\"" + UI("Remover") + "\">✕</button>")
             : '') + '</li>';
       }).join('') + '</ol>';
@@ -3027,6 +3097,9 @@
       input.checked = checks.indexOf(input.getAttribute('data-macro-target-check')) >= 0;
     });
     var campoAtivo = foco && document.getElementById(foco);
+    if (!campoAtivo && foco && /^ini-(?:remove|select|ungroup)-/.test(foco)) {
+      campoAtivo = $('#ini-order-heading', box);
+    }
     if (campoAtivo) {
       campoAtivo.focus({ preventScroll: true });
       if (cursor) campoAtivo.setSelectionRange(cursor[0], cursor[1]);
@@ -3179,6 +3252,7 @@
       App.act('groupRoll.clear', {}, 'Não consegui limpar o teste.').catch(function () {});
     });
     on('ini-call-all', 'click', function () {
+      if (iniData().entries.length && !confirm(UI("Reiniciar iniciativa? As rolagens, o turno e o cronômetro atuais serão limpos. Os jogadores receberão um novo pedido."))) return;
       App.act('initiative.call', {}, 'Não consegui chamar a iniciativa.')
         .then(function () { App.toast(UI("Pedido enviado. As respostas aparecem aqui na ordem de combate.")); })
         .catch(function () {});
@@ -3580,7 +3654,7 @@
     layer.appendChild(el);
     setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 3000);
   }
-  function wireReactions() {
+  function wireQuickReactions() {
     var btn = $('#react-btn'), bar = $('#react-bar');
     if (!btn || !bar || bar.children.length) return;
     var linhaEmoji = document.createElement('div');
@@ -5497,8 +5571,21 @@
       }, 'Não criou a missão.').then(function () { buildHub(true); }).catch(function () {});
     });
   }
+  function protectedInviteMessage(master) {
+    return window.FrontiersAccess?.protectedNotice(Boolean(master)) || UI('Convite protegido.');
+  }
+  function shareRoomLink(codeOnly) {
+    if (S().entry?.inviteOnly) {
+      window.FrontiersAccess?.openOrExplain();
+      return;
+    }
+    App.copyText(codeOnly ? App.roomCode() : location.origin + '/sala/' + App.roomCode(),
+      UI(codeOnly ? 'Código copiado!' : 'Link copiado! Manda pra galera.'));
+  }
   function qrSectionHtml() {
     if (!pluginOn('qrinvite')) return '';
+    if (S().entry?.inviteOnly) return '<section class="hub-section"><h3>🔳 Convite com QR code</h3>' +
+      '<p class="muted">' + esc(protectedInviteMessage(isMaster())) + '</p></section>';
     return '<section class="hub-section"><h3>🔳 Convite com QR code</h3>' +
       '<p class="muted" style="margin:.2rem 0">Mostra pra galera apontar a câmera. ' +
       'Gerado no teu aparelho — o link não passa por serviço nenhum.</p>' +
@@ -5513,9 +5600,7 @@
       try { FrontiersQR.desenhar(canvas, location.origin + '/sala/' + App.roomCode(), 264); }
       catch (e) {}
     }
-    on('hub-qr-copy', 'click', function () {
-      App.copyText(location.origin + '/sala/' + App.roomCode(), 'Link copiado! Manda pra galera.');
-    });
+    on('hub-qr-copy', 'click', function () { shareRoomLink(false); });
   }
   function moveLimitSectionHtml() {
     if (!pluginOn('movelimit')) return '';
@@ -5577,7 +5662,7 @@
       '<button type="button" class="btn primary" id="reaction-propose">↩ Propor reação</button></div>';
     return html + '</section>';
   }
-  function wireReactions() {
+  function wireCombatReactions() {
     [['data-reaction-confirm', 'reaction.confirm'], ['data-reaction-reject', 'reaction.reject']]
       .forEach(function (t) {
         document.querySelectorAll('[' + t[0] + ']').forEach(function (b) {
@@ -6148,15 +6233,19 @@
     var sig = JSON.stringify([master, st.preparedScenes || null, isSpectator(), members().map(function (m) { return m.id + m.role + m.online; }),
       (st.handouts || []).map(function (h) { return h.id + clueKind(h) + JSON.stringify(h.revealedTo || []); }),
       (st.secrets || []).map(function (s) { return s.id + (s.revealed ? '1' : '0'); }),
-      st.curtain, normWeather(st.weather), weatherOn, JSON.stringify(st.calendar || null), JSON.stringify(st.journal || null), st.public, grid(), activeLayer, tool, visionOn(), st.visionShared,
+      st.curtain, !!st.entry?.inviteOnly, normWeather(st.weather), weatherOn, JSON.stringify(st.calendar || null), JSON.stringify(st.journal || null), st.public, grid(), activeLayer, tool, visionOn(), st.visionShared,
       !!(st.music && (st.music.url || st.music.src || typeof st.music === 'string')), JSON.stringify(st.shop || {}), meuDinheiro(), !!(st.ambience && st.ambience.url), st.ambience && st.ambience.name, propStyle, selectedId, selectedPropId,
       JSON.stringify(st.plugins || {}), JSON.stringify(st.bestiary || []), JSON.stringify(st.worldMap || null), JSON.stringify(st.history || []), JSON.stringify(st.abilities || []), JSON.stringify(st.abilityUses || []), JSON.stringify(st.equipment || []), JSON.stringify(st.bestiary || []), JSON.stringify(st.sheets || {}),
       App.account ? (App.account() ? App.account().id + ':' + (App.account().library || []).map(function (i) { return i.id + i.name; }).join(',') : 'sem-conta') : 'sem-conta']);
     if (!force && sig === hubSig) return;
     var focused = document.activeElement;
-    if (!force && focused && $('#drawer-more').contains(focused) &&
+    var drawer = $('#drawer-more'), protectedMode = String(Boolean(st.entry?.inviteOnly));
+    var inviteChanged = drawer.dataset.protectedInvite !== protectedMode;
+    var restoreSearch = inviteChanged && focused?.matches('#more-scroll .hub-search');
+    if (!force && !inviteChanged && focused && drawer.contains(focused) &&
         /INPUT|TEXTAREA|SELECT/.test(focused.tagName) && focused.type !== 'checkbox') return;
     hubSig = sig;
+    drawer.dataset.protectedInvite = protectedMode;
 
     var g = grid(), pub = st.public || {};
     var html = '';
@@ -6491,8 +6580,13 @@
         : '<button type="button" class="btn" id="hub-follow" aria-pressed="' + followMaster + '">' +
           (followMaster ? '👁 Seguindo o mestre (tocar p/ parar)' : '👁 Seguir mestre') + '</button>') +
       '<button type="button" class="btn ghost" id="hub-resync">↻ Ressincronizar</button></div>' +
-      '<div class="hub-row"><button type="button" class="btn" id="hub-copy-link">Copiar link da sala</button>' +
-      '<button type="button" class="btn ghost" id="hub-copy-code">Copiar código</button></div>' +
+      (st.entry?.inviteOnly
+        ? (master
+          ? '<div class="hub-row"><button type="button" class="btn" id="hub-protected-invite">' +
+            esc(window.FrontiersIdioma.lang() === 'en' ? 'Share protected invite' : 'Compartilhar convite protegido') + '</button></div>'
+          : '<p class="muted">' + esc(protectedInviteMessage()) + '</p>')
+        : '<div class="hub-row"><button type="button" class="btn" id="hub-copy-link">Copiar link da sala</button>' +
+          '<button type="button" class="btn ghost" id="hub-copy-code">Copiar código</button></div>') +
       '<div class="hub-row"><a class="btn ghost" href="/" style="text-decoration:none">Sair para o início</a></div></section>';
 
     var anterior = $('#hub-journal-summary');
@@ -6506,6 +6600,7 @@
     }
     decorateHub();
     wireHub();
+    if (restoreSearch) $('#more-scroll .hub-search')?.focus({preventScroll:true});
   }
 
   function on(id, ev, fn) { var el = document.getElementById(id); if (el) el.addEventListener(ev, fn); }
@@ -6743,7 +6838,7 @@
     wireQuests();
     wireQr();
     wireMoveLimit();
-    wireReactions();
+    wireCombatReactions();
     wireTerrain();
     wireBackpack();
     wireSurvival();
@@ -7294,10 +7389,9 @@
       this.setAttribute('aria-checked', weatherOn);
       setWeather(normWeather(S().weather), true);
     });
-    on('hub-copy-link', 'click', function () {
-      App.copyText(location.origin + '/sala/' + App.roomCode(), 'Link copiado! Manda pra galera.');
-    });
-    on('hub-copy-code', 'click', function () { App.copyText(App.roomCode(), 'Código copiado!'); });
+    on('hub-copy-link', 'click', function () { shareRoomLink(false); });
+    on('hub-copy-code', 'click', function () { shareRoomLink(true); });
+    on('hub-protected-invite', 'click', function () { shareRoomLink(false); });
   }
 
   /* ================= palco: pan / zoom / desenho ================= */
@@ -7767,6 +7861,7 @@
         ev.preventDefault(); concluirNevoa(); return;
       }
       if (ev.key === 'Escape') {
+        if (ev.defaultPrevented || document.querySelector('dialog[open], .fch-gaveta.aberta')) return;
         if (vfxAim) {cancelarMiraVfx();ev.preventDefault();return;}
         if (fogDraft) { cancelarRascunhoNevoa(); ev.preventDefault(); return; }
         if (cancelTokenDrag()) { ev.preventDefault(); return; }
@@ -7807,7 +7902,7 @@
       var v=window.visualViewport,r=table.getBoundingClientRect();
       var active=document.activeElement;
       var portrait=window.matchMedia('(max-width:680px) and (orientation:portrait)').matches;
-      var pane=portrait&&active?.matches('input:not([type=checkbox]):not([type=radio]):not([type=file]),textarea,[contenteditable=true]')&&active.closest('#drawer-more,#trilha-panel');
+      var pane=mobile.matches&&active?.matches('input:not([type=checkbox]):not([type=radio]):not([type=file]),textarea,[contenteditable=true]')&&active.closest('#drawer-more,#trilha-panel');
       var writing=(active&&active.closest('#chat-form'))||pane;
       var shrink=v&&writing&&Math.abs(v.scale-1)<.03&&mobile.matches?Math.max(0,r.bottom-v.offsetTop-v.height):0;
       table.classList.toggle('touch-keyboard',shrink>65);
@@ -7828,7 +7923,7 @@
       requestAnimationFrame(function(){
         if(document.activeElement!==active||keyboardFocus!==active||pane.hidden)return;
         var box=pane.getBoundingClientRect(),field=active.getBoundingClientRect();
-        var head=pane.querySelector('.drawer-head'), top=head?Math.max(box.top,head.getBoundingClientRect().bottom):box.top;
+        var head=getComputedStyle(pane.querySelector('.drawer-head') || pane).position==='sticky'?pane.querySelector('.drawer-head'):null, top=head?Math.max(box.top,head.getBoundingClientRect().bottom):box.top;
         var bottom=Math.min(box.bottom,v.height+v.offsetTop);
         if(field.bottom>bottom-10)pane.scrollTop+=Math.ceil(field.bottom-bottom+10);
         else if(field.top<top+10)pane.scrollTop-=Math.ceil(top+10-field.top);
@@ -8126,6 +8221,7 @@
     window.addEventListener('frontiers:language', function () {
       if (!App.state()) return;
       renderTop(); renderConditionPanel(); refreshFogTools(); renderEmptyMap();
+      chatSig = ""; renderChat();
       var clueBadge = $('#handout-pop-body .clue-kind');
       var article = clueBadge && clueBadge.closest('.clue-card');
       var key = article && Object.keys(CLUE_KINDS).find(function (k) { return article.classList.contains('clue-' + k); });
@@ -8168,10 +8264,7 @@
     $('#zoom-out').addEventListener('click', function () {
       var r = $('#stage').getBoundingClientRect(); zoomAt(r.width / 2, r.height / 2, 0.77);
     });
-    $('#room-chip').addEventListener('click', function () {
-      if (S().entry?.inviteOnly) { window.FrontiersAccess?.openOrExplain(); return; }
-      App.copyText(location.origin + '/sala/' + App.roomCode(), 'Link copiado! Manda pra galera.');
-    });
+    $('#room-chip').addEventListener('click', function () { shareRoomLink(false); });
     $('#music-mute').addEventListener('click', function () {
       musicMuted = !musicMuted; syncMute();
       if (!musicMuted) {
@@ -8210,13 +8303,26 @@
       ultimoDigitando = agora;
       App.api('presence.typing', chatTo ? { toId: chatTo } : {}).catch(function () {});
     });
+    var failedChatBox = document.createElement('div');
+    failedChatBox.id = 'chat-retry'; failedChatBox.hidden = true;
+    failedChatBox.setAttribute('role','region');
+    failedChatBox.setAttribute('aria-label',chatLabel('Envios pendentes','Pending messages'));
+    $('#chat-form').before(failedChatBox);
     $('#chat-form').addEventListener('submit', function (ev) {
       ev.preventDefault();
       var input = $('#chat-input'), text = input.value.trim();
       if (!text) return;
-      input.value = '';
+      var seat = accountForChatSeat();
+      if (!chatDestinationAvailable(chatTo)) {
+        App.toast(chatLabel('Esse destinatário não está disponível. A mensagem não foi enviada.',
+          'That recipient is unavailable. The message was not sent.'));
+        return;
+      }
       var payload = chatTo ? { text: text, toId: chatTo } : { text: text };
-      App.act('chat', payload, 'Mensagem não enviada.').catch(function () { input.value = text; });
+      var entry = { id: crypto.randomUUID?.() || ('chat-'+Date.now()+'-'+Math.random().toString(36).slice(2)),
+        seat:seat, payload:payload, toName:chatTo ? memberName(chatTo) : '' };
+      input.value = '';
+      void sendChatEntry(entry);
     });
 
     // ferramentas do token selecionado
@@ -8300,7 +8406,7 @@
     wireMeasure();
     wirePing();
     wireDraw();
-    wireReactions();
+    wireQuickReactions();
     wireVfxEvents();
     window.addEventListener('frontiers:effect', function (ev) { mostrarEfeito(ev.detail || {}); });
     window.addEventListener('frontiers:npctalk', function (ev) { mostrarFalaNpc(ev.detail || {}); });
@@ -8322,7 +8428,8 @@
     };
     wireTouchControl($('#live-exit'),function(){sairLive();var b=$('#touch-clean');if(b.getClientRects().length)b.focus({preventScroll:true});});
     document.addEventListener('keydown', function (ev) {
-      if (ev.key === 'Escape' && document.body.classList.contains('live-mode')) sairLive();
+      if (ev.key === 'Escape' && !ev.defaultPrevented && !document.querySelector('dialog:modal') &&
+          document.body.classList.contains('live-mode')) sairLive();
     });
     $('#combat-bar').addEventListener('click', function (ev) { toggleDrawer('initiative', ev); });
     $('#empty-grid').addEventListener('click', async function (ev) {

@@ -2,7 +2,7 @@
 'use strict';
 const d=document, $=(s,parent=d)=>parent.querySelector(s), W=window.FrontiersWizard;
 const words={
- profileGM:['Convite protegido. Volte à mesa e abra Mais → Acesso e convites para copiar o link atual.','Protected invite. Return to the table and open More → Access and invites to copy the current link.'],
+ profileGM:['Convite protegido. Volte à mesa e abra Mais → Ferramentas do mestre → Acesso e convites para compartilhar um convite válido.','Protected invite. Return to the table and open More → GM tools → Access and invites to share a valid invite.'],
  profilePlayer:['Convite protegido. Peça o link atual ao mestre.','Protected invite. Ask the GM for the current link.'],
  open:['Acesso e convites','Access and invites'], close:['Fechar','Close'],
  heading:['Gerenciar entrada da mesa','Manage table access'],
@@ -21,6 +21,7 @@ const words={
  hours:['Validade do link','Link expires in'],regular:['O código atual continua válido.','The existing room code still works.'],
  validUntil:['O link atual vale até','The current link is valid until'],expiredInvite:['O link expirou. Gere outro para admitir novas pessoas.','This link expired. Generate another to admit newcomers.'],
  codeOff:['O código puro não admite novas entradas; compartilhe o link atual.','The room code alone does not admit newcomers; share the current link.'],
+ unavailable:['Por segurança, o link protegido só é mostrado quando é gerado. Use o link que você já guardou ou gere outro se precisar.','For security, a protected link is shown only when generated. Use the link you already saved or generate a new one if needed.'],
  copy:['Copiar link','Copy link'],copied:['Link copiado.','Link copied.'],listedAck:['Confirmo a publicação do nome, tipo, sistema, descrição, tags, capa e link de entrada.','I confirm publishing the title, type, system, description, tags, cover and join link.'],
  details:['Detalhes da mesa','Table details'],name:['Nome da mesa','Table name'],system:['Sistema de RPG','RPG system'],
  customSys:['Sistema próprio','Custom system'],systemName:['Nome do sistema próprio','Custom system name'],
@@ -52,7 +53,7 @@ const body=e('div',null,{class:'access-panel-body'});body.hidden=true;panel.appe
 const approvals=e('section',null,{class:'access-block'}), requests=e('ul',null,{id:'access-requests'});
 approvals.append(tr('h3','pending'),requests);
 const links=e('section',null,{class:'access-block'});links.append(tr('h3','invite'));
-const context=e('p',null,{class:'muted',id:'access-invite-status'});links.append(context);
+const context=e('p',null,{class:'muted',id:'access-invite-status'});const unavailable=note('unavailable');unavailable.hidden=true;links.append(context,unavailable);
 const quick=e('div',null,{class:'access-actions'});
 const duration=e('select',null,{id:'access-hours', 'aria-label':t('hours')});
 const durationText=tr('span','hours');const expiryLabel=e('label');expiryLabel.append(durationText,duration);
@@ -120,6 +121,7 @@ function paintStatus(data){
  const s=data.entry;
  context.textContent=s.inviteOnly?(s.expiresAt>Date.now()?t('validUntil')+' '+new Date(s.expiresAt).toLocaleString(window.FrontiersIdioma.lang())+'. '+t('codeOff'):t('expiredInvite')):t('regular');
  enableCode.hidden=!s.inviteOnly;
+ unavailable.hidden=!s.inviteOnly||!newLink.hidden;
  requests.replaceChildren();
  if(!data.pending.length){requests.append(tr('li','none'));return;}
  for(const item of data.pending){
@@ -151,7 +153,7 @@ async function change(cmd,payload,refill=true){
    synced(data,refill);
    if(data.invite){
     newLink.value=location.origin+'/sala/'+App.roomCode()+'#i='+data.invite;
-    newLink.hidden=copy.hidden=false;announce('saved');
+    newLink.hidden=copy.hidden=false;unavailable.hidden=true;announce('saved');
    }else if(cmd==='enableCode'){
     newLink.hidden=copy.hidden=true;newLink.value='';announce('codeOn');
    }else announce('ready');
@@ -241,7 +243,7 @@ function joinError(err){
  const k={invite_invalid:'invalid',wait_full:'full',wait_expired:'expired',access_seat:'masterError'}[err?.data?.code];
  return k?t(k):'';
 }
-window.FrontiersAccess={startWait,resumeWait,leaveWait,joinError,protectedNotice:isGM=>t(isGM?'profileGM':'profilePlayer'),openOrExplain:()=>App.isMaster()?open():App.toast(t('invalid'))};
+window.FrontiersAccess={startWait,resumeWait,leaveWait,joinError,protectedNotice:isGM=>t(isGM?'profileGM':'profilePlayer'),openOrExplain:()=>App.isMaster()?open():App.toast(t('profilePlayer'))};
 locale();window.addEventListener('frontiers:language',locale);
 const initial=location.pathname.match(/^\/sala\/([A-Z0-9]{6})$/i);
 if(initial&&!$('#gate').hidden)resumeWait(initial[1].toUpperCase());

@@ -1,3 +1,4 @@
+import {mergeSheetEdits} from './lib/sheet-edits.mjs';
 import {lerUvtt,ajustarUvtt} from './public/js/mapas-formato.mjs';
 import {createCheckpoints} from './lib/checkpoints-master.mjs';
 import {createPortableBackup,PORTABLE_MAX} from './lib/backup-portatil.mjs';
@@ -74,8 +75,8 @@ const community = createCommunity(DATA_DIR, { reviewers: process.env.FRONTIERS_C
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
 const VERSION = "1.0.0";
-const RELEASE = "v115";
-const PRE_UPGRADE_DB = path.join(DATA_DIR,"frontiers-v2.pre-v115.json");
+const RELEASE = "v116";
+const PRE_UPGRADE_DB = path.join(DATA_DIR,"frontiers-v2.pre-v116.json");
 let backupBeforeUpgrade = false;
 async function protectUpgrade(){
   if(!RAILWAY_MOUNT||storageBlocked||!fs.existsSync(DATA_FILE))return;
@@ -93,7 +94,7 @@ async function protectUpgrade(){
     const fh=await fsp.open(PRE_UPGRADE_DB,"r");try{await fh.sync();}finally{await fh.close();}
     const dh=await fsp.open(DATA_DIR,"r");try{await dh.sync();}finally{await dh.close();}
     backupBeforeUpgrade=true;
-  }catch(e){storageBlocked=true;loadError="pre_v115_backup_failed";console.error("[frontiers] backup antes da atualização indisponível; escrita bloqueada",e.code||"erro");}
+  }catch(e){storageBlocked=true;loadError="pre_v116_backup_failed";console.error("[frontiers] backup antes da atualização indisponível; escrita bloqueada",e.code||"erro");}
 }
 const FORMAT = "frontiers-v2";
 
@@ -4283,6 +4284,12 @@ function aplicarAcao(room, member, type, payload) {
       if (!isObj(payload.sheet)) throw bad("sheet.save precisa de {sheet: {...}}.");
       if (JSON.stringify(payload.sheet).length > 1024 * 1024) throw bad("Ficha grande demais.");
       let sheet = { ...clone(payload.sheet), ownerId: member.id }; // dono forçado
+      if (payload.edits !== undefined) {
+        if (payload.starter || JSON.stringify(payload.edits).length > 3 * 1024 * 1024) throw bad("Alteração da ficha inválida.");
+        try { sheet = { ...mergeSheetEdits(room.sheets[member.id], sheet, payload.edits), ownerId:member.id }; }
+        catch (e) { throw new HttpError(e.status || 400, e.message, "ficha_edicao"); }
+        if (JSON.stringify(sheet).length > 1024 * 1024) throw bad("Ficha grande demais.");
+      }
       if (payload.starter === true) {
         const atual = room.sheets[member.id];
         if ((Array.isArray(atual?.blocos) && atual.blocos.length) || (Array.isArray(atual?.blocks) && atual.blocks.length))

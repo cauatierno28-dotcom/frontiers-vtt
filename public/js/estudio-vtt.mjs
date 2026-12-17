@@ -7,6 +7,8 @@ const h=(tag,cls,txt)=>{const e=d.createElement(tag);if(cls)e.className=cls;if(t
 const button=(txt,fn,cls='btn')=>{const e=h('button',cls,txt);e.type='button';e.addEventListener('click',fn);return e;};
 const key=()=>[window.App?.roomCode(),window.App?.memberId()].join(':');
 const history=new Map();
+// readScene constructs a canonical object including choreography, palette and prompt metadata.
+const localRecipeKey=recipe=>JSON.stringify(recipe);
 let mounted=null;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)'), mobile=matchMedia('(pointer: coarse) or (max-width: 700px)');
 function profile(){
@@ -82,9 +84,14 @@ function mount(root,bridge){
  const use=button(UI("Mirar no mapa"),()=>{if(state.recipe)bridge.cast(compileStudio(state.recipe),to.value);},'btn pw-primary');
  const save=button(UI("Guardar no navegador"),()=>{
    if(!state.recipe)return;
-   state.saved=[state.recipe,...state.saved.filter(x=>x.name!==state.recipe.name)].slice(0,16);
-   try{localStorage.setItem('fvtt:vfx-studio:'+state.id,JSON.stringify(state.saved));notice(UI("Receita guardada neste navegador."));}catch{notice(UI("Não consegui salvar neste navegador."));}
-   savedList();
+   const key=localRecipeKey(state.recipe);
+   const rest=state.saved.filter(recipe=>localRecipeKey(recipe)!==key);
+   if(rest.length===state.saved.length&&rest.length>=16&&!window.confirm(pt(
+     'Você já tem 16 receitas neste navegador. Substituir a mais antiga pela nova?',
+     'You already have 16 recipes in this browser. Replace the oldest with the new one?')))return;
+   const next=[state.recipe,...rest].slice(0,16);
+   try{localStorage.setItem('fvtt:vfx-studio:'+state.id,JSON.stringify(next));state.saved=next;notice(UI("Receita guardada neste navegador."));savedList();}
+   catch{notice(UI("Não consegui salvar neste navegador."));}
  });
  tools.append(to,use,save);
  const saved=h('select');saved.setAttribute('aria-label',UI("Receitas do Estúdio guardadas"));
@@ -228,7 +235,19 @@ function mount(root,bridge){
 
  mounted={root,section,key:state.id,raf:0,refreshLibrary(){paintTokenFavs();fetchLibrary();},cleanup(){d.removeEventListener("pointerup",followToken);window.removeEventListener('frontiers:studio-library',libUpdate);offAccount?.();}};
  function notice(s){feedback.textContent=s;}
- function savedList(){saved.replaceChildren(new Option(UI("Receitas guardadas neste navegador…"),''));state.saved.forEach((r,i)=>saved.append(new Option(r.name,String(i))));saved.hidden=!state.saved.length;}
+ function savedList(){
+  saved.replaceChildren(new Option(UI("Receitas guardadas neste navegador…"),''));
+  const names=new Map(), labels=new Map();
+  state.saved.forEach(r=>names.set(r.name,(names.get(r.name)||0)+1));
+  const variants=state.saved.map(r=>names.get(r.name)>1?r.name+' · '+r.palette[0].toUpperCase():r.name);
+  for(const v of variants)labels.set(v,(labels.get(v)||0)+1);
+  const counts=new Map();
+  for(const [i,v] of variants.entries()){
+   const number=(counts.get(v)||0)+1;counts.set(v,number);
+   saved.append(new Option(labels.get(v)>1?v+' · '+number:v,String(i)));
+  }
+  saved.hidden=!state.saved.length;
+ }
  saved.addEventListener('change',()=>{if(saved.value!==''&&state.saved[+saved.value])setRecipe(state.saved[+saved.value],'Receita guardada',true);});
  function play(){
   if(!state.recipe||mounted?.section!==section)return;

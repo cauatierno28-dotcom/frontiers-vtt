@@ -120,7 +120,7 @@
       headers: Object.assign({'Content-Type':'application/json'},accountToken?{Authorization:'Bearer '+accountToken}:{},
         importando ? {'X-Frontiers-Member':session.memberId} : {}),
       signal: opts && opts.signal,
-      body: JSON.stringify({ memberId: session.memberId, type: type, payload: payload || {}, clientId: uid(),
+      body: JSON.stringify({ memberId: session.memberId, type: type, payload: payload || {}, clientId: type === 'chat' && opts?.clientId ? opts.clientId : uid(),
         boardEpoch: state && state.code === session.code ? state.boardEpoch || null : null })
       });
       receipt(result?.ok && Number.isInteger(result.revision) ? 'saved' : 'end');

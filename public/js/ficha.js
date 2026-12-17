@@ -306,11 +306,11 @@ if (typeof document !== 'undefined') {
   let fichaAlheia = null;    // {memberId, ficha} em modo leitura
   let visao = 'ficha';       // ficha | imagem | editar | adicionar | modelos
   let editandoId = null;
-  let suja = false, timerSalvar = null, ultimoEnviado = '';
+  let suja = false, timerSalvar = null, baseEdicao = null, emEnvio = null;
   let buscaMagia = '', soFavoritas = false;
   let minhaImagem = null;        // {origem, nome, ajuste, img} já comprimida
   let registradoOnState = false, avisouSemApp = false;
-  let gaveta = null;
+  let gaveta = null, focoAntesDaFicha = null;
 
   function garantirGaveta() {
     if (gaveta) return gaveta;
@@ -323,7 +323,10 @@ if (typeof document !== 'undefined') {
     gaveta.addEventListener('change', aoMudar);
     gaveta.addEventListener('input', aoDigitar);
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && gaveta.classList.contains('aberta')) fechar();
+      if (e.key !== 'Escape' || e.defaultPrevented || !gaveta.classList.contains('aberta') ||
+          document.body.classList.contains('dados-aberto') || document.querySelector('dialog[open]')) return;
+      e.preventDefault();
+      fechar();
     });
     return gaveta;
   }
@@ -336,7 +339,7 @@ if (typeof document !== 'undefined') {
     a.onState((state) => {
       const me = eu(); if (!me.id) return;
       if (contextoFicha && contextoFicha !== chaveFicha()) {
-        clearTimeout(timerSalvar); ficha = null; suja = false; ultimoEnviado = ''; contextoFicha = '';
+        clearTimeout(timerSalvar); ficha = null; suja = false; baseEdicao = null; emEnvio = null; contextoFicha = '';
         if (gaveta && gaveta.classList.contains('aberta')) fechar();
       }
       if (fichaAlheia && !(state && state.sheets && state.sheets[fichaAlheia.memberId])) {
@@ -346,22 +349,68 @@ if (typeof document !== 'undefined') {
       const doServidor = state && state.sheets ? state.sheets[me.id] : null;
       if (!doServidor) return;
       const normalizada = L.normalizarFicha(doServidor, me.id);
-      const json = JSON.stringify(normalizada);
-      if (json === ultimoEnviado || json === JSON.stringify(ficha)) return;
       if (suja || visao === 'editar' || visao === 'imagem') return; // não atropela edição local
-      ficha = normalizada; // reconectar / gasto de magia confirmado pelo servidor
+      if (igual(normalizada, ficha)) return;
+      ficha = normalizada; baseEdicao = L.clone(normalizada);
       if (gaveta && gaveta.classList.contains('aberta') && visao === 'ficha' && !fichaAlheia) renderFicha();
     });
   }
 
+  const igual = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+  const campos = ['nome','private','retrato'];
+  const camposBloco = ['titulo','texto','nome','simbolo','cor','valor','max','dado','bonus','descricao','custo','resourceBlockId','alcance','area','duracao','roll','favorito'];
+  const chaveRascunho = key => 'fvtt:ficha:nome:' + key;
+  const nomeSalvo = nome => String(nome || 'Meu personagem').slice(0,80);
+  function rascunho(key, value) {
+    try {
+      if (value === undefined) return JSON.parse(sessionStorage.getItem(chaveRascunho(key)) || 'null');
+      if (value === null) sessionStorage.removeItem(chaveRascunho(key));
+      else sessionStorage.setItem(chaveRascunho(key), JSON.stringify(value));
+    } catch (_) { /* navegação privada / armazenamento indisponível */ }
+    return null;
+  }
+  function calcularEdicoes(base, atual) {
+    const changes = (before,after,keys) => Object.fromEntries(keys
+      .filter(k => !igual(before[k],after[k]))
+      .map(k => [k,[before[k] ?? null,after[k] ?? null]]));
+    const prev = new Map(base.blocos.map(b=>[b.id,b]));
+    const next = new Map(atual.blocos.map(b=>[b.id,b]));
+    const blocks = Object.create(null);
+    for (const [id,b] of prev) {
+      if (!next.has(id)) blocks[id] = {remove:Object.fromEntries(Object.entries(b).filter(([k])=>k==='id' || k==='tipo' || camposBloco.includes(k)))};
+    }
+    for (const [id,b] of next) {
+      if (!prev.has(id)) blocks[id] = {add:b};
+      else {
+        const fields = changes(prev.get(id),b,camposBloco);
+        if (Object.keys(fields).length) blocks[id] = {fields};
+      }
+    }
+    const ordem = [[...prev.keys()],[...next.keys()]];
+    return {fields:changes(base,atual,campos),blocks,...(!igual(...ordem) ? {order:ordem} : {})};
+  }
   function carregarMinhaFicha() {
     registrarOnState();
-    const me = eu(), state = estado(), key = chaveFicha();
-    if (contextoFicha !== key) { clearTimeout(timerSalvar); ficha = null; suja = false; ultimoEnviado = ''; contextoFicha = key; }
+    const me = eu(), state = estado(), key = chaveFicha(), novo = contextoFicha !== key || !ficha;
+    if (contextoFicha !== key) { clearTimeout(timerSalvar); ficha = null; suja = false; baseEdicao = null; emEnvio = null; contextoFicha = key; }
     const doServidor = me.id && state.sheets ? state.sheets[me.id] : null;
-    if (doServidor && !suja) ficha = L.normalizarFicha(doServidor, me.id);
-    if (!ficha) ficha = L.fichaEmBranco(me.id);
-    if (me.id) ficha.id = me.id;
+    if (!suja && (doServidor || !ficha)) {
+      ficha = L.normalizarFicha(doServidor || L.fichaEmBranco(me.id), me.id);
+      baseEdicao = L.clone(ficha);
+    }
+    if (novo && me.id) {
+      const draft = rascunho(key);
+      if (draft && typeof draft.nome === 'string') {
+        if (nomeSalvo(draft.nome) === ficha.nome) rascunho(key,null);
+        else if (draft.antes === ficha.nome) { ficha.nome = draft.nome; salvar(); }
+        else {
+          toast(UI('Outro nome foi salvo. Seu rascunho não sobrescreveu a ficha.'));
+          if (window.confirm(UI('O nome da ficha mudou em outra aba. Quer recuperar o seu rascunho de nome: ') + draft.nome + '?')) {
+            rascunho(key,{ antes:ficha.nome,nome:draft.nome }); ficha.nome = draft.nome; salvar();
+          } else rascunho(key,null);
+        }
+      }
+    }
     if (!$app() && !avisouSemApp) { avisouSemApp = true; toast(UI("Sem conexão com a mesa: a ficha fica só nesta tela por enquanto.")); }
     return ficha;
   }
@@ -370,14 +419,46 @@ if (typeof document !== 'undefined') {
     suja = true;
     clearTimeout(timerSalvar);
     const key = chaveFicha();
-    const enviar = () => {
-      if (!ficha || key !== chaveFicha()) return Promise.resolve();
+    const enviar = async () => {
+      if (!ficha || key !== chaveFicha()) return;
+      if (emEnvio) {
+        try { await emEnvio; } catch (e) { if (agora) throw e; return; }
+        if (key !== chaveFicha() || !suja) return;
+        return enviar();
+      }
       const me = eu();
-      const payload = L.fichaParaServidor(ficha); payload.id = me.id;
-      ultimoEnviado = JSON.stringify(payload);
-      return api('sheet.save', { sheet: payload }).then(() => {
-        if (JSON.stringify(L.fichaParaServidor(ficha)) === ultimoEnviado) suja = false;
-      }).catch((e) => toast(UI("Não consegui salvar a ficha: ") + (e && e.message ? e.message : 'erro de conexão')));
+      const alvo = L.normalizarFicha(ficha,me.id);
+      const base = baseEdicao || L.normalizarFicha(null,me.id);
+      const edits = calcularEdicoes(base,alvo);
+      if (!Object.keys(edits.fields).length && !Object.keys(edits.blocks).length && !edits.order) {
+        suja = false;
+        if (rascunho(key) && nomeSalvo(rascunho(key).nome) === alvo.nome) rascunho(key,null);
+        return;
+      }
+      const pedido = api('sheet.save', { sheet:L.fichaParaServidor(alvo), edits });
+      emEnvio = pedido;
+      try {
+        const resposta = await pedido;
+        if (key !== chaveFicha()) return;
+        const confirmada = L.normalizarFicha(resposta.sheet,me.id);
+        if (rascunho(key) && nomeSalvo(rascunho(key).nome) === confirmada.nome) rascunho(key,null);
+        else if (edits.fields.nome && rascunho(key)) rascunho(key,{ ...rascunho(key), antes:confirmada.nome });
+        // Any typings while the request was in flight belong to the next diff.
+        if (igual(alvo,L.normalizarFicha(ficha,me.id))) {
+          suja = false;
+          if (visao === 'editar' || visao === 'imagem') { baseEdicao = L.clone(alvo); }
+          else {
+            const mudou = !igual(alvo,confirmada);
+            ficha = confirmada; baseEdicao = L.clone(confirmada);
+            if (mudou && gaveta?.classList.contains('aberta') && !fichaAlheia && visao === 'ficha') renderFicha();
+          }
+        } else baseEdicao = L.clone(alvo);
+      } catch (e) {
+        if (key !== chaveFicha()) return;
+        toast(UI("Não consegui salvar a ficha: ") + (e?.message || 'erro de conexão'));
+        if (e?.status === 409) toast(UI('A edição ficou nesta aba. Copie o que digitou antes de recarregar a ficha.'));
+        if (agora) throw e;
+      } finally { if (emEnvio === pedido) emEnvio = null; }
     };
     if (agora) return enviar();
     timerSalvar = setTimeout(enviar, 600);
@@ -410,12 +491,24 @@ if (typeof document !== 'undefined') {
   function abrir(visaoInicial) {
     garantirGaveta();
     visao = visaoInicial || 'ficha';
+    if (!gaveta.classList.contains('aberta')) focoAntesDaFicha = document.activeElement;
     gaveta.classList.add('aberta');
     render();
     const fecharBtn = gaveta.querySelector('[data-acao="fechar"]');
     if (fecharBtn) fecharBtn.focus();
   }
-  function fechar() { if (gaveta) gaveta.classList.remove('aberta'); fichaAlheia = null; }
+  function fechar() {
+    const olhavaFicha = gaveta?.contains(document.activeElement);
+    if (gaveta) gaveta.classList.remove('aberta');
+    fichaAlheia = null;
+    if (olhavaFicha) {
+      const anterior = focoAntesDaFicha?.id ? document.getElementById(focoAntesDaFicha.id) : focoAntesDaFicha;
+      const voltar = anterior?.isConnected && anterior.getClientRects().length
+        ? anterior : document.getElementById('nav-sheet');
+      voltar?.focus({preventScroll:true});
+    }
+    focoAntesDaFicha = null;
+  }
   function abrirFicha(tokenId) {
     if (tokenId) { // mesa chama abrirFicha(tokenId) ao tocar num token
       const token = (estado().tokens || []).find((t) => t.id === tokenId);
@@ -539,7 +632,7 @@ if (typeof document !== 'undefined') {
       const resposta = await api('sheet.save',{ sheet:L.fichaParaServidor(draft), starter:true });
       if (key !== chaveFicha()) return;
       ficha = L.normalizarFicha(resposta.sheet,owner);
-      ultimoEnviado = JSON.stringify(ficha); suja = false; visao = 'ficha'; renderFicha();
+      baseEdicao = L.clone(ficha); suja = false; visao = 'ficha'; renderFicha();
       requestAnimationFrame(() => { if (key === chaveFicha()) conteudo().querySelector('[data-campo="nome"]')?.focus(); });
       toast(UI('Modelo aplicado. Tudo continua editável.'));
     } catch (e) {
@@ -943,7 +1036,7 @@ if (typeof document !== 'undefined') {
           const virarPrivada = !ficha.private;
           if (!virarPrivada && !confirm(UI("Compartilhar o conteúdo completo desta ficha com a mesa?"))) break;
           ficha.private = virarPrivada;
-          salvar(true); renderFicha();
+          salvar(true).catch(()=>{}); renderFicha();
         }
         break;
       case 'voltar': visao = 'ficha'; renderFicha(); break;
@@ -1028,7 +1121,11 @@ if (typeof document !== 'undefined') {
       minhaImagem.ajuste = L.normalizarAjusteImagem(minhaImagem.ajuste);
       atualizarPreviaMinhaImagem(); return;
     }
-    if (e.target.dataset.campo === 'nome') { ficha.nome = e.target.value; salvar(); }
+    if (e.target.dataset.campo === 'nome') {
+      ficha.nome = e.target.value;
+      if (eu().id) rascunho(chaveFicha(),{ antes:baseEdicao?.nome || 'Meu personagem', nome:ficha.nome });
+      salvar();
+    }
     if (e.target.dataset.campo === 'busca-magia') { buscaMagia = e.target.value; aplicarFiltroMagia(); }
   }
   function aoMudar(e) {

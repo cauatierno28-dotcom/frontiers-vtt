@@ -402,6 +402,13 @@ input[type="range"]{width:100%;min-height:44px;accent-color:var(--purple)}
 .msg.whisper{background:#150a2e;border-style:dashed;border-color:rgba(166,139,255,.55);cursor:pointer}
 .msg.whisper .from{color:var(--purple2)}
 .msg.whisper:focus-visible{outline:2px solid var(--purple2);outline-offset:2px}
+#chat-retry{flex:none;max-height:33%;overflow:auto;overscroll-behavior:contain;padding:.45rem .8rem;background:#241a32;border-top:1px solid var(--line)}
+#chat-retry[hidden]{display:none}
+.chat-retry-item{padding:.45rem 0}
+.chat-retry-item + .chat-retry-item{border-top:1px solid var(--line)}
+.chat-retry-item strong{font-size:.82rem}
+.chat-retry-item p{white-space:pre-wrap;overflow-wrap:anywhere;margin:.25rem 0;font-size:.85rem}
+.chat-retry-actions{display:flex;gap:.4rem;flex-wrap:wrap}
 #chat-form{display:flex;gap:.5rem;padding:.7rem .8rem calc(.7rem + var(--safe-b));border-top:1px solid var(--line)}
 #chat-to{flex:none;max-width:8.2rem;min-height:48px;padding:.6rem .5rem;background:#0d0720;border:1px solid var(--line);border-radius:13px;color:var(--ink);font:inherit}
 #chat-to.whispering{border-color:var(--purple2);background:#150a2e}

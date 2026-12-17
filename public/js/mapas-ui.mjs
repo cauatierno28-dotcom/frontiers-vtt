@@ -163,7 +163,7 @@ form.addEventListener('submit',async e=>{
     await App.api('scene.importMap',{name:mapName.value.trim(),image:draft.image,
       grid:{size:paraGrade(size,64),offsetX:paraGrade(sx,0),offsetY:paraGrade(sy,0),visible:grid.checked},
       walls:draft.walls,doors:draft.doors,vision:sight.checked,fog:cover.checked,open:openNow});
-    App.toast(openNow?'Cena aberta para a mesa.':'Cena salva em Mais → Cena → Cenas prontas.');
+    App.toast(openNow?'Cena aberta para a mesa.':'Cena salva em Mais → Ferramentas do mestre → Cena → Cenas prontas.');
     dialog.close();
   }catch(e){feedback(e.message||'Não consegui salvar a cena.');}
   finally{busy=false;ready();}

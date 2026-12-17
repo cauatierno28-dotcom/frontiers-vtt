@@ -9,10 +9,11 @@
   var shared=null, gotAt=0, roomTime=0, busy=false, queuedEnd=null, listening=false, loadedId=null, sinceLoad=0, endedSeq=-1;
   var titles=Object.create(null);
   var listen=get('listen'), form=get('form');
+  var T=window.FrontiersIdioma.t, lastStatus='';
   var volumeKey='fvtt:youtube-volume', trackVolume=70;
   try{var saved=localStorage.getItem(volumeKey);if(saved!==null&&/^\d{1,3}$/.test(saved))trackVolume=Math.min(100,Number(saved));}catch(_){}
   var volumeLabel=document.createElement('label'), volumeText=document.createElement('span'), volume=document.createElement('input');
-  volumeLabel.className='trilha-volume'; volumeLabel.htmlFor='trilha-volume'; volumeText.textContent='Volume da trilha (só neste aparelho)';
+  volumeLabel.className='trilha-volume'; volumeLabel.htmlFor='trilha-volume'; volumeText.textContent=T('Volume da trilha (só neste aparelho)');
   volume.id='trilha-volume';volume.type='range';volume.min='0';volume.max='100';volume.step='1';volume.value=String(trackVolume);
   volumeLabel.append(volumeText,volume);listen.after(volumeLabel);
   var fadeKey='fvtt:youtube-fade', fadeEnabled=false, fadeScale=1, fadeRaf=0, transitionId=null;
@@ -20,7 +21,7 @@
   try{fadeEnabled=localStorage.getItem(fadeKey)==='1';}catch(_){}
   var fadeLabel=document.createElement('label'), fadeText=document.createElement('span'), fade=document.createElement('input');
   fade.type='checkbox';fade.checked=fadeEnabled;fade.id='trilha-fade';
-  fadeLabel.className='trilha-fade';fadeText.textContent='Suavizar troca de faixa neste aparelho';
+  fadeLabel.className='trilha-fade';fadeText.textContent=T('Suavizar troca de faixa neste aparelho');
   fadeLabel.append(fade,fadeText);volumeLabel.after(fadeLabel);
   function setLocalVolume(){volume.setAttribute('aria-valuetext',trackVolume+'%');invoke('setVolume',Math.round(trackVolume*fadeScale));}
   function fadeTo(scale,done){
@@ -60,7 +61,6 @@
       return allowed.test(id||'')?id:null;
     }catch(_){return null;}
   }
-  var T=window.FrontiersIdioma.t, lastStatus='';
   function status(msg){lastStatus=msg;info.textContent=T(msg);}
   window.addEventListener('frontiers:language',function(){status(lastStatus);volumeText.textContent=T('Volume da trilha (só neste aparelho)');fadeText.textContent=T('Suavizar troca de faixa neste aparelho');update();});
   function invoke(method){

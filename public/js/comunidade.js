@@ -136,7 +136,7 @@
           if(!confirm(T('Criar uma cópia no bestiário desta mesa? Nada será colocado no mapa.','Create a copy in this table’s bestiary? Nothing will be placed on the map.')))return;
           add.disabled=true;
           try{await App.api('bestiary.add',{name:item.title,hpMax:item.hpMax,defense:item.defense,phrase:item.description.slice(0,140)});await App.refresh();say(T('Cópia no bestiário. Nada foi colocado no mapa.','Copied to the bestiary. Nothing was placed on the map.'));}
-          catch(e){add.disabled=false;say(e.data?.code==='plugin_desligado'?T('Ative Bestiário em Mais → Plugins.','Enable Bestiary in More → Plugins.'):message(e));}
+          catch(e){add.disabled=false;say(e.data?.code==='plugin_desligado'?T('Ative Bestiário em Mais → Ferramentas do mestre → Plugins.','Enable Bestiary in More → GM tools → Plugins.'):message(e));}
         });
         actions.append(add);
       }

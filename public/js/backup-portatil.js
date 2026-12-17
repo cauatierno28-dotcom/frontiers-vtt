@@ -22,7 +22,7 @@
     portable_storage:['O armazenamento não respondeu. Tente de novo.','Storage did not respond. Try again.'],
     pdf_quota:['Sem espaço para restaurar os PDFs. Libere espaço antes de tentar novamente.','There is not enough storage for the PDFs. Free space and try again.'],
     backup_ocupado:['Já há um backup em andamento. Tente novamente em instantes.','Another backup is in progress. Try again in a moment.'],
-    plugin_desligado:['Ative Exportar e importar campanha em Mais → Plugins.','Enable Export and import campaign in More → Plugins.'],
+    plugin_desligado:['Ative Exportar e importar campanha em Mais → Ferramentas do mestre → Plugins.','Enable Export and import campaign in More → GM tools → Plugins.'],
     storage_blocked:['Os dados estão protegidos. Nenhuma cópia foi confirmada.','Saving is protected. No copy was confirmed.'],
   };
   const message=e=>errors[e?.code]?T(...errors[e.code]):T('Não consegui concluir. Confira a conexão e tente de novo com o mesmo arquivo.',
@@ -174,7 +174,7 @@
       return;
     }
     if(App.state()?.plugins?.export!==true){
-      body.append(el('p',T('Ative Exportar e importar campanha em Mais → Plugins.','Enable Export and import campaign in More → Plugins.')));
+      body.append(el('p',T('Ative Exportar e importar campanha em Mais → Ferramentas do mestre → Plugins.','Enable Export and import campaign in More → GM tools → Plugins.')));
       return;
     }
     const intro=el('p',T('Uma cópia preserva mapa, cenas e preparação naquele instante. Restaurar sempre abre uma mesa privada separada; não altera a original.',

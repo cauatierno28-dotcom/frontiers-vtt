@@ -15,13 +15,14 @@
     if (old) old.removeAttribute('data-iluminado');
     old = null;
   }
+  const tr = text => window.FrontiersIdioma?.t(text) || text;
   function update() {
     root.dataset.hMotion = reduced() ? 'reduce' : 'on';
     for (const button of controls) {
       button.setAttribute('aria-pressed',String(!reduced()));
       button.disabled = motion.matches;
-      button.querySelector('span').textContent = motion.matches ? 'Movimento reduzido pelo sistema' :
-        off ? 'Animações desligadas' : 'Animações ligadas';
+      button.querySelector('span').textContent = tr(motion.matches ? 'Movimento reduzido pelo sistema' :
+        off ? 'Animações desligadas' : 'Animações ligadas');
     }
     if (reduced()) clearBeam();
   }
@@ -32,6 +33,7 @@
     update();
   }));
   motion.addEventListener('change',update);
+  window.addEventListener('frontiers:language',update);
   window.addEventListener('storage',e => {if(e.key===setting||e.key===null){off=e.newValue==='0';update();}});
   function visibility() {
     root.toggleAttribute('data-h-inativo',document.hidden);

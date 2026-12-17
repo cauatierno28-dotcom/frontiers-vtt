@@ -2,6 +2,12 @@
 (function () {
   'use strict';
   var pairs = [
+    ['Fechar chat','Close chat'],['Fechar iniciativa','Close initiative'],
+    ['Ninguém falou ainda. Quebra o gelo!','No messages yet. Break the ice!'],
+    ['Sussurrar para ','Whisper to '],['alguém','someone'],
+    ['Volume da trilha (só neste aparelho)','Soundtrack volume (this device only)'],
+    ['Movimento reduzido pelo sistema','Reduced motion is enabled on this device'],
+    ['Animações desligadas','Animations off'],['Animações ligadas','Animations on'],
     ['PRANCHETA DA MESA','TABLE SETUP'],
     ['O mapa ainda está vazio.','The map is empty.'],
     ['Por onde quer começar?','Where would you like to start?'],
@@ -44,7 +50,7 @@
     ['Use dois cruzamentos vizinhos na mesma linha ou coluna (8 a 512 px).','Use adjacent intersections on the same row or column (8–512 px).'],
     ['Grade medida. Arraste para refinar o encaixe, se precisar.','Grid measured. Drag to fine-tune the alignment.'],
     ['Envie um mapa de cada vez.','Add one map at a time.'],['Abrindo a cena…','Opening the scene…'],['Salvando a cena…','Saving the scene…'],
-    ['Cena salva em Mais → Cena → Cenas prontas.','Scene saved under More → Scene → Prepared scenes.'],
+    ['Cena salva em Mais → Ferramentas do mestre → Cena → Cenas prontas.','Scene saved under More → GM tools → Scene → Prepared scenes.'],
     ['Não consegui salvar a cena.','Could not save the scene.'],['Abrir Dungeon Scrawl','Open Dungeon Scrawl'],
     ['Fechar Dungeon Scrawl','Close Dungeon Scrawl'],['Expandir','Expand'],['Reduzir','Minimize'],
     ['A imagem do UVTT está corrompida.','The UVTT image is corrupted.'],
@@ -574,6 +580,9 @@
     ["Nenhuma iniciativa rolada.", "No initiative rolls yet."],
     ["na ordem", "in the order"],
     ["Pedir rolagens aos jogadores", "Ask players to roll"],
+    ["Reiniciar iniciativa…", "Restart initiative…"],
+    ["Reinicia a ordem e pede novas rolagens", "Reset the turn order and request new rolls"],
+    ["Reiniciar iniciativa? As rolagens, o turno e o cronômetro atuais serão limpos. Os jogadores receberão um novo pedido.", "Restart initiative? The current rolls, turn and timer will be cleared. Players will get a new request."],
     ["Rolar meus tokens e NPCs", "Roll for my tokens and NPCs"],
     ["Configurar turnos", "Turn settings"],
     ["Pedido enviado. As respostas aparecem aqui na ordem de combate.", "Request sent. Player rolls appear here in the turn order."],

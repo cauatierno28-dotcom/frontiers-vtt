@@ -942,6 +942,17 @@
     els.modMenos.addEventListener('click', function () { definirModificador(estado.modifier - 1); });
     els.modMais.addEventListener('click', function () { definirModificador(estado.modifier + 1); });
     document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape' || !estado.aberto || e.defaultPrevented || e.isComposing) return;
+      // A bandeja não intercepta um diálogo aberto por cima dela.
+      if (document.querySelector('dialog:modal') ||
+          (e.target && e.target.closest && e.target.closest('[role="dialog"]:not(.dados-bandeja),[role="alertdialog"]'))) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!els.skins.hidden) { els.skins.hidden = true; els.skin.focus({ preventScroll:true }); }
+      else if (!els.popup.hidden) { els.popup.hidden = true; els.modificador.focus({ preventScroll:true }); }
+      else fechar();
+    }, true);
+    document.addEventListener('keydown', function (e) {
       if (!estado.aberto || e.defaultPrevented || e.isComposing) return;
       var target=e.target;
       if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
@@ -950,9 +961,6 @@
       }
       if(!estado.rolando && !e.repeat && !e.altKey && !e.shiftKey && (e.ctrlKey||e.metaKey) && String(e.key).toLowerCase()==='z'){
         e.preventDefault();e.stopImmediatePropagation();desfazerSelecao();return;
-      }
-      if (e.key === 'Escape') {
-        if (!els.popup.hidden) els.popup.hidden = true; else fechar();
       }
       if ((e.key === 'Enter' || e.key === ' ') && document.activeElement === els.canvas) {
         e.preventDefault(); executarRolagem();
@@ -2196,7 +2204,9 @@
       });
   }
 
+  var focoAntesDaBandeja = null;
   function abrir() {
+    if (!estado.aberto) focoAntesDaBandeja = document.activeElement;
     construir();
     minhaSkin();
     marcarSkinAtual();
@@ -2220,7 +2230,11 @@
     estado.aberto = false;
     els.fundo.hidden = true;
     els.popup.hidden = true;
+    els.skins.hidden = true;
     document.body.classList.remove('dados-aberto');
+    var foco = focoAntesDaBandeja;
+    focoAntesDaBandeja = null;
+    if (foco && foco.isConnected && foco.getClientRects().length) foco.focus({preventScroll:true});
     if (estado.raf) { cancelAnimationFrame(estado.raf); estado.raf = 0; }
     if (voo) voo.projetar(duracaoLancamento(voo.projetar), estado.corpos, largura, altura);
     voo = arrasto = null;
