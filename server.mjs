@@ -1,3 +1,5 @@
+import {missingPresetModules} from './public/js/plugins-presets.mjs';
+import {ATLAS_PER_MAP,ATLAS_PER_ROOM,atlasPoint,atlasFields,normalizeAtlas,atlasNotes,atlasStore,atlasCopy,atlasTotal} from './lib/atlas-notes.mjs';
 import {mergeSheetEdits} from './lib/sheet-edits.mjs';
 import {lerUvtt,ajustarUvtt} from './public/js/mapas-formato.mjs';
 import {createCheckpoints} from './lib/checkpoints-master.mjs';
@@ -75,8 +77,8 @@ const community = createCommunity(DATA_DIR, { reviewers: process.env.FRONTIERS_C
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
 const VERSION = "1.0.0";
-const RELEASE = "v116";
-const PRE_UPGRADE_DB = path.join(DATA_DIR,"frontiers-v2.pre-v116.json");
+const RELEASE = "v120";
+const PRE_UPGRADE_DB = path.join(DATA_DIR,"frontiers-v2.pre-v120.json");
 let backupBeforeUpgrade = false;
 async function protectUpgrade(){
   if(!RAILWAY_MOUNT||storageBlocked||!fs.existsSync(DATA_FILE))return;
@@ -356,6 +358,7 @@ function carregar() {
       for (const t of room.tokens) if (isObj(t)) sincronizarVidaDoToken(room, t);
       room.map ??= null; room.weather ??= null; room.music ??= null; room.ambience ??= null;
       room.fogScene = nevoaCenaAtiva(room);
+      room.atlasScopes = normalizeAtlas(room.atlasScopes);
       room.fogScenes = arquivoNevoa(room.fogScenes, room.fogScene);
       room.calendar = normalizarCalendario(room.calendar);
       room.journal = normalizarDiario(room.journal);
@@ -1204,6 +1207,10 @@ function chaveNevoaImagem(image) {
 function nevoaCenaAtiva(room) {
   return chaveNevoaCena(room.fogScene) || chaveNevoaImagem(room.map?.image);
 }
+function atlasSnapshot(room) {
+  const scope = nevoaCenaAtiva(room);
+  return {scope, notes:clone(atlasNotes(room,scope))};
+}
 function pesoNevoa(fog) {
   return (fog.cells?.length || 0) + (fog.ops || []).reduce((n, o) => n + o.points.length, 0) +
     (fog.regions || []).reduce((n, r) => n + r.points.length, 0);
@@ -1589,7 +1596,7 @@ function pluginsPara(member, room) {
 }
 function exigirPlugin(room, plugin) {
   if (!normalizarPlugins(room.plugins)[plugin]) {
-    throw new HttpError(403, `Plugin "${PLUGINS[plugin]}" está desligado nesta mesa. O mestre liga em Mais > Plugins.`, "plugin_desligado");
+    throw new HttpError(403, `Plugin "${PLUGINS[plugin]}" está desligado nesta mesa. O mestre liga em Mais > Preparar mesa > Plugins.`, "plugin_desligado");
   }
 }
 
@@ -2841,6 +2848,7 @@ function estadoPara(member, room, powersVerified = false) {
     nextSession: planoSessao(room),
     ...(room.entryAccess ? { entry:accessSummary(room) } : {}),
     ...(mestre ? { preparedScenes: listaCenasProntas(room), demoReady: tabuleiroAceitaDemo(room) } : {}),
+    ...(mestre && powersVerified ? { atlas:atlasSnapshot(room) } : {}),
     curtain: room.curtain,
     public: room.public,
     description: room.description || "",
@@ -3074,12 +3082,12 @@ function registrarRolagem(room, member, roll, textoChat) {
 
 const ACOES_MESTRE = new Set([
   "scene.demo", "scene.save", "scene.importMap", "scene.open", "scene.return", "scene.remove", "scene.duplicate", "scene.music",
-  "map.set", "curtain", "walls.set", "vision.set", "handout.add", "handout.reveal", "vfx.pin.add", "vfx.pin.remove", "vfx.pin.clear",
+  "atlas.note.save", "atlas.note.remove", "map.set", "curtain", "walls.set", "vision.set", "handout.add", "handout.reveal", "vfx.pin.add", "vfx.pin.remove", "vfx.pin.clear",
   "handout.remove", "secret.add", "secret.reveal", "secret.remove",
   "weather", "music", "ambience", "calendar", "journal.summary", "public", "kick",
   "initiative.next", "initiative.clear", "initiative.call", "initiative.rollNpcs", "initiative.timer", "initiative.group", "initiative.ungroup",
   "groupRoll.call", "groupRoll.rollNpcs", "groupRoll.close", "groupRoll.clear", "fog.set", "fog.paint", "fog.edit", "fog.undo", "fog.clear", "fog.region.add", "fog.region.toggle", "fog.region.remove", "fog.region.rename", "fog.region.reshape", "clock.add", "clock.set", "clock.remove",
-  "macro.confirm", "macro.reject", "shop.add", "shop.remove", "plugin.set", "plugin.enableAll", "ability.confirm", "ability.reject", "ambush.reveal", "bestiary.add", "bestiary.remove", "bestiary.spawn", "worldmap.set", "worldmap.region.add", "worldmap.region.remove", "worldmap.region.open", "campaign.export", "campaign.import",
+  "macro.confirm", "macro.reject", "shop.add", "shop.remove", "plugin.set", "plugin.enableAll", "plugin.applyPreset", "ability.confirm", "ability.reject", "ambush.reveal", "bestiary.add", "bestiary.remove", "bestiary.spawn", "worldmap.set", "worldmap.region.add", "worldmap.region.remove", "worldmap.region.open", "campaign.export", "campaign.import",
 ]);
 
 function camadaDe(token) {
@@ -3505,7 +3513,7 @@ function abrirMesaPronta(room, alvo, idAtivo) {
   const next = { board: volta, activeId: room.activePreparedSceneId ?? null };
   Object.assign(room, nova, { sceneReturn: next, activePreparedSceneId: idAtivo, boardEpoch: uid() });
 }
-const ACAO_DE_TABULEIRO = /^(scene\.|token\.|map\.|fog\.|walls\.|door\.|drawing\.|draw\.|area\.|prop\.|terrain\.|vision(?:\.|$)|vfx\.pin\.|worldmap\.region\.open$|campaign\.import$|(?:ability|macro)\.(?:use|confirm)$|initiative\.(?:add|rollMine|group|ungroup)$|bestiary\.spawnBatch$|powers\.play$|combat\.undo$)/;
+const ACAO_DE_TABULEIRO = /^(scene\.|atlas\.note\.|token\.|map\.|fog\.|walls\.|door\.|drawing\.|draw\.|area\.|prop\.|terrain\.|vision(?:\.|$)|vfx\.pin\.|worldmap\.region\.open$|campaign\.import$|(?:ability|macro)\.(?:use|confirm)$|initiative\.(?:add|rollMine|group|ungroup)$|bestiary\.spawnBatch$|powers\.play$|combat\.undo$)/;
 
 function validarEpocaDoTabuleiro(room, body) {
   if ((body.boardEpoch ?? null) !== (room.boardEpoch ?? null))
@@ -3521,6 +3529,19 @@ function aplicarAcao(room, member, type, payload) {
 
     case "combat.undo": return aplicarUndoCombate(room, member, payload);
 
+    case "plugin.applyPreset": {
+      const current = normalizarPlugins(room.plugins);
+      const missing = typeof payload.preset === "string" ? missingPresetModules(payload.preset, current) : null;
+      if (!missing || missing.some((key) => !Object.hasOwn(PLUGINS, key))) throw bad("Conjunto de módulos desconhecido.");
+      if (!Array.isArray(payload.expected) || payload.expected.length !== missing.length ||
+          missing.some((key, i) => payload.expected[i] !== key)) {
+        throw new HttpError(409, "Os módulos mudaram. Confira a prévia antes de aplicar.", "plugin_preset_changed");
+      }
+      for (const key of missing) current[key] = true;
+      room.plugins = current;
+      return { resposta: { plugins: pluginsPara(member, room) }, evento: "plugins",
+        montar: (m) => ({ plugins: pluginsPara(m, room) }) };
+    }
     case "plugin.enableAll": {
       room.plugins = Object.fromEntries(Object.keys(PLUGINS).filter((k) => k !== "vfxstudio" || room.plugins?.vfxstudio).map((k) => [k, true]));
       return { resposta: { plugins: pluginsPara(member, room) }, evento: "plugins",
@@ -3935,6 +3956,30 @@ function aplicarAcao(room, member, type, payload) {
       };
     }
 
+    case "atlas.note.save":
+    case "atlas.note.remove": {
+      const active = nevoaCenaAtiva(room);
+      if (!room.map || payload.scope !== active)
+        throw new HttpError(409, "O mapa mudou. Volte às notas e tente de novo.", "atlas_map_changed");
+      const notes = atlasNotes(room,active);
+      const previous = notes.find(n=>n.id===payload.id);
+      if (payload.id != null && (!previous || previous.version !== payload.version))
+        throw new HttpError(409, "A nota mudou em outra aba. Reabra antes de editar.", "atlas_note_changed");
+      if (type === "atlas.note.remove") {
+        if (!previous) throw bad("Escolha uma nota.");
+        atlasStore(room,active,notes.filter(n=>n.id!==previous.id));
+      } else {
+        const fields = atlasFields(payload), point = previous || atlasPoint(payload.x,payload.y);
+        if (!fields || !point) throw bad("Informe um título e marque uma posição no mapa.");
+        if (!previous && (notes.length >= ATLAS_PER_MAP || atlasTotal(room) >= ATLAS_PER_ROOM))
+          throw bad("Limite de notas atingido. Remova uma nota antes de criar outra.");
+        const note = {id:previous?.id || uid(),version:uid(),x:point.x,y:point.y,...fields};
+        atlasStore(room,active,previous ? notes.map(n=>n.id===note.id?note:n) : [...notes,note]);
+      }
+      const atlas = atlasSnapshot(room);
+      return {resposta:{atlas},evento:"atlas.notes",montar:(m,client)=>ehMestre(m) && client?.powersVerified ? {atlas} : null};
+    }
+
     case "scene.demo": {
       if (Object.keys(payload).length) throw bad("A demonstração não recebe conteúdo personalizado.");
       if (!tabuleiroAceitaDemo(room)) throw new HttpError(409,
@@ -3963,6 +4008,8 @@ function aplicarAcao(room, member, type, payload) {
         if (bytes > CENA_BYTES || scenes.reduce((n, scene) => n + tamanhoCena(scene.board), 0) + bytes > CENAS_BYTES)
           throw bad("Essa biblioteca de cenas ficaria grande demais. Use mapas menores ou remova uma cena antiga.");
         const scene = { id: uid(), name, savedAt: now(), board };
+        if (type === "scene.save" && !atlasCopy(room,nevoaCenaAtiva(room),"scene-"+scene.id,uid))
+          throw bad("A biblioteca de notas está cheia. Remova algumas notas para salvar esta cena com notas.");
         if (type === "scene.importMap" && payload.open === true) abrirMesaPronta(room, board, scene.id);
         room.preparedScenes = [...scenes, scene];
       } else if (type === "scene.duplicate") {
@@ -3975,7 +4022,10 @@ function aplicarAcao(room, member, type, payload) {
         const bytes = tamanhoCena(original.board);
         if (bytes > CENA_BYTES || scenes.reduce((n, s) => n + tamanhoCena(s.board), 0) + bytes > CENAS_BYTES)
           throw bad("Essa cópia ultrapassaria o espaço da biblioteca de cenas.");
-        room.preparedScenes = [...scenes, {id:uid(), name, savedAt:now(), board:clone(original.board)}];
+        const id = uid();
+        if (!atlasCopy(room,"scene-"+original.id,"scene-"+id,uid))
+          throw bad("A biblioteca de notas está cheia. Remova algumas notas para duplicar esta cena.");
+        room.preparedScenes = [...scenes, {id, name, savedAt:now(), board:clone(original.board)}];
       } else if (type === "scene.return") {
         const last = room.sceneReturn;
         if (!last?.board) throw notFound("Não há uma montagem anterior guardada.");
@@ -4042,8 +4092,9 @@ function aplicarAcao(room, member, type, payload) {
       return {
         resposta: { map: clone(room.map) },
         evento: type,
-        montar: (m) => (cortinaPara(m) ? pingCortina() : {
+        montar: (m,client) => (cortinaPara(m) ? pingCortina() : {
           map: clone(room.map), ...nevoaCenaDelta(m, room),
+          ...(ehMestre(m) && client?.powersVerified ? {atlas:atlasSnapshot(room)} : {}),
           ...(trocouImagem ? { vfxPins: vfxPinsPara(m, room) } : {}),
         }),
       };
@@ -5723,9 +5774,10 @@ function aplicarAcao(room, member, type, payload) {
       const respostaMundo = (extra = {}) => ({
         resposta: { worldMap: mapaMundiPara(member, room), ...extra },
         evento: "worldmap",
-        montar: (m) => ({ worldMap: mapaMundiPara(m, room),
+        montar: (m,client) => ({ worldMap: mapaMundiPara(m, room),
           ...(extra.map !== undefined && !cortinaPara(m)
-            ? { map: clone(room.map), ...nevoaCenaDelta(m, room), vfxPins: vfxPinsPara(m, room) } : {}),
+            ? { map: clone(room.map), ...nevoaCenaDelta(m, room), vfxPins: vfxPinsPara(m, room),
+                ...(ehMestre(m) && client?.powersVerified ? {atlas:atlasSnapshot(room)} : {}) } : {}),
           ...(extra.handouts ? { handouts: room.handouts.filter((h) => handoutVisivel(m, room, h)).map(handoutPara) } : {}) }),
       });
       if (type === "worldmap.set") {
@@ -7776,7 +7828,7 @@ async function rotaApi(req, res, url, partes) {
       }
 
       // The preparation preview is private and read-only. A known member ID alone is not proof.
-      if (type === "scene.preview" || type === "scene.duplicate" || type === "scene.demo") {
+      if (type === "scene.preview" || type === "scene.duplicate" || type === "scene.demo" || type === "atlas.note.save" || type === "atlas.note.remove") {
         if (!ehMestre(member) || !sessaoPoderConfirmada(req, member) ||
             ["cross-site","same-site"].includes(req.headers["sec-fetch-site"]) ||
             (member.profileOwnerId && contaDaSessao(req)?.id !== member.profileOwnerId))
@@ -7888,7 +7940,7 @@ async function rotaApi(req, res, url, partes) {
       const registro = { revision: room.revision, type, ...resultado.resposta };
       if (chave) {
         // Guarda só o resumo (ids/revisão), sem conteúdo que possa vazar depois.
-        const { message, messages, roll, trilha, token, hpBefore, sheet, handout, secret, secrets, map, walls, doors, initiative, groupRoll, fog, clocks, clock, macros, macro, macroUses, macroUse, entry, areas, area, drawings, drawing, props, prop, ...resumo } = registro;
+        const { message, messages, roll, trilha, token, hpBefore, sheet, handout, secret, secrets, map, walls, doors, initiative, groupRoll, fog, clocks, clock, macros, macro, macroUses, macroUse, entry, areas, area, drawings, drawing, props, prop, atlas, ...resumo } = registro;
         room.processed[chave] = resumo;
         const chaves = Object.keys(room.processed);
         if (chaves.length > MAX_PROCESSED) {

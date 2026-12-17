@@ -1,13 +1,43 @@
-import {lerUvtt,ajustarUvtt,tipoRaster,LIMITE_IMAGEM_DATA,LIMITE_ARQUIVO,LADO_MAX} from './mapas-formato.mjs?v=977';
+import {lerUvtt,ajustarUvtt,gradePeloNome,tipoRaster,LIMITE_IMAGEM_DATA,LIMITE_ARQUIVO,LADO_MAX} from './mapas-formato.mjs?v=120';
 const T=s=>window.FrontiersIdioma?.t(s)||s;
 const $=id=>document.getElementById(id);
 const dialog=$('mapas-importar'), input=$('mapas-arquivo'),drop=$('mapas-soltar'), form=$('mapas-form'), status=$('mapas-status');
 const mapName=$('mapas-nome'), size=$('mapas-grade'), sx=$('mapas-x'), sy=$('mapas-y'), grid=$('mapas-grade-visivel'), sight=$('mapas-visao'), cover=$('mapas-nevoa'), canvas=$('mapas-previa');
 const controls=[$('mapas-salvar'),$('mapas-abrir')];
-const board=$('mapas-prancheta'), measure=$('mapas-medir'), reset=$('mapas-zerar'), guide=$('mapas-guia');
+const board=$('mapas-prancheta'), measure=$('mapas-medir'), reset=$('mapas-zerar'), guide=$('mapas-guia'), restore=$('mapas-auto'), detectButton=$('mapas-detectar');
 const intro='Arraste a grade sobre o desenho ou use “Medir uma casa”.';
 let draft=null,busy=false,generation=0,entry=null,originRoom=null,locked=false,hint='';
-let marking=false, anchor=null, dragging=null;
+let marking=false, anchor=null, dragging=null, cancelScan=null;
+const detectedHint='Grade sugerida pelas linhas da imagem. Confira na prévia antes de abrir.';
+function stopScan() { if(cancelScan)cancelScan(); }
+function analyzeRaster(source) {
+  try{
+    const c=document.createElement('canvas'),k=Math.min(1,1152/Math.max(source.width,source.height));
+    c.width=Math.max(1,Math.round(source.width*k));c.height=Math.max(1,Math.round(source.height*k));
+    const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(source,0,0,c.width,c.height);
+    const raster=ctx.getImageData(0,0,c.width,c.height);
+    return new Promise(resolve=>{
+      let w=null,timer=null,done=false;
+      function finish(result){
+        if(done)return;done=true;clearTimeout(timer);w?.terminate();
+        if(cancelScan===cancel)cancelScan=null;
+        resolve(result);
+      }
+      function cancel(){finish(null);}
+      cancelScan=cancel;
+      try{
+        w=new Worker(new URL('./grade-visual-worker.mjs?v=120',import.meta.url),{type:'module'});
+        timer=setTimeout(cancel,2600);
+        w.onmessage=e=>finish(e.data);w.onerror=e=>{e.preventDefault();cancel();};
+        w.postMessage({raster,mapWidth:source.width,mapHeight:source.height},[raster.data.buffer]);
+      }catch{cancel();}
+    });
+  }catch{return Promise.resolve(null);}
+}
+function hintForAuto(a) {
+  return a.source==='image' ? T(detectedHint)+' '+a.gridSize+' px' :
+    T('Grade alinhada pelas dimensões no nome do arquivo.')+' '+a.cols+' × '+a.rows+' · '+a.gridSize+' px';
+}
 function mode(mark,next=intro){
   marking=mark;anchor=null;dragging=null;
   canvas.dataset.modo=locked?'':mark?'medir':'arrastar';
@@ -21,7 +51,7 @@ function coord(e){
 function fieldNumber(field,value){field.value=String(Math.round(value*100)/100);}
 function feedback(text){status.textContent=T(text);}
 function ready(){controls.forEach(b=>b.disabled=!draft||busy);input.disabled=busy;$('mapas-fechar').disabled=busy;}
-function clear(){draft=null;hint='';locked=false;mode(false);board.hidden=true;form.hidden=true;$('mapas-confirma').hidden=true;ready();}
+function clear(){stopScan();draft=null;hint='';locked=false;restore.hidden=true;detectButton.disabled=false;mode(false);board.hidden=true;form.hidden=true;$('mapas-confirma').hidden=true;ready();}
 function paraGrade(field, backup){return field.value!==''&&field.validity.valid?field.valueAsNumber:backup;}
 function desenhar(){
   if(!draft)return;
@@ -81,16 +111,29 @@ async function load(file){
       const packed=imageCanvas.toDataURL('image/webp',.92);
       if(packed.length>LIMITE_IMAGEM_DATA){if(trial===2)throw Error('Não deu para compactar o mapa. Exporte uma área menor.');continue;}
       if(now!==generation||!dialog.open)return;
-      const geo=uv?ajustarUvtt(uv,imageCanvas.width,imageCanvas.height):{gridSize:64,walls:[],doors:[]};
-      draft={image:packed,img:imageCanvas,...geo};locked=Boolean(uv);
+      let auto=null;
+      if(!uv){
+        const named=gradePeloNome(file.name,img.naturalWidth,img.naturalHeight,imageCanvas.width,imageCanvas.height);
+        if(named)auto={...named,source:'name'};
+        else {
+          feedback('Procurando linhas de grade…');
+          const visual=await analyzeRaster(imageCanvas);
+          if(now!==generation||!dialog.open)return;
+          if(visual)auto={...visual,source:'image'};
+        }
+      }
+      const geo=uv?ajustarUvtt(uv,imageCanvas.width,imageCanvas.height):{gridSize:auto?.gridSize??64,walls:[],doors:[]};
+      draft={image:packed,img:imageCanvas,...geo,auto};locked=Boolean(uv);
+      restore.hidden=!auto;
       mapName.value=file.name.replace(/\.[^.]*$/,'').slice(0,64)||T('Mapa importado');
-      size.value=geo.gridSize;sx.value=sy.value='0';grid.checked=true;
+      size.value=geo.gridSize;sx.value=geo.offsetX??auto?.offsetX??0;sy.value=geo.offsetY??auto?.offsetY??0;grid.checked=true;
       for(const field of [size,sx,sy])field.readOnly=locked;
       sight.checked=false;cover.checked=false;
-      hint=uv?geo.walls.length+' '+T('trecho(s) de parede e')+' '+geo.doors.length+' '+T('porta(s).')+' '+(uv.lights||uv.translucent?
+      hint=uv?T('Grade alinhada pelo arquivo UVTT.')+' '+geo.walls.length+' '+T('trecho(s) de parede e')+' '+geo.doors.length+' '+T('porta(s).')+' '+(uv.lights||uv.translucent?
         T('Luzes fixas e janelas sem bloqueio do UVTT ficam para ajustar na mesa.')+' ':'')+T('Use a visão dinâmica quando os jogadores já tiverem tokens.'):
-        'Ajuste a grade na prévia. PNG/WebP/JPG não trazem paredes ou portas automáticas.';
-      board.hidden=false;$('mapas-calibrar').hidden=locked;mode(false);form.hidden=false;$('mapas-confirma').hidden=false;desenhar();feedback(hint);ready();return;
+        auto ? hintForAuto(auto)
+          : T('Não encontrei uma grade confiável. Use “Medir uma casa” para alinhar.');
+      board.hidden=false;$('mapas-calibrar').hidden=locked;mode(false,auto?'Grade pronta. Confira na prévia ou ajuste se precisar.':intro);form.hidden=false;$('mapas-confirma').hidden=false;desenhar();feedback(hint);ready();return;
     }
   }catch(e){if(now===generation){clear();feedback(e.message||'Não consegui ler o arquivo.');}}
 }
@@ -117,6 +160,27 @@ measure.addEventListener('click',()=>{
   if(!draft||locked||busy)return;
   if(!marking)grid.checked=true;
   mode(!marking,!marking?'Clique no primeiro cruzamento de duas linhas no mapa.':intro);desenhar();
+});
+detectButton.addEventListener('click',async()=>{
+  const current=draft,now=generation;
+  if(!current||locked||busy||detectButton.disabled)return;
+  const original=[size.value,sx.value,sy.value,grid.checked];
+  detectButton.disabled=true;feedback('Procurando linhas de grade…');
+  const result=await analyzeRaster(current.img);
+  if(draft!==current||generation!==now||!dialog.open||busy){if(draft===current)detectButton.disabled=false;return;}
+  detectButton.disabled=false;
+  if(!result){feedback('Não encontrei uma grade confiável. Use “Medir uma casa” para alinhar.');return;}
+  current.auto={...result,source:'image'};hint=hintForAuto(current.auto);
+  restore.hidden=false;
+  if([size.value,sx.value,sy.value,grid.checked].some((value,i)=>value!==original[i])){
+    feedback('Grade encontrada. Use “Restaurar grade automática” se quiser aplicar.');
+  }else restore.click();
+});
+restore.addEventListener('click',()=>{
+  const a=draft?.auto;
+  if(!a||locked||busy)return;
+  fieldNumber(size,a.gridSize);fieldNumber(sx,a.offsetX);fieldNumber(sy,a.offsetY);grid.checked=true;
+  mode(false,'Grade pronta. Confira na prévia ou ajuste se precisar.');feedback(hint);desenhar();
 });
 reset.addEventListener('click',()=>{
   if(!draft||locked||busy)return;
@@ -158,12 +222,12 @@ form.addEventListener('submit',async e=>{
   e.preventDefault();
   if(!draft||busy||!App.isMaster()||App.roomCode()!==originRoom)return;
   const openNow=e.submitter?.id==='mapas-abrir';
-  busy=true;ready();feedback(openNow?'Abrindo a cena…':'Salvando a cena…');
+  stopScan();busy=true;ready();feedback(openNow?'Abrindo a cena…':'Salvando a cena…');
   try{
     await App.api('scene.importMap',{name:mapName.value.trim(),image:draft.image,
       grid:{size:paraGrade(size,64),offsetX:paraGrade(sx,0),offsetY:paraGrade(sy,0),visible:grid.checked},
       walls:draft.walls,doors:draft.doors,vision:sight.checked,fog:cover.checked,open:openNow});
-    App.toast(openNow?'Cena aberta para a mesa.':'Cena salva em Mais → Ferramentas do mestre → Cena → Cenas prontas.');
+    App.toast(T(openNow?'Cena aberta para a mesa.':'Cena salva em Mais → Preparar mesa → Cena → Cenas prontas.'));
     dialog.close();
   }catch(e){feedback(e.message||'Não consegui salvar a cena.');}
   finally{busy=false;ready();}

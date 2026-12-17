@@ -57,7 +57,7 @@ export function lerUvtt(raw) {
     if (p.closed===false) { translucent++; continue; }
     doors.push({...seg(a,b),open:p.open===true});
   }
-  return {image,ppg,size,walls,doors,translucent,lights:Array.isArray(raw.lights)?raw.lights.length:0};
+  return {image,ppg,size,origin,walls,doors,translucent,lights:Array.isArray(raw.lights)?raw.lights.length:0};
 }
 export function ajustarUvtt(uv,width,height){
   const dx=width/uv.size.x,dy=height/uv.size.y;
@@ -67,5 +67,23 @@ export function ajustarUvtt(uv,width,height){
   const doors=uv.doors.map(d=>({...seg(d),open:d.open}));
   if(doors.some(d=>Math.hypot(d.x2-d.x1,d.y2-d.y1)<12))
     throw Error('Uma porta ficou pequena demais para o Frontiers. Exporte o mapa em partes ou aumente a escala.');
-  return {gridSize:round((dx+dy)/2),walls:uv.walls.map(seg),doors};
+  const gridSize=round((dx+dy)/2);
+  const fase=n=>{const v=((-(n%1))%1+1)%1;return v<1e-10||1-v<1e-10?0:v;};
+  return {gridSize,offsetX:round(fase(uv.origin?.x||0)*gridSize),offsetY:round(fase(uv.origin?.y||0)*gridSize),
+    walls:uv.walls.map(seg),doors};
+}
+
+// Dungeon Scrawl includes the width and height in squares at the end of
+// raster export names. Confirm that both image axes give the same tile size;
+// a renamed, cropped or unrelated image must not silently get a bogus grid.
+export function gradePeloNome(name, sourceW, sourceH, packedW, packedH) {
+  const stem=String(name||'').replace(/\.(?:png|jpe?g|webp)$/i,'').replace(/\s+\(\d+\)$/,'');
+  const match=stem.match(/(?:^|[\s_\-(\[])([1-9]\d{0,2})\s*[x×]\s*([1-9]\d{0,2})(?:[\s)\]]*)$/i);
+  if(!match||![sourceW,sourceH,packedW,packedH].every(n=>finite(n)&&n>0))return null;
+  const cols=Number(match[1]),rows=Number(match[2]);
+  const fromOriginal=(sourceW+sourceH)/(cols+rows);
+  if(Math.abs(sourceW-cols*fromOriginal)>1||Math.abs(sourceH-rows*fromOriginal)>1)return null;
+  const n=(packedW+packedH)/(cols+rows);
+  if(n<8||n>512||Math.abs(packedW-cols*n)>1||Math.abs(packedH-rows*n)>1)return null;
+  return {gridSize:round(n),offsetX:0,offsetY:0,cols,rows};
 }

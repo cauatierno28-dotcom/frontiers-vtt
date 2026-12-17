@@ -35,7 +35,7 @@
     if (isFinite(av)) ambienceVolume = Math.min(1, Math.max(0, av));
   } catch (e) {}
   var hubSig = '';
-  var snap = false;
+  var snap = true, propSnap = false;
   var measureOn = false, measureShape = 'line', measureDraft = null, ruler = null;
   var selectedAreaId = null, areaDrag = null, presetArea = null; // {meters,label}
   var undoStack = [], undoing = false; // só ações próprias; rolagem/chat nunca entram
@@ -56,7 +56,13 @@
 
   var drawDraft = null, textDrag = null, erasing = false, textPoint = null;
   var pingEls = {};                             // authorId -> marcador
-  try { snap = localStorage.getItem('fvtt:snap') === '1'; } catch (e) {}
+  try {
+    var savedSnap = localStorage.getItem('fvtt:snap');
+    snap = savedSnap !== '0';
+    var savedPropSnap = localStorage.getItem('fvtt:prop-snap');
+    propSnap = savedPropSnap === null ? savedSnap === '1' : savedPropSnap === '1';
+    if (savedPropSnap === null) localStorage.setItem('fvtt:prop-snap',propSnap ? '1' : '0');
+  } catch (e) {}
   var followMaster = false, hubSearch = '', hubGroup = '', hubRole = 'player';
   var breathing = true; // preferência da pessoa (Mais > Mesa); padrão ligado, bem sutil
   try { breathing = localStorage.getItem('fvtt:breathing') !== '0'; } catch (e) {}
@@ -240,7 +246,7 @@
      Suavizacao: pan/pinca/zoom coalescem em 1 applyView por frame (rAF),
      token/prop/ping se movem por transform (sem layout) e movimento
      remoto interpola entre os ecos do servidor (~160ms) em vez de pular. */
-  var viewRAF = null, fogLightRAF = null, animRAF = null;
+  var viewRAF = null, fogLightRAF = null, animRAF = null, lastAreaScale = null;
   function scheduleView() {
     if (viewRAF) return;
     viewRAF = requestAnimationFrame(function () { viewRAF = null; applyView(); });
@@ -330,7 +336,11 @@
     drawFog();
     drawLight();
     renderCompass();
-    if (typeof renderAreas === 'function') renderAreas();
+    // Pan translates the existing world SVG. Its labels only need resizing on zoom.
+    if (lastAreaScale !== view.scale) {
+      lastAreaScale = view.scale;
+      renderAreas();
+    }
   }
   function fitView(usePortrait) {
     if (viewRAF) { cancelAnimationFrame(viewRAF); viewRAF = null; }
@@ -340,14 +350,17 @@
     var box = {left:0, top:0, width:r.width, height:r.height};
     // On portrait, frame the playable area between the real header and footer.
     // Keep the original world dimensions and uniform transform for grid, tokens,
-    // fog and synced camera. "Mapa todo" still uses contain, not this cover.
+    // fog and synced camera. A blank grid fills the play area; an imported
+    // drawing opens in full so neither edge of the scene is cut off.
     if (usePortrait === true && window.matchMedia('(max-width:680px) and (orientation:portrait)').matches) {
       var top = $('#table-top').getBoundingClientRect(), bottom = $('#main-nav').getBoundingClientRect();
       box.top = Math.max(0, Math.min(r.height, top.bottom - r.top));
       var floor = bottom.height ? Math.min(r.height,bottom.top-r.top) : r.height;
       box.height = Math.max(1, floor-box.top);
       if (box.height > r.height*.25) {
-        view.scale = Math.max(view.scale, Math.min(3.5, Math.max(box.width/world.w,box.height/world.h)));
+        view.scale = mapImg
+          ? Math.min(3.5,Math.min(box.width/world.w,box.height/world.h)*.98)
+          : Math.max(view.scale, Math.min(3.5, Math.max(box.width/world.w,box.height/world.h)));
       } else {box.top=0;box.height=r.height;}
     }
     view.x = box.left + (box.width - world.w * view.scale) / 2;
@@ -491,6 +504,20 @@
       if (t > 0.01 && t < best && u >= 0 && u <= 1) best = t;
     }
     return best;
+  }
+  // World geometry does not change when the camera moves. Invalidate on
+  // walls/doors changes (sightGeometry supplies a new blockers array), and
+  // key by exact origin and range so this never reuses a stale sight mask.
+  var visibilityCacheWalls = null, visibilityCache = new Map();
+  function cachedVisibilityPolygon(o, segs, radius) {
+    if (segs !== visibilityCacheWalls) { visibilityCacheWalls = segs; visibilityCache.clear(); }
+    var key = o.x + ':' + o.y + ':' + radius;
+    var cached = visibilityCache.get(key);
+    if (cached) return cached;
+    var poly = visibilityPolygon(o, segs, radius);
+    if (visibilityCache.size >= 160) visibilityCache.delete(visibilityCache.keys().next().value);
+    visibilityCache.set(key, poly);
+    return poly;
   }
   function visibilityPolygon(o, segs, radius) {
     var angles = [];
@@ -968,14 +995,16 @@
     ctx.globalCompositeOperation = 'destination-out';
     origins.forEach(function (t) {
       var radius = t.range || (t.luz ? Math.max(alcanceLuz(t.luz), grid().size * 1.5) : radiusPadrao);
-      var poly = visibilityPolygon(t, segs, radius);
+      var cx = view.x + t.x * view.scale, cy = view.y + t.y * view.scale;
+      var rr = radius * view.scale;
+      if (cx + rr < -2 || cy + rr < -2 || cx - rr > r.width + 2 || cy - rr > r.height + 2) return;
+      var poly = cachedVisibilityPolygon(t, segs, radius);
       ctx.beginPath();
       poly.forEach(function (p, i) {
         var sx = view.x + p.x * view.scale, sy = view.y + p.y * view.scale;
         if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
       });
       ctx.closePath();
-      var cx = view.x + t.x * view.scale, cy = view.y + t.y * view.scale;
       if (t.luz && t.luz.angle < 360) { // cone da lanterna recorta a visão
         ctx.save();
         ctx.beginPath();
@@ -1022,7 +1051,7 @@
     var economia = crowdedLightScreen.matches && luzes.length >= 6;
     // This is a cosmetic light canvas, not the fog/visibility mask.
     var dpr = Math.min(window.devicePixelRatio || 1, economia ? 1 : 1.5);
-    var semMovimento = economia || reducedMotion();
+    var semMovimento = economia || reducedMotion() || stage.classList.contains('panning');
     var key = null;
     if(!luzes.length || semMovimento){
       if(lightRAF){cancelAnimationFrame(lightRAF);lightRAF=null;}
@@ -1053,7 +1082,7 @@
       var raioTela = raio * view.scale;
       // Offscreen circles cannot affect the current pixels or their occlusion.
       if(cx+raioTela<-3||cy+raioTela<-3||cx-raioTela>r.width+3||cy-raioTela>r.height+3)return;
-      var poly = segs.length ? visibilityPolygon(luz, segs, raio) : null;
+      var poly = segs.length ? (semMovimento ? cachedVisibilityPolygon(luz, segs, raio) : visibilityPolygon(luz, segs, raio)) : null;
       function caminho() {
         ctx.beginPath();
         if (poly) {
@@ -1128,9 +1157,22 @@
              'névoa': 'fog', clouds: 'fog', nuvens: 'fog', night: 'night', noite: 'night',
              none: 'none', nenhum: 'none', limpo: 'none' }[k] || 'none';
   }
+  var systemReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  var liteTable = false;
+  try {liteTable=localStorage.getItem('fvtt:table-lite')==='1';}catch(e){}
   function reducedMotion() {
-    return !!(window.matchMedia &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    return liteTable || systemReducedMotion.matches;
+  }
+  function paintLiteTable() {
+    document.documentElement.toggleAttribute('data-table-lite',liteTable);
+    var b=$('#table-lite');
+    if(b)b.setAttribute('aria-pressed',String(liteTable));
+  }
+  function setLiteTable(on) {
+    liteTable=on;paintLiteTable();
+    if (!App.state() || $('#table').hidden) return;
+    // Only client-side visuals. Keep fog, lights, token state and dice active.
+    drawLight();setWeather(normWeather(S().weather),true);renderTokens();
   }
   function flakeSprite(variante) { // cristal de neve: 6 braços com raminhos
     var c = document.createElement('canvas'); c.width = c.height = 64;
@@ -1441,7 +1483,7 @@
         el._breath = true;
       }
       el.classList.toggle('breathing',
-        breathing && !caido && !(dragging && dragging.id === t.id));
+        breathing && !liteTable && !caido && !(dragging && dragging.id === t.id));
       var luz = lightOf(t);
       el.classList.toggle('lit', !!(luz && luz.on));
       var sig = (t.name || '') + '|' + (t.image || '') + '|' + size + '|' +
@@ -1542,20 +1584,27 @@
     var d = dragging, el = tokenEls[d.id], t = currentToken(d.id);
     dragging = null;
     if (el) {
-      el.classList.remove('dragging');
+      el.classList.remove('dragging','grid-snapped');
       placeEl(el, t ? t.x : d.prevX, t ? t.y : d.prevY);
       if (el.hasPointerCapture(d.pointer)) el.releasePointerCapture(d.pointer);
     }
     scheduleFogLight();
     return true;
   }
-  function tokenDestination(x, y) {
-    if (snap && grid().visible) {
-      var g = grid();
-      x = Math.round((x - g.offsetX) / g.size) * g.size + g.offsetX;
-      y = Math.round((y - g.offsetY) / g.size) * g.size + g.offsetY;
+  function tokenDestination(x, y, t, free) {
+    var g = grid();
+    if (snap && !free && g.size > 0) {
+      // x/y are the CENTRE of the token. A whole 2×2 or 4×4 token
+      // straddles a grid intersection, other tokens centre in one square.
+      var cells = t ? tokenSize(t) / g.size : 1;
+      var whole = Math.round(cells);
+      var inset = whole >= 2 && Math.abs(cells - whole) < .011 && whole % 2 === 0 ? 0 : g.size / 2;
+      var ax = g.offsetX + inset, ay = g.offsetY + inset;
+      x = Math.round((x - ax) / g.size) * g.size + ax;
+      y = Math.round((y - ay) / g.size) * g.size + ay;
+      return {x:Math.round(x*1000)/1000,y:Math.round(y*1000)/1000};
     }
-    return { x: Math.round(x), y: Math.round(y) };
+    return {x:Math.round(x),y:Math.round(y)};
   }
   function commitTokenMove(id, target, before, nome) {
     if (target.x === before.x && target.y === before.y) return;
@@ -1605,9 +1654,10 @@
       if (!dragging || dragging.id !== t.id || dragging.pointer !== ev.pointerId) return;
       if (!dragging.moved && Math.hypot(ev.clientX - dragging.sx, ev.clientY - dragging.sy) < (ev.pointerType==='touch'?9:4)) return;
       var p = screenToWorld(ev.clientX, ev.clientY);
-      var target = tokenDestination(p.x + dragging.dx, p.y + dragging.dy);
+      var target = tokenDestination(p.x + dragging.dx, p.y + dragging.dy, currentToken(t.id), ev.altKey);
       var x = target.x, y = target.y;
       dragging.x = x; dragging.y = y; dragging.moved = true;
+      el.classList.toggle('grid-snapped',snap&&!ev.altKey);
       el._anim = null; placeEl(el, x, y);
       scheduleFogLight();
     });
@@ -1615,9 +1665,9 @@
       if (!dragging || dragging.id !== t.id || dragging.pointer !== ev.pointerId) return;
       if (ev.type !== 'pointerup') { cancelTokenDrag(); return; }
       var d = dragging; dragging = null;
-      el.classList.remove('dragging');
+      el.classList.remove('dragging','grid-snapped');
       if (d.moved) commitTokenMove(t.id, {x:d.x,y:d.y},
-        {x:Math.round(d.prevX),y:Math.round(d.prevY)}, d.nome);
+        {x:d.prevX,y:d.prevY}, d.nome);
     }
     el.addEventListener('pointerup', endDrag);
     el.addEventListener('pointercancel', endDrag);
@@ -2123,7 +2173,7 @@
       if (!propDragging || propDragging.id !== prop.id || propDragging.pointer!==ev.pointerId) return;
       var p = screenToWorld(ev.clientX, ev.clientY);
       var x = p.x + propDragging.dx, y = p.y + propDragging.dy;
-      if (snap && grid().visible) {
+      if (propSnap && grid().visible) {
         var g = grid();
         x = Math.round((x - g.offsetX) / g.size) * g.size + g.offsetX;
         y = Math.round((y - g.offsetY) / g.size) * g.size + g.offsetY;
@@ -2532,6 +2582,7 @@
     control.setAttribute('aria-expanded', String(selected === which));
   }
   function openDrawer(which, trigger) { // uma gaveta por vez
+    if (which) closeBoardTools();
     if (which && vfxAim) cancelarMiraVfx();
     var previous = openedDrawer ? $('#drawer-' + openedDrawer) : null;
     var returnFocus = !which && previous && previous.contains(document.activeElement);
@@ -5210,6 +5261,7 @@
     return html + '</section>';
   }
   function wirePlugins() {
+    window.FrontiersPluginPresetsUI?.mount($('#hub-plugins-heading'), PLUGIN_INFO);
     on('hub-plugins-all', 'click', async function (ev) {
       var btn = ev.currentTarget;
       btn.disabled = true;
@@ -6566,7 +6618,7 @@
       }).join('') + '</section>';
 
     html += '<section class="hub-section"><h3>Mesa</h3>' +
-      switchRow('hub-snap', 'Encaixar token na grade', 'Ao arrastar, o token gruda nas casas', snap) +
+      switchRow('hub-snap', UI('Encaixar token na grade'), UI('Centraliza na casa mesmo com as linhas escondidas. Segure Alt para mover livre.'), snap) +
       switchRow('hub-breathing', 'Tokens respirando', 'Animação leve de personagem vivo; só na sua tela', breathing) +
       switchRow('hub-weather-screen', 'Clima na minha tela', 'Chuva, neve, névoa e noite que o mestre ligar; só na sua tela', weatherOn) +
       '<label>Volume da música<input id="hub-music-volume" type="range" min="0" max="100" value="' +
@@ -6678,11 +6730,12 @@
     drawer.dataset.hubView = hubRole;
     $('#hub-role-switch').hidden = !master;
     $('#hub-role-switch').setAttribute('aria-label', window.FrontiersIdioma.lang() === 'en' ? 'Tool groups' : 'Grupos de ferramentas');
-    $('#hub-role-player').textContent = window.FrontiersIdioma.lang() === 'en' ? 'For everyone' : 'Para todos';
-    $('#hub-role-master').textContent = window.FrontiersIdioma.lang() === 'en' ? 'GM tools' : 'Ferramentas do mestre';
+    $('#hub-role-player').textContent = UI('Jogar');
+    $('#hub-role-master').textContent = UI('Preparar mesa');
     $('#hub-role-player').setAttribute('aria-pressed', String(!manage));
     $('#hub-role-master').setAttribute('aria-pressed', String(manage));
     $('#nav-plugins').hidden = !master || !manage;
+    $('#table-preferences').hidden = manage;
   }
   // Role scope is separate from the category filter; changes no action permissions.
   function hubForMaster(sec) {
@@ -6706,7 +6759,9 @@
     var T = window.FrontiersIdioma.t;
     busca.placeholder = hubRole === 'master' ? (window.FrontiersIdioma.lang() === 'en' ? '🔎 Search GM tools…' : '🔎 Buscar ferramentas do mestre…') : T('🔎 Buscar no Mais…'); busca.value = hubSearch;
     busca.setAttribute('aria-label', hubRole === 'master' ? busca.placeholder.slice(3) : T('Buscar no menu Mais'));
-    box.insertBefore(busca, box.firstChild);
+    var intro = document.createElement('p'); intro.className = 'hub-view-intro';
+    intro.textContent = T(hubRole === 'master' ? 'Organize cenas, mapa, tokens e plugins.' : 'Consulte a mesa sem abrir os controles do mestre.');
+    box.prepend(intro,busca);
     // Scope mixed sections without rebuilding their forms or duplicating IDs.
     if (isMaster()) {
       var sharedEdits = [
@@ -6773,21 +6828,20 @@
       });
       tabs.appendChild(b);
     });
-    var mais = window.FrontiersMais?.prepare(tabs, filtrar, function () {
-      hubGroup = ''; busca.value = hubSearch = ''; filtrar();
-    });
+    var mais = window.FrontiersMais?.prepare(tabs);
     function simples(s) { return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
     function filtrar() {
       var q = simples(hubSearch.trim());
-      mais?.sync(hubGroup);
       $$('.hub-tabs button', box).forEach(function (b) {
         b.setAttribute('aria-pressed', String(b.dataset.grupo === hubGroup));
       });
       sections.forEach(function (sec) {
         var grupo = HUB_GROUPS[grupoDe(sec)];
         sec.hidden = (!!hubGroup && hubGroup !== (grupo ? grupo[0] : 'Outros')) ||
-          (!!q && simples(sec.textContent).indexOf(q) < 0) || Boolean(hubRole !== 'master' && mais?.hides(sec, hubGroup, q));
+          (!!q && simples(sec.textContent).indexOf(q) < 0) || Boolean(mais?.hides(sec, hubGroup, q, hubRole));
       });
+      var empty = box.querySelector('.hub-empty-results');
+      if (empty) empty.hidden = sections.some(function (sec) { return !sec.hidden; });
       $$('.hub-group', box).forEach(function (head) {
         var n = head.nextElementSibling, algum = false;
         while (n && !n.classList.contains('hub-group')) {
@@ -6797,6 +6851,9 @@
         head.hidden = !algum;
       });
     }
+    var empty = document.createElement('p'); empty.className = 'muted hub-empty-results';
+    empty.setAttribute('role','status'); empty.textContent = T('Nenhuma ferramenta encontrada.');
+    box.append(empty);
     busca.addEventListener('input', function () { hubSearch = busca.value; hubGroup = ''; filtrar(); });
     filtrar();
   }
@@ -7044,10 +7101,10 @@
       var name = (($('#hub-npc-name') || {}).value || '').trim() || 'NPC';
       var hpMax = Math.max(1, Math.min(9999, +($('#hub-npc-hp') || {}).value || 10));
       var phrase = (($('#hub-npc-phrase') || {}).value || '').trim();
-      var c = centerWorld();
+      var c = centerWorld(), xy = tokenDestination(c.x,c.y);
       try {
         var criado = await App.api('token.add', {
-          name: name, x: Math.round(c.x), y: Math.round(c.y), size: grid().size,
+          name: name, x: xy.x, y: xy.y, size: 1,
           layer: activeLayer, ownerId: null, npcPhrase: phrase || null,
           npcPhraseVisible: !!($('#hub-npc-phrase-visible') || {}).checked,
           hp: { current: hpMax, max: hpMax, visible: true }
@@ -7069,10 +7126,10 @@
     });
     on('hub-token-add', 'click', async function () {
       var name = ($('#hub-token-name').value || '').trim() || (isMaster() ? 'Token' : (me().name || 'Personagem'));
-      var c = centerWorld();
+      var c = centerWorld(), xy = tokenDestination(c.x,c.y);
       var payload = {
-        name: name, x: Math.round(c.x), y: Math.round(c.y),
-        size: grid().size, image: pendingTokenPhoto || null,
+        name: name, x: xy.x, y: xy.y,
+        size: 1, image: pendingTokenPhoto || null,
         layer: isMaster() ? activeLayer : 'tokens',
         ownerId: isMaster() ? (($('#hub-token-owner') || {}).value || null) : me().id
       };
@@ -7466,6 +7523,37 @@
       action(ev);
     });
   }
+  var boardGroup = null;
+  function closeBoardTools(restoreFocus) {
+    if (!boardGroup) return false;
+    var trigger = boardGroup.querySelector('.board-group-toggle');
+    boardGroup.classList.remove('board-tools-open');
+    trigger.setAttribute('aria-expanded','false');
+    boardGroup = null;
+    if (restoreFocus) trigger.focus({preventScroll:true});
+    return true;
+  }
+  function wireBoardTools() {
+    document.body.classList.add('board-tools-ready');
+    $$('[data-board-tools]').forEach(function (group) {
+      var trigger = group.querySelector('.board-group-toggle');
+      trigger.addEventListener('click',function () {
+        if (boardGroup===group) { closeBoardTools(); return; }
+        closeBoardTools();
+        if (openedDrawer) openDrawer(null);
+        boardGroup=group;group.classList.add('board-tools-open');
+        trigger.setAttribute('aria-expanded','true');
+      });
+      group.addEventListener('click',function (ev) {
+        var btn=ev.target.closest('.icon-btn');
+        if (!btn || btn.matches('#zoom-in,#zoom-out')) return;
+        closeBoardTools(group.contains(document.activeElement));
+      });
+    });
+    document.addEventListener('pointerdown',function (ev) {
+      if (boardGroup && !ev.target.closest('[data-board-tools]')) closeBoardTools();
+    },true);
+  }
   function wireStage() {
     var stage = $('#stage'), pointers = {}, pinch = null, panStart = null, tapStart = null;
     // Ao fechar/abrir uma gaveta no pointerup, o clique de compatibilidade
@@ -7493,7 +7581,7 @@
     document.addEventListener('keyup',function(ev){if(ev.code==='Space')spaceCamera=false;},true);
     window.addEventListener('blur',function(){spaceCamera=false;mousePan=null;stage.classList.remove('panning');});
     stage.addEventListener('pointerdown',function(ev){
-      if(ev.pointerType==='touch' || mousePan || !(ev.button===1 || (ev.button===0 && (spaceCamera||cameraOnly))) ||
+      if(ev.pointerType==='touch' || mousePan || !(ev.button===1 || ev.button===2 || (ev.button===0 && (spaceCamera||cameraOnly))) ||
         !panAllowedTarget(ev.target))return;
       ev.preventDefault();ev.stopImmediatePropagation();cancelStageEdit();
       mousePan={id:ev.pointerId,x:ev.clientX,y:ev.clientY,vx:view.x,vy:view.y};
@@ -7507,10 +7595,17 @@
     },true);
     function finishMousePan(ev){
       if(!mousePan||mousePan.id!==ev.pointerId)return;
-      mousePan=null;stage.classList.remove('panning');ev.stopImmediatePropagation();
+      mousePan=null;stage.classList.remove('panning');scheduleView();ev.stopImmediatePropagation();
     }
     stage.addEventListener('pointerup',finishMousePan,true);
     stage.addEventListener('pointercancel',finishMousePan,true);
+    stage.addEventListener('contextmenu',function(ev){if(panAllowedTarget(ev.target))ev.preventDefault();});
+    // Chromium may start a native image/selection drag even with pointer
+    // capture. That dispatches pointercancel and strands the map mid-gesture.
+    // This only prevents drags originating in the stage, not file drops.
+    stage.addEventListener('dragstart',function(ev){
+      if(panAllowedTarget(ev.target))ev.preventDefault();
+    });
     stage.addEventListener('lostpointercapture',finishMousePan,true); 
     function cameraMode(on){
       cameraOnly=on;
@@ -7521,7 +7616,7 @@
       cameraMode(!cameraOnly);
       App.toast(cameraOnly?'Só navegar: o toque move a câmera, sem editar o mapa.':'Toque no mapa para voltar a interagir.');
     });
-    $('#measure-box').addEventListener('click',function(){cameraMode(false);});
+    $('#measure-box').addEventListener('click',function(ev){if(ev.target.closest('.icon-btn'))cameraMode(false);});
     $('#nav-map').addEventListener('click',function(){cameraMode(false);});
     wireTouchControl($('#touch-clean'),function(){
       openDrawer(null);setTapMove(null);cancelTokenDrag();cancelarMiraVfx();
@@ -7599,7 +7694,7 @@
       var ids=Object.keys(touchPoints);
       if(!cameraGesture&&!cameraOnly&&ids.length<2)return;
       ev.stopImmediatePropagation();
-      if(!cameraGesture){cameraGesture=true;cancelStageEdit();ids.forEach(captureTouch);}
+      if(!cameraGesture){cameraGesture=true;cancelStageEdit();stage.classList.add('panning');ids.forEach(captureTouch);}
       else captureTouch(ev.pointerId);
       touchAnchor=touchFrame();
     },true);
@@ -7624,6 +7719,7 @@
       if(!cameraGesture)return;
       touchAnchor=touchFrame();
       cameraGesture=!!touchAnchor;
+      if (!cameraGesture) { stage.classList.remove('panning'); scheduleView(); }
       ev.stopPropagation(); // o dedo que sobra nunca vira toque de edição
     }
     window.addEventListener('pointerup',finishTouch,true);
@@ -7636,7 +7732,8 @@
     });
     stage.addEventListener('pointerdown', function (ev) {
       // Controles no palco precisam receber pointerup/click, sem captura do mapa.
-      if (ev.target.closest('#empty-map-actions') || ev.button !== 0) return;
+      if (!panAllowedTarget(ev.target) || ev.button !== 0) return;
+      if (ev.pointerType !== 'touch') ev.preventDefault();
       if (vfxAim) {
         if(vfxAim.pointer!==null)return;
         ev.preventDefault();
@@ -7690,7 +7787,7 @@
         tapStart = { x: ev.clientX, y: ev.clientY, t: Date.now(), token: tokenTap };
         stage.classList.add('panning');
         // segurar no mapa (sem o modo apontar) também pinga, estilo Pointer
-        if (tool === 'move' && !measureOn && !drawOn && !fogOn && !tapMoveId && !tokenTap) {
+        if (ev.pointerType === 'touch' && tool === 'move' && !measureOn && !drawOn && !fogOn && !tapMoveId && !tokenTap) {
           longPing = false;
           clearTimeout(longTimer);
           longTimer = setTimeout(function () {
@@ -7723,9 +7820,12 @@
       if (pingDrag && pointers[ev.pointerId]) {
         enviarPing(screenToWorld(ev.clientX, ev.clientY));
       }
-      if (tapStart && Math.hypot(ev.clientX - tapStart.x, ev.clientY - tapStart.y) > 9) {
+      var slop = ev.pointerType === 'touch' ? 9 : 4;
+      if (tapStart && (panStart || tapStart.token) && pointers[ev.pointerId] &&
+          Math.hypot(ev.clientX - tapStart.x, ev.clientY - tapStart.y) >= slop) {
         clearTimeout(longTimer);
-        if(tapStart.token){try{stage.setPointerCapture(ev.pointerId);}catch(_){} tapStart=null;}
+        if(tapStart.token){try{stage.setPointerCapture(ev.pointerId);}catch(_){}}
+        tapStart=null;
       }
       if (drawDraft && pointers[ev.pointerId]) {
         var dp = screenToWorld(ev.clientX, ev.clientY);
@@ -7754,6 +7854,8 @@
         pinch = { d: Math.max(1, d), cx: (pts[0].x + pts[1].x) / 2, cy: (pts[0].y + pts[1].y) / 2 };
         scheduleView();
       } else if (panStart && tool === 'move' && !measureOn && !pingOn && !drawOn && (!fogOn || fogPreview)) {
+        if (!panStart.moved && Math.hypot(ev.clientX - panStart.x, ev.clientY - panStart.y) < slop) return;
+        panStart.moved = true;
         view.x = panStart.vx + (ev.clientX - panStart.x);
         view.y = panStart.vy + (ev.clientY - panStart.y);
         var agoraPan = performance.now(), dtPan = agoraPan - panStart.pt;
@@ -7811,22 +7913,24 @@
       if (measureDraft && ev.type === 'pointercancel') measureDraft = null;
       var wasTap = tapStart && Date.now() - tapStart.t < 400 &&
         Math.hypot(ev.clientX - tapStart.x, ev.clientY - tapStart.y) < 9;
-      var velocidadePan = panStart && ev.type === 'pointerup' &&
+      var velocidadePan = panStart && panStart.moved && ev.pointerType === 'touch' && ev.type === 'pointerup' &&
         performance.now() - panStart.pt < 90 &&
         Math.hypot(panStart.velX, panStart.velY) > 0.25
         ? { x: panStart.velX, y: panStart.velY } : null;
+      var wasMoving = !!panStart;
       delete pointers[ev.pointerId];
       if (Object.keys(pointers).length < 2) pinch = null;
       if (!Object.keys(pointers).length) {
         panStart = null; stage.classList.remove('panning');
         if (velocidadePan) { panVel = velocidadePan; deslizarPan(); }
+        if (wasMoving) scheduleView();
       }
       if (wasTap && ev.type === 'pointerup' && !drawOn) {
         if (tapMoveId && tool === 'move' && !measureOn && !fogOn && !pingOn) {
           var t = currentToken(tapMoveId), p = screenToWorld(ev.clientX, ev.clientY);
           setTapMove(null);
-          if (t && canMove(t)) commitTokenMove(t.id, tokenDestination(p.x,p.y),
-            {x:Math.round(t.x),y:Math.round(t.y)}, t.name || 'token');
+          if (t && canMove(t)) commitTokenMove(t.id, tokenDestination(p.x,p.y,t,ev.altKey),
+            {x:t.x,y:t.y}, t.name || 'token');
           return;
         }
         if (tapStart.token && currentToken(tapStart.token)) select(tapStart.token);
@@ -7862,6 +7966,7 @@
       }
       if (ev.key === 'Escape') {
         if (ev.defaultPrevented || document.querySelector('dialog[open], .fch-gaveta.aberta')) return;
+        if (closeBoardTools(true)) {ev.preventDefault();return;}
         if (vfxAim) {cancelarMiraVfx();ev.preventDefault();return;}
         if (fogDraft) { cancelarRascunhoNevoa(); ev.preventDefault(); return; }
         if (cancelTokenDrag()) { ev.preventDefault(); return; }
@@ -7950,6 +8055,7 @@
       var boardKey = state.code + ':' + (state.boardEpoch || '');
       if (boardKeyLocal !== null && boardKeyLocal !== boardKey) {
         var mesmaMesa=boardKeyLocal.split(':')[0]===state.code;
+        if (!mesmaMesa) closeBoardTools();
         if(mesmaMesa&&(!state.curtain||isMaster())){
           pulsoMesa(document.querySelector('.mesa-moldura'),'cena');
           cartelaMesa('cena','Cena atualizada','Montagem da mesa');
@@ -8403,6 +8509,15 @@
 
     setInterval(renderTurnTimer, 500); // contagem discreta, sem redesenhar a gaveta
     wireStage();
+    wireBoardTools();
+    paintLiteTable();
+    on('table-lite','click',function(){
+      try {localStorage.setItem('fvtt:table-lite',liteTable?'0':'1');}catch(e){}
+      setLiteTable(!liteTable);
+    });
+    window.addEventListener('storage',function(e){
+      if(e.key==='fvtt:table-lite'||e.key===null)setLiteTable(e.newValue==='1');
+    });
     wireMeasure();
     wirePing();
     wireDraw();
@@ -8464,7 +8579,7 @@
     render();
   }
 
-  window.Mesa = { mount: mount, fit: fitView, placement:function(){
+  window.Mesa = { mount: mount, fit: fitView, atlasCloseDrawers:function(){openDrawer(null);}, placement:function(){
     var point = centerWorld();
     return {x:point.x,y:point.y,maxX:world.w,maxY:world.h};
   } };

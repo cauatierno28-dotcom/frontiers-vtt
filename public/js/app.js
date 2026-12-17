@@ -106,7 +106,7 @@
     // Only confirm writes with the server's persisted revision. Never replay
     // an unconfirmed action automatically: it might already have succeeded.
     var receiptSession = session;
-    var trackSave = /^(?:map|walls|door|vision|fog|scene|sheet|token|initiative|journal|calendar|handout|secret|clock|combat|bestiary|macro|ability|trilha)\.|^(?:chat|roll|campaign\.import|master\.(?:recap\.save|session\.plan|clue\.share))$/.test(type);
+    var trackSave = /^(?:map|walls|door|vision|fog|scene|atlas|sheet|token|initiative|journal|calendar|handout|secret|clock|combat|bestiary|macro|ability|trilha)\.|^(?:chat|roll|campaign\.import|master\.(?:recap\.save|session\.plan|clue\.share))$/.test(type);
     function receipt(phase) {
       if (trackSave && receiptSession === session)
         window.dispatchEvent(new CustomEvent('frontiers:save-status',{
@@ -582,6 +582,7 @@
         if ('map' in d) patch.map = d.map;
         if ('fog' in d) patch.fog = d.fog;
         if ('fogScene' in d) patch.fogScene = d.fogScene;
+        if ('atlas' in d) patch.atlas = d.atlas;
         if ('powersScene' in d && d.powersScene !== state.powersScene) { patch.powersScene = d.powersScene; patch.powersActive = []; }
         if (Array.isArray(d.vfxPins)) patch.vfxPins = d.vfxPins;
         if (Array.isArray(d.handouts)) patch.handouts = d.handouts;
@@ -793,6 +794,13 @@
         listeners.slice().forEach(function (fn) { try { fn(state, 'drawings'); } catch (e) {} });
       } catch (e) {}
     });
+    es.addEventListener('atlas.notes', function (ev) {
+      try {
+        var d = JSON.parse(ev.data);
+        if (!state || !d?.atlas || d.revision < state.revision) return;
+        setState(Object.assign({},state,{atlas:d.atlas,revision:d.revision}),'atlas');
+      } catch (_) {}
+    });
     es.addEventListener('map.set', function (ev) {
       try {
         var d = JSON.parse(ev.data);
@@ -800,6 +808,7 @@
         state = Object.assign({}, state, { map: d.map,
           ...(d.fog ? { fog: d.fog } : {}),
           ...('fogScene' in d ? { fogScene: d.fogScene } : {}),
+          ...('atlas' in d ? { atlas: d.atlas } : {}),
           ...('powersScene' in d && d.powersScene !== state.powersScene ? { powersScene: d.powersScene, powersActive: [] } : {}),
           vfxPins: Array.isArray(d.vfxPins) ? d.vfxPins : state.vfxPins,
           revision: d.revision != null ? d.revision : state.revision });
@@ -1350,6 +1359,10 @@
   };
 
   wireHome();
-  route();
+  // A warm /state response can beat the deferred table scripts on
+  // reconnect. Wait for the board controls before opening a saved room.
+  if (document.readyState !== 'complete') {
+    document.addEventListener('DOMContentLoaded',route,{once:true});
+  } else route();
   loadAccount();
 })();

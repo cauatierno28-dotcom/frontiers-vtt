@@ -18,14 +18,14 @@
 <link rel="stylesheet" href="/css/mesa-mestria.css?v=109">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/art/selo-frontiers.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/css/app.css?v=116">
+<link rel="stylesheet" href="/css/app.css?v=120">
 <link rel="stylesheet" href="/css/atalhos.css?v=1">
 <link rel="stylesheet" href="/css/fog-tools.css?v=115">
 <link rel="stylesheet" href="/css/mapas-importar.css?v=977">
 <link rel="stylesheet" href="/css/scrawl-painel.css?v=977">
 <link rel="stylesheet" href="/css/vfx-moldes.css?v=3">
 <link rel="stylesheet" href="/css/poderes.css?v=4">
-<link rel="stylesheet" href="/css/estudio-vtt.css?v=112">
+<link rel="stylesheet" href="/css/estudio-vtt.css?v=120">
 <link rel="stylesheet" href="/css/perfil.css?v=981">
 <link rel="stylesheet" href="/css/mobile.css?v=99">
 <link rel="stylesheet" href="/css/ficha.css?v=110">
@@ -39,15 +39,18 @@
 <link rel="stylesheet" href="/css/frontiers-105.css?v=106">
 <link rel="stylesheet" href="/css/mesa-fluxo.css?v=109">
 <link rel="stylesheet" href="/css/comunidade.css?v=106">
-<script src="/js/idioma.js?v=116" defer></script>
-<script src="/js/horizonte-luz.js?v=116" defer></script>
+<script src="/js/idioma.js?v=120" defer></script>
+<script src="/js/horizonte-luz.js?v=120" defer></script>
 <link rel="stylesheet" href="/css/documentos-pdf.css?v=111">
 <link rel="stylesheet" href="/css/mesa-preparo.css?v=109">
 <link rel="stylesheet" href="/css/backup-portatil.css?v=109">
 <link rel="stylesheet" href="/css/mais-essencial.css?v=115">
-<link rel="stylesheet" href="/css/mesa-mobile-110.css?v=116">
+<link rel="stylesheet" href="/css/mesa-mobile-110.css?v=120">
+<link rel="stylesheet" href="/css/mesa-organizada.css?v=120">
 <link rel="stylesheet" href="/css/toque-dicas.css?v=113">
 <link rel="stylesheet" href="/css/primeiros-passos.css?v=112">
+<link rel="stylesheet" href="/css/plugins-presets.css?v=120">
+<link rel="stylesheet" href="/css/atlas-notes.css?v=120">
 </head>
 <body>
 
@@ -322,7 +325,12 @@
   <button type="button" id="combat-bar" hidden aria-label="Ordem de combate"></button>
   <button type="button" id="live-exit" hidden>✕ Sair da tela limpa</button>
   <!-- zoom -->
-  <div id="zoom-box" aria-label="Controles do mapa">
+  <div id="zoom-box" role="group" aria-label="Câmera do mapa" data-board-tools="">
+    <button type="button" class="board-group-toggle" id="board-view" aria-expanded="false" aria-controls="zoom-box-tools">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/><circle cx="12" cy="12" r="3"/></svg>
+      <span>Câmera</span><span class="board-group-caret" aria-hidden="true">›</span>
+    </button>
+    <div id="zoom-box-tools" class="board-group-tools">
     <button type="button" class="icon-btn" id="zoom-in" aria-label="Aproximar" data-label="Aproximar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
     <button type="button" class="icon-btn" id="zoom-out" aria-label="Afastar" data-label="Afastar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
     <button type="button" class="icon-btn" id="fit-world" aria-label="Enquadrar mapa" data-label="Enquadrar mapa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 9V4h5m8 0h5v5m0 6v5h-5m-8 0H3v-5"/><circle cx="12" cy="12" r="3"/></svg></button>
@@ -332,13 +340,16 @@
     <button type="button" class="icon-btn touch-only" id="touch-clean" aria-label="Tela limpa">
       <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4"/><path d="M8 12h8m-4-4v8"/></svg>
     </button>
-    <button type="button" class="icon-btn" id="quick-token" aria-label="Novo token" data-label="Novo token" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="8" r="3"/><path d="M3.5 19a6.5 6.5 0 0 1 11.5-4M19 14v7m-3.5-3.5h7"/></svg></button>
-    <button type="button" class="icon-btn" id="powers-open" hidden aria-label="Criar VFX" title="Criar VFX" aria-controls="powers-panel" aria-expanded="false" data-label="Criar VFX"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 2 15 9 22 12 15 15 12 22 9 15 2 12 9 9Z"/><path d="M12 8v8m-4-4h8"/></svg><span class="vfx-open-label" aria-hidden="true">Criar VFX</span></button>
-    <button type="button" class="icon-btn" id="quick-fx" hidden aria-label="Abrir efeitos" data-label="Efeitos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M10 3l2.5 6.5L19 12l-6.5 2.5L10 21l-2.5-6.5L1 12l6.5-2.5zM19 2v6m-3-3h6"/></svg></button>
+    </div>
   </div>
 
   <!-- régua / área de magia + voltar -->
-  <div id="measure-box" aria-label="Régua e área de magia">
+  <div id="measure-box" role="group" aria-label="Ações no mapa" data-board-tools="">
+    <button type="button" class="board-group-toggle" id="board-actions" aria-expanded="false" aria-controls="measure-box-tools">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 18L18 4l3 3L7 21H4zM8 16l2 2m1-5 2 2m1-5 2 2"/></svg>
+      <span>Ações</span><span class="board-group-caret" aria-hidden="true">›</span>
+    </button>
+    <div id="measure-box-tools" class="board-group-tools">
     <button type="button" class="icon-btn" id="measure-btn" aria-label="Régua e área de magia" data-label="Régua / área" aria-pressed="false">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17L17 3l4 4L7 21H3v-4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8 16l1.8 1.8M11 13l1.8 1.8M14 10l1.8 1.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
     </button>
@@ -357,6 +368,10 @@
     <button type="button" class="icon-btn" id="undo-btn" aria-label="Voltar (Ctrl+Z)" data-label="Voltar (Ctrl+Z)" disabled>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6L4 11l5 5M4 11h9a7 7 0 0 1 0 14h-3" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" transform="translate(0,-2)"/></svg>
     </button>
+    <button type="button" class="icon-btn" id="quick-token" aria-label="Novo token" data-label="Novo token" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="8" r="3"/><path d="M3.5 19a6.5 6.5 0 0 1 11.5-4M19 14v7m-3.5-3.5h7"/></svg></button>
+    <button type="button" class="icon-btn" id="powers-open" hidden aria-label="Criar VFX" title="Criar VFX" aria-controls="powers-panel" aria-expanded="false" data-label="Criar VFX"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 2 15 9 22 12 15 15 12 22 9 15 2 12 9 9Z"/><path d="M12 8v8m-4-4h8"/></svg><span class="vfx-open-label" aria-hidden="true">Criar VFX</span></button>
+    <button type="button" class="icon-btn" id="quick-fx" hidden aria-label="Abrir efeitos" data-label="Efeitos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M10 3l2.5 6.5L19 12l-6.5 2.5L10 21l-2.5-6.5L1 12l6.5-2.5zM19 2v6m-3-3h6"/></svg></button>
+    </div>
   </div>
   <div id="measure-tools" hidden role="toolbar" aria-label="Forma da régua ou área">
     <button type="button" class="icon-btn" data-measure-shape="line" aria-label="Régua" data-label="Régua"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20L20 4M4 20h4M4 20v-4M20 4h-4M20 4v4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg></button>
@@ -498,14 +513,18 @@
       <button type="button" class="icon-btn" data-close-drawer aria-label="Fechar" data-label="Fechar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
     </div>
     <div class="hub-role-switch" id="hub-role-switch" role="group" hidden>
-      <button type="button" class="btn" id="hub-role-player" aria-controls="more-scroll" aria-pressed="true">Para todos</button>
-      <button type="button" class="btn" id="hub-role-master" aria-controls="more-scroll" aria-pressed="false">Ferramentas do mestre</button>
+      <button type="button" class="btn" id="hub-role-player" aria-controls="more-scroll" aria-pressed="true">Jogar</button>
+      <button type="button" class="btn" id="hub-role-master" aria-controls="more-scroll" aria-pressed="false">Preparar mesa</button>
     </div>
+    <details id="table-preferences" class="board-preferences">
+      <summary>Preferências e ajuda</summary>
     <div class="table-utility"><button type="button" class="btn locale-toggle" data-language-toggle lang="en">English</button>
     <details><summary>Atalhos de teclado</summary><p>Alt + 1 Mapa · Alt + 2 Ficha · Alt + 3 Dados · Alt + 4 Iniciativa · Alt + 5 Chat · Alt + 6 Mais. Esc fecha os painéis.</p></details></div>
     <details id="dice-diag"><summary>Medir FPS dos dados</summary><p></p><button type="button" class="btn small">Iniciar teste</button><output aria-live="polite"></output></details>
     <button type="button" class="btn profile-more" data-open-profile>Meu perfil e minhas mesas</button>
+    <div class="lite-setting"><button type="button" class="btn" id="table-lite" aria-pressed="false" aria-describedby="table-lite-note">Modo leve neste aparelho</button><p class="muted" id="table-lite-note">Pausa animações decorativas sem mudar a visão, os dados nem os controles dos outros.</p></div>
     <button type="button" class="h-motion-button" id="table-motion" aria-label="Animações da interface" aria-pressed="true"><i aria-hidden="true"></i><span>Animações da interface</span></button>
+    </details>
     <div class="drawer-scroll" id="more-scroll"><!-- mesa.js monta conforme o papel --></div>
   </aside>
 
@@ -632,11 +651,11 @@
   <div id="profile-content"></div><p role="status" aria-live="polite" id="profile-status"></p>
 </dialog>
 <script src="/js/sala-wizard.js?v=109" defer></script>
-<script src="/js/app.js?v=116" defer></script>
-<script src="/js/sala-acesso.js?v=116" defer></script>
+<script src="/js/app.js?v=120" defer></script>
+<script src="/js/sala-acesso.js?v=120" defer></script>
 <script src="/js/mesa-mestria.js?v=109" defer></script>
 <script src="/js/perfil.js?v=109" defer></script>
-<script src="/js/comunidade.js?v=116" defer></script>
+<script src="/js/comunidade.js?v=120" defer></script>
 <script src="/js/assets.js?v=3" defer></script>
 <script src="/js/qr.js?v=1" defer></script>
 <script src="/js/efeitos-visuais.js?v=3" defer></script>
@@ -646,19 +665,20 @@
 <script src="/js/poderes-materiais.js?v=1" defer></script>
 <script src="/js/poderes-motor.js?v=3" defer></script>
 <script src="/js/poderes-som.js?v=1" defer></script>
-<script src="/js/poderes.js?v=116" defer></script>
-<script src="/js/mais-essencial.js?v=110" defer></script>
-<script src="/js/mesa.js?v=116" defer></script>
+<script src="/js/poderes.js?v=120" defer></script>
+<script src="/js/mais-essencial.js?v=120" defer></script>
+<script src="/js/mesa.js?v=120" defer></script>
+<script type="module" src="/js/plugins-presets-ui.mjs?v=120"></script>
 <script src="/js/toque-dicas.js?v=113" defer></script>
-<script src="/js/ficha.js?v=116" defer></script>
+<script src="/js/ficha.js?v=120" defer></script>
 <script src="/js/dados-classicos.js?v=1" defer></script>
 <script src="/js/dados-especiais.js?v=1" defer></script>
 <script src="/js/dados-materiais.js?v=2" defer></script>
 <script src="/vendor/cannon.js?v=0.6.2" defer></script>
 <script src="/js/dados3d.js?v=8" defer></script>
 <script src="/js/dados-fisica.js?v=11" defer></script>
-<script src="/js/dados.js?v=116" defer></script>
-<script src="/js/trilha.js?v=116" defer></script>
+<script src="/js/dados.js?v=120" defer></script>
+<script src="/js/trilha.js?v=120" defer></script>
 <script src="/js/medir-dados.js?v=106" defer></script>
 <dialog id="mapas-importar" aria-labelledby="mapas-titulo">
   <header><h2 id="mapas-titulo">Importar e alinhar mapa</h2>
@@ -672,6 +692,8 @@
   <p id="mapas-status" role="status" aria-live="polite"></p>
   <div id="mapas-prancheta" hidden>
     <div id="mapas-calibrar" class="mapas-botoes">
+      <button type="button" class="btn" id="mapas-detectar">Detectar pelas linhas</button>
+      <button type="button" class="btn" id="mapas-auto" hidden>Restaurar grade automática</button>
       <button type="button" class="btn" id="mapas-medir" aria-pressed="false">Medir uma casa</button>
       <button type="button" class="btn ghost" id="mapas-zerar">Zerar deslocamento</button>
       <span id="mapas-guia">Arraste a grade para encaixar nas linhas do desenho.</span>
@@ -696,11 +718,12 @@
   </footer>
 </dialog>
 <script src="/js/scrawl-painel.js?v=106" defer></script>
-<script type="module" src="/js/mapas-ui.mjs?v=116"></script>
+<script type="module" src="/js/mapas-ui.mjs?v=120"></script>
 <script defer src="/js/documentos-pdf.js?v=115"></script>
-<script src="/js/mesa-fluxo.js?v=115" defer></script>
+<script src="/js/mesa-fluxo.js?v=120" defer></script>
 <script defer src="/js/mesa-preparo.js?v=111"></script>
-<script defer src="/js/backup-portatil.js?v=116"></script>
+<script defer src="/js/atlas-notes.js?v=120"></script>
+<script defer src="/js/backup-portatil.js?v=120"></script>
 <script defer src="/js/mesa-demo.js?v=110"></script>
 <script defer src="/js/primeiros-passos.js?v=115"></script>
 </body>

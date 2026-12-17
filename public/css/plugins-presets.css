@@ -1,0 +1,8 @@
+#plugin-presets-open{margin:.55rem 0;max-width:100%;min-height:44px}
+.plugin-presets-dialog{box-sizing:border-box;width:min(35rem,100% - 1rem);max-height:calc(100dvh - 1rem);overflow:auto;overscroll-behavior:contain;color:#f3edf9;background:#1b172b;border:1px solid #8b759c;border-radius:.85rem;padding:clamp(.7rem,3vw,1.3rem)}
+.plugin-presets-dialog::backdrop{background:#0b0615bb}
+.plugin-presets-dialog :is(h2,h3,p,ul){margin:.45rem 0}
+.plugin-presets-dialog :is(nav,footer){display:flex;flex-wrap:wrap;gap:.45rem;margin:.75rem 0}
+.plugin-presets-dialog button{min-height:44px}
+.plugin-presets-dialog button[aria-pressed=true]{background:#40305d;border-color:#d3afff;color:#fff}
+.plugin-presets-dialog .muted{line-height:1.4}

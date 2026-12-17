@@ -1,0 +1,105 @@
+#table #measure-btn{--v110-tool-label:"Régua"}
+#table #draw-btn{--v110-tool-label:"Desenho"}
+#table #ping-btn{--v110-tool-label:"Apontar"}
+#table #react-btn{--v110-tool-label:"Reação"}
+#table #fog-btn{--v110-tool-label:"Névoa"}
+#table #undo-btn{--v110-tool-label:"Desfazer"}
+#table #zoom-in{--v110-tool-label:"Zoom +"}
+#table #zoom-out{--v110-tool-label:"Zoom −"}
+#table #fit-world{--v110-tool-label:"Mapa todo"}
+#table #touch-camera{--v110-tool-label:"Navegar"}
+#table #touch-clean{--v110-tool-label:"Tela limpa"}
+#table #quick-token{--v110-tool-label:"Novo token"}
+#table #powers-open{--v110-tool-label:"Criar VFX"}
+#table #quick-fx{--v110-tool-label:"Efeitos"}
+html[lang=en] #table #measure-btn{--v110-tool-label:"Ruler"}
+html[lang=en] #table #draw-btn{--v110-tool-label:"Draw"}
+html[lang=en] #table #ping-btn{--v110-tool-label:"Ping"}
+html[lang=en] #table #react-btn{--v110-tool-label:"React"}
+html[lang=en] #table #fog-btn{--v110-tool-label:"Fog"}
+html[lang=en] #table #undo-btn{--v110-tool-label:"Undo"}
+html[lang=en] #table #fit-world{--v110-tool-label:"Fit map"}
+html[lang=en] #table #touch-camera{--v110-tool-label:"Pan"}
+html[lang=en] #table #touch-clean{--v110-tool-label:"Clean view"}
+html[lang=en] #table #quick-token{--v110-tool-label:"New token"}
+html[lang=en] #table #powers-open{--v110-tool-label:"Create VFX"}
+html[lang=en] #table #quick-fx{--v110-tool-label:"Effects"}
+/* Two small, independent controls; no side column until opened. */
+.board-group-toggle{display:none}
+#table :is(#measure-box,#zoom-box)[data-board-tools]{
+  display:flex;flex-direction:column;align-items:stretch;gap:0;overflow:visible;
+  padding:3px;border:1px solid #66708980;border-radius:13px;background:#151a29f2;
+  box-shadow:0 4px 16px #080b1670;max-width:calc(100vw - 16px);
+}
+.board-tools-ready #table .board-group-toggle{
+  display:flex;min-width:100px;min-height:44px;justify-content:flex-start;align-items:center;
+  gap:7px;padding:5px 9px;border-radius:9px;background:#222a40;color:#f0eaff;
+  font-size:12px;font-weight:720;line-height:1.15;text-align:left;
+}
+#table .board-group-toggle svg{flex:none;color:#d3bbff}
+.board-group-caret{margin-left:auto;color:#cec2e6;line-height:1;font-size:17px}
+.board-group-toggle[aria-expanded=true]{box-shadow:inset 0 0 0 1px #d0a9ffc5}
+.board-group-toggle[aria-expanded=true] .board-group-caret{transform:rotate(90deg)}
+#table .board-group-tools{display:grid;grid-template-columns:repeat(2,minmax(46px,1fr));gap:4px;padding:5px 1px 1px;justify-items:center}
+body.board-tools-ready #table [data-board-tools]:not(.board-tools-open) .board-group-tools{display:none}
+#table #measure-box.board-tools-open .board-group-tools{padding-top:6px}
+#table #measure-box .board-group-tools [data-label]::after{z-index:90}
+#table #measure-box #powers-open .vfx-open-label{display:none}
+#table #measure-box #powers-open{display:grid;width:48px;height:48px;grid-template-rows:1fr}
+#table #measure-box #powers-open[hidden]{display:none!important}
+#table .board-group-tools :focus-visible,#table .board-group-toggle:focus-visible{outline:2px solid #e4c2ff;outline-offset:1px}
+#table #table-preferences{margin:.25rem .65rem .15rem;padding:.12rem .55rem;border:1px solid #7d6d9c75;border-radius:11px;flex:none}
+#table #table-preferences summary{cursor:pointer;min-height:32px;padding:.4rem .1rem;font-size:.87rem;font-weight:700;line-height:1.3;color:#e2d1ff}
+#table #table-preferences .h-motion-button{margin:.25rem 0}
+#table #table-preferences .profile-more{width:100%;margin:.25rem 0}
+#table #table-preferences:not([open])>:not(summary){display:none!important}
+.hub-view-intro{color:#c6c0d2;font-size:.83rem;margin:.2rem 0 .55rem}
+#more-scroll .hub-tabs{display:flex;flex-wrap:wrap;overflow:visible;gap:5px;padding-bottom:6px}
+#more-scroll .hub-tabs button{min-height:36px;border-radius:9px;color:#e5ddf2;background:#262039}
+#more-scroll .hub-tabs button[aria-pressed=true]{background:#49365a;border-color:#cfaff2;color:#fff}
+#table #drawer-more .hub-role-switch button{flex:1 1 auto;text-align:center}
+#drawer-more[data-hub-view=master] .fluxo-actions-master{max-height:26dvh;overflow:auto;overscroll-behavior:contain}
+@media (max-width:680px) and (orientation:portrait){
+  #table :is(#measure-box,#zoom-box)[data-board-tools]{max-height:none}
+  #table .board-group-tools{grid-template-columns:repeat(2,minmax(56px,1fr));gap:3px;max-height:min(45dvh,290px);overflow:auto}
+  #table #measure-box #powers-open:not([hidden]){width:var(--v110-side);min-width:var(--v110-side);grid-template-rows:21px auto}
+  #table #measure-box #powers-open:not([hidden]) svg{grid-row:1}
+  #table #combat-bar{top:calc(6.9rem + var(--safe-t));max-width:calc(100vw - 1.5rem)}
+  #table #measure-box.board-tools-open~#combat-bar,#table #zoom-box.board-tools-open~#combat-bar{z-index:36;max-width:calc(100vw - 12rem)}
+  #table #drawer-more>.drawer-head{scroll-margin-top:0}
+}
+@media (pointer:coarse) and (max-height:520px) and (orientation:landscape){
+  #table .board-group-tools{max-height:calc(100dvh - 9rem);overflow:auto}
+}
+
+/* The expanded palette names every button, including on desktop. */
+@media (min-width:681px), (orientation:landscape){
+ #table .board-group-tools{grid-template-columns:repeat(2,72px)}
+ #table .board-group-tools>.icon-btn:not([hidden]),
+ #table #measure-box #powers-open:not([hidden]){
+   display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:19px auto;
+   gap:4px;align-content:center;justify-items:center;width:72px;height:47px;padding:3px 2px;border-radius:9px;
+ }
+ #table .board-group-tools>.icon-btn svg{grid-row:1;width:19px;height:19px}
+ #table :is(#zoom-box,#measure-box) .board-group-tools>.icon-btn[data-label]::after{
+   content:var(--v110-tool-label,attr(data-label));display:block;position:static;transform:none;
+   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;visibility:visible;opacity:1;
+   color:#e2daef;background:none;border:0;padding:0;margin:0;max-width:100%;line-height:1.1;
+   box-shadow:none;font:650 10px/1.1 system-ui,sans-serif;grid-row:2;
+ }
+}
+/* A collapsed group still signals an active map tool. */
+#table [data-board-tools]:has(.board-group-tools .icon-btn[aria-pressed=true]) .board-group-toggle{
+  border:1px solid #d4b0f6a6;color:#fae9ff;
+}
+
+/* Snap feedback belongs to the dragged token and disappears on drop. */
+#table .token.grid-snapped{outline:2px solid #e8d0ff;outline-offset:2px}
+
+#table .lite-setting{margin:.4rem 0 .15rem}
+#table .lite-setting p{margin:.32rem .05rem .2rem;font-size:.77rem;line-height:1.35}
+#table .lite-setting button[aria-pressed=true]{border-color:#a5dec5;background:#254139;color:#e9fff3}
+html[data-table-lite] #table :is(#main-nav,.drawer,#token-tools,#prop-tools,#ability-hotbar){backdrop-filter:none}
+html[data-table-lite] #table :is(.mesa-cartela,.mesa-faiscas,.mesa-pulso){display:none!important}
+html[data-table-lite] #table .token.ini-current::before,
+html[data-table-lite] #table .token.ini-current::after{animation:none!important}

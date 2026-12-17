@@ -158,7 +158,7 @@ function arrangeQuickTools(){
   const tools=ui('details',null,'fluxo-quick');tools.open=storage.get('fvtt:master-tools-closed')!=='1';
   quickTitle=ui('summary',t('Ferramentas da mesa','Table tools'));
   group.before(tools);tools.append(quickTitle,group);
-  for(const selector of ['#open-room-access','#gm-transfer-open','#prep-room-open','#prep-organizer-open','.room-pdf-book','.room-pdf-master','.portable-backup-open']){
+  for(const selector of ['#open-room-access','#gm-transfer-open','#prep-room-open','#prep-organizer-open','#atlas-open','.room-pdf-book','.room-pdf-master','.portable-backup-open']){
     const node=$('#drawer-more '+selector);if(node)(selector==='.room-pdf-book'?group:masterGroup).append(node);
   }
   tools.addEventListener('toggle',()=>storage.set('fvtt:master-tools-closed',tools.open?'0':'1'));

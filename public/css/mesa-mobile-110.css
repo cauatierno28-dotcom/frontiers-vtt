@@ -6,45 +6,19 @@
     grid-template-columns:var(--v110-side);gap:3px;
     max-height:calc(100dvh - var(--m-nav) - var(--v110-panel-top));overflow:auto;scrollbar-width:none;
   }
-  #table :is(#zoom-box,#measure-box)>.icon-btn:not([hidden]){
+  #table :is(#zoom-box,#measure-box) .board-group-tools>.icon-btn:not([hidden]){
     display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:21px auto;align-content:center;
     justify-items:center;gap:3px;width:var(--v110-side);min-width:var(--v110-side);
     height:48px;min-height:48px;padding:4px 2px;border-radius:10px;
   }
-  #table :is(#zoom-box,#measure-box)>.icon-btn:not([hidden])::after{
+  #table :is(#zoom-box,#measure-box) .board-group-tools>.icon-btn:not([hidden])::after{
     content:var(--v110-tool-label,attr(data-label));display:block;position:static;transform:none;opacity:1;
     visibility:visible;pointer-events:none;padding:0;margin:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;
     border:0;background:none;color:#e4e7ef;box-shadow:none;white-space:nowrap;text-align:center;
     font:650 10px/1.1 system-ui,sans-serif;letter-spacing:normal;grid-row:2;
   }
-  #table :is(#zoom-box,#measure-box)>.icon-btn[aria-pressed=true]::after{color:#ffe6b6}
-  #table :is(#zoom-box,#measure-box)>.icon-btn svg{width:20px;height:20px;grid-row:1}
-  #table #measure-btn{--v110-tool-label:"Régua"}
-  #table #draw-btn{--v110-tool-label:"Desenho"}
-  #table #ping-btn{--v110-tool-label:"Apontar"}
-  #table #react-btn{--v110-tool-label:"Reação"}
-  #table #fog-btn{--v110-tool-label:"Névoa"}
-  #table #undo-btn{--v110-tool-label:"Desfazer"}
-  #table #zoom-in{--v110-tool-label:"Zoom +"}
-  #table #zoom-out{--v110-tool-label:"Zoom −"}
-  #table #fit-world{--v110-tool-label:"Mapa todo"}
-  #table #touch-camera{--v110-tool-label:"Navegar"}
-  #table #touch-clean{--v110-tool-label:"Tela limpa"}
-  #table #quick-token{--v110-tool-label:"Novo token"}
-  #table #powers-open{--v110-tool-label:"Criar VFX"}
-  #table #quick-fx{--v110-tool-label:"Efeitos"}
-  html[lang=en] #table #measure-btn{--v110-tool-label:"Ruler"}
-  html[lang=en] #table #draw-btn{--v110-tool-label:"Draw"}
-  html[lang=en] #table #ping-btn{--v110-tool-label:"Ping"}
-  html[lang=en] #table #react-btn{--v110-tool-label:"React"}
-  html[lang=en] #table #fog-btn{--v110-tool-label:"Fog"}
-  html[lang=en] #table #undo-btn{--v110-tool-label:"Undo"}
-  html[lang=en] #table #fit-world{--v110-tool-label:"Fit map"}
-  html[lang=en] #table #touch-camera{--v110-tool-label:"Pan"}
-  html[lang=en] #table #touch-clean{--v110-tool-label:"Clean view"}
-  html[lang=en] #table #quick-token{--v110-tool-label:"New token"}
-  html[lang=en] #table #powers-open{--v110-tool-label:"Create VFX"}
-  html[lang=en] #table #quick-fx{--v110-tool-label:"Effects"}
+  #table :is(#zoom-box,#measure-box) .board-group-tools>.icon-btn[aria-pressed=true]::after{color:#ffe6b6}
+  #table :is(#zoom-box,#measure-box) .board-group-tools>.icon-btn svg{width:20px;height:20px;grid-row:1}
   #table #combat-bar{max-width:calc(100vw - 2 * (var(--v110-side) + .8rem));min-width:0}
   #table :is(#drawer-chat,#drawer-initiative,#drawer-more):not([hidden]){
     max-height:min(56dvh,calc(100dvh - var(--v110-panel-top) - var(--m-nav)));
