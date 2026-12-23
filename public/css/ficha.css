@@ -210,3 +210,6 @@
 .fch-primeira-opcao strong,.fch-primeira-opcao small { display:block; overflow-wrap:anywhere; }
 .fch-primeira-opcao small { margin-top:.16rem; color:var(--fch-muted); line-height:1.35; }
 .fch-primeira-seta { color:var(--fch-muted); font-size:1.22rem; }
+
+/* Closed panel must not capture clicks in older engines; inert removes keyboard targets. */
+.fch-gaveta:not(.aberta){pointer-events:none}

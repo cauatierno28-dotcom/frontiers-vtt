@@ -224,15 +224,21 @@
   /* Achata os dados de um registro do servidor para [{sides,value,dropped}].
    * Aceita o formato plano {sides,value,dropped?} e o agrupado do servidor
    * {sides,count,results:[...]} (+ advantageRolls:[original,extra], onde o
-   * mantido já está em results[0] do 1º grupo e o outro é o descartado).
+   * mantido já está em results[0] de advantageGroupIndex, ou 1º grupo
+   * nos registros anteriores à v121; o outro é o descartado).
    * Recibo cego (sem dice) devolve []. */
   function normalizarDadosRegistro(roll) {
     if (!roll || !Array.isArray(roll.dice)) return [];
     var planos = [];
-    roll.dice.forEach(function (grupo) {
+    var grupoVantagem = Number.isInteger(roll.advantageGroupIndex) && roll.advantageGroupIndex >= 0 && roll.advantageGroupIndex < roll.dice.length
+      ? roll.advantageGroupIndex : 0;
+    var indiceMantido = 0;
+    roll.dice.forEach(function (grupo, indice) {
+      if (indice === grupoVantagem) indiceMantido = planos.length;
       if (grupo && Array.isArray(grupo.results)) {
-        grupo.results.forEach(function (valor) {
-          planos.push({ sides: Number(grupo.sides), value: validarValor(grupo.sides, valor) });
+        grupo.results.forEach(function (valor, i) {
+          planos.push({ sides: Number(grupo.sides), value: validarValor(grupo.sides, valor),
+            ...(Number.isInteger(grupo.baseCount) && i >= grupo.baseCount ? { exploded: true } : {}) });
         });
       } else if (grupo && grupo.value != null) {
         planos.push({
@@ -244,12 +250,14 @@
     });
     var jaTemDescartado = planos.some(function (d) { return d.dropped; });
     if (!jaTemDescartado && Array.isArray(roll.advantageRolls) && roll.advantageRolls.length === 2 && planos.length) {
-      var mantido = planos[0].value;
+      var dadoMantido = planos[indiceMantido];
+      if (!dadoMantido) return planos;
+      var mantido = dadoMantido.value;
       var descartado = roll.advantageRolls[0] === mantido
         ? roll.advantageRolls[1] : roll.advantageRolls[0];
-      planos.splice(1, 0, {
-        sides: planos[0].sides,
-        value: validarValor(planos[0].sides, descartado),
+      planos.splice(indiceMantido + 1, 0, {
+        sides: dadoMantido.sides,
+        value: validarValor(dadoMantido.sides, descartado),
         dropped: true
       });
     }
@@ -441,7 +449,7 @@
   function zapCritico(roll){
     if(!roll||roll.skinId!=='zap'||roll.receipt||roll.total==null||!Array.isArray(roll.dice))return false;
     return normalizarDadosRegistro(roll).some(function(d){
-      return d.sides===20&&d.value===20&&!d.dropped;
+      return d.sides===20&&d.value===20&&!d.dropped&&!d.exploded;
     });
   }
 
@@ -2093,7 +2101,8 @@
     els.total.textContent = '…';
     atualizarBarra();
 
-    /* Servidor aplica vantagem ao 1º grupo: d20 vai primeiro. */
+    /* D20 primeiro para prévia e compatibilidade com servidores antigos; v121
+     * identifica explicitamente o grupo de d20. */
     var dicePedido = opts.advantage
       ? selecao.slice().sort(function (a, b) { return (b.sides === 20) - (a.sides === 20); })
       : selecao;
@@ -2142,7 +2151,7 @@
               : String(calcularTotal(normalizarDadosRegistro(roll), roll.modifier));
             els.total.classList.toggle('dados-total-critico',
               normalizarDadosRegistro(roll).some(function (d) {
-                return !d.dropped && d.value === d.sides && d.sides === 20;
+                return !d.dropped && !d.exploded && d.value === d.sides && d.sides === 20;
               }));
           }
           atualizarBarra();
@@ -2490,6 +2499,7 @@
     });
   }
 
+  document.addEventListener('frontiers:audio-enable', prepararSomDados);
   document.addEventListener('keydown', function (ev) {
     if (ev.defaultPrevented || ev.repeat || ev.ctrlKey || ev.altKey || ev.metaKey || ev.shiftKey ||
         ev.isComposing || String(ev.key).toLowerCase() !== 'r' || estado.aberto || estado.rolando) return;

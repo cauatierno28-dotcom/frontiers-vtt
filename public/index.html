@@ -18,19 +18,19 @@
 <link rel="stylesheet" href="/css/mesa-mestria.css?v=109">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/art/selo-frontiers.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/css/app.css?v=120">
+<link rel="stylesheet" href="/css/app.css?v=121">
 <link rel="stylesheet" href="/css/atalhos.css?v=1">
 <link rel="stylesheet" href="/css/fog-tools.css?v=115">
 <link rel="stylesheet" href="/css/mapas-importar.css?v=977">
 <link rel="stylesheet" href="/css/scrawl-painel.css?v=977">
 <link rel="stylesheet" href="/css/vfx-moldes.css?v=3">
 <link rel="stylesheet" href="/css/poderes.css?v=4">
-<link rel="stylesheet" href="/css/estudio-vtt.css?v=120">
+<link rel="stylesheet" href="/css/estudio-vtt.css?v=121">
 <link rel="stylesheet" href="/css/perfil.css?v=981">
-<link rel="stylesheet" href="/css/mobile.css?v=99">
-<link rel="stylesheet" href="/css/ficha.css?v=110">
-<link rel="stylesheet" href="/css/dados.css?v=7">
-<link rel="stylesheet" href="/css/trilha.css?v=109">
+<link rel="stylesheet" href="/css/mobile.css?v=121">
+<link rel="stylesheet" href="/css/ficha.css?v=121">
+<link rel="stylesheet" href="/css/dados.css?v=121">
+<link rel="stylesheet" href="/css/trilha.css?v=121">
 <link rel="stylesheet" href="/css/horizonte.css?v=100">
 <link rel="stylesheet" href="/css/horizonte-luz.css?v=101">
 <link rel="stylesheet" href="/css/mesa-astral.css?v=102">
@@ -39,18 +39,18 @@
 <link rel="stylesheet" href="/css/frontiers-105.css?v=106">
 <link rel="stylesheet" href="/css/mesa-fluxo.css?v=109">
 <link rel="stylesheet" href="/css/comunidade.css?v=106">
-<script src="/js/idioma.js?v=120" defer></script>
-<script src="/js/horizonte-luz.js?v=120" defer></script>
+<script src="/js/idioma.js?v=121" defer></script>
+<script src="/js/horizonte-luz.js?v=121" defer></script>
 <link rel="stylesheet" href="/css/documentos-pdf.css?v=111">
 <link rel="stylesheet" href="/css/mesa-preparo.css?v=109">
 <link rel="stylesheet" href="/css/backup-portatil.css?v=109">
 <link rel="stylesheet" href="/css/mais-essencial.css?v=115">
-<link rel="stylesheet" href="/css/mesa-mobile-110.css?v=120">
-<link rel="stylesheet" href="/css/mesa-organizada.css?v=120">
+<link rel="stylesheet" href="/css/mesa-mobile-110.css?v=121">
+<link rel="stylesheet" href="/css/mesa-organizada.css?v=121">
 <link rel="stylesheet" href="/css/toque-dicas.css?v=113">
 <link rel="stylesheet" href="/css/primeiros-passos.css?v=112">
-<link rel="stylesheet" href="/css/plugins-presets.css?v=120">
-<link rel="stylesheet" href="/css/atlas-notes.css?v=120">
+<link rel="stylesheet" href="/css/plugins-presets.css?v=121">
+<link rel="stylesheet" href="/css/atlas-notes.css?v=121">
 </head>
 <body>
 
@@ -312,6 +312,7 @@
     <span id="table-online-count" class="chip" hidden><i aria-hidden="true"></i><span></span></span>
     <div id="presence" aria-label="Quem está na mesa"></div>
     <span id="calendar-chip" class="chip calendar-chip" hidden></span>
+    <button id="table-audio-enable" type="button" class="chip" aria-label="Ativar áudio da mesa">♪ <span>Ativar áudio</span></button>
     <button type="button" id="music-mute" class="icon-btn" aria-label="Silenciar som da mesa" data-label="Som" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h3.5L12 18.5v-13L7.5 10H4z" fill="currentColor"/><path class="snd-waves" d="M15.5 9.5a4 4 0 0 1 0 5M18 7a7.4 7.4 0 0 1 0 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path class="snd-x" d="M16 9.5l5 5M21 9.5l-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" hidden/></svg>
     </button>
@@ -443,6 +444,12 @@
     <span id="token-tools-name"></span>
     <button type="button" class="btn small touch-only" id="tt-sheet-mobile" aria-label="Abrir ficha do token">Ficha</button>
     <button type="button" class="btn small touch-only" id="tt-more-mobile" aria-expanded="false" aria-label="Mais ações do token">Mais</button>
+    <form id="tt-hp-direct" hidden aria-label="Alterar pontos de vida">
+      <span id="tt-hp-direct-current" aria-live="polite"></span>
+      <input type="text" id="tt-hp-direct-input" maxlength="5" aria-label="Alteração de PV com sinal, por exemplo menos 5 ou mais 10" placeholder="-5 / +10" autocomplete="off" spellcheck="false">
+      <button type="submit" class="btn small" aria-label="Aplicar alteração de PV">↵</button>
+    </form>
+    <button type="button" class="btn small" id="tt-aura" aria-label="Fixar uma aura visual por 1 minuto" hidden>Aura</button>
     <button type="button" class="icon-btn" id="tt-conditions" aria-label="Condições do token" data-label="Condições" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7l9 9-7 7-9-9V4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="8.5" cy="8.5" r="1.6" fill="currentColor"/></svg></button>
     <button type="button" class="icon-btn" id="tt-hp" aria-label="Barra de vida do token" data-label="Vida" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5S4 15.3 4 9.6A4.4 4.4 0 0 1 12 7a4.4 4.4 0 0 1 8 2.6c0 5.7-8 10.9-8 10.9z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></button>
     <button type="button" class="icon-btn" id="tt-light" aria-label="Luz da tocha do token" data-label="Tocha" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c1.2 2.6 4 4.4 4 7.2A4.2 4.2 0 0 1 12 14.4a4.2 4.2 0 0 1-4-4.2C8 7.4 10.8 5.6 12 3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M10 16.5h4l-.7 4.5h-2.6L10 16.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></button>
@@ -651,11 +658,11 @@
   <div id="profile-content"></div><p role="status" aria-live="polite" id="profile-status"></p>
 </dialog>
 <script src="/js/sala-wizard.js?v=109" defer></script>
-<script src="/js/app.js?v=120" defer></script>
-<script src="/js/sala-acesso.js?v=120" defer></script>
+<script src="/js/app.js?v=121" defer></script>
+<script src="/js/sala-acesso.js?v=121" defer></script>
 <script src="/js/mesa-mestria.js?v=109" defer></script>
 <script src="/js/perfil.js?v=109" defer></script>
-<script src="/js/comunidade.js?v=120" defer></script>
+<script src="/js/comunidade.js?v=121" defer></script>
 <script src="/js/assets.js?v=3" defer></script>
 <script src="/js/qr.js?v=1" defer></script>
 <script src="/js/efeitos-visuais.js?v=3" defer></script>
@@ -665,20 +672,20 @@
 <script src="/js/poderes-materiais.js?v=1" defer></script>
 <script src="/js/poderes-motor.js?v=3" defer></script>
 <script src="/js/poderes-som.js?v=1" defer></script>
-<script src="/js/poderes.js?v=120" defer></script>
-<script src="/js/mais-essencial.js?v=120" defer></script>
-<script src="/js/mesa.js?v=120" defer></script>
-<script type="module" src="/js/plugins-presets-ui.mjs?v=120"></script>
+<script src="/js/poderes.js?v=121" defer></script>
+<script src="/js/mais-essencial.js?v=121" defer></script>
+<script src="/js/mesa.js?v=121" defer></script>
+<script type="module" src="/js/plugins-presets-ui.mjs?v=121"></script>
 <script src="/js/toque-dicas.js?v=113" defer></script>
-<script src="/js/ficha.js?v=120" defer></script>
+<script src="/js/ficha.js?v=121" defer></script>
 <script src="/js/dados-classicos.js?v=1" defer></script>
 <script src="/js/dados-especiais.js?v=1" defer></script>
 <script src="/js/dados-materiais.js?v=2" defer></script>
 <script src="/vendor/cannon.js?v=0.6.2" defer></script>
 <script src="/js/dados3d.js?v=8" defer></script>
 <script src="/js/dados-fisica.js?v=11" defer></script>
-<script src="/js/dados.js?v=120" defer></script>
-<script src="/js/trilha.js?v=120" defer></script>
+<script src="/js/dados.js?v=121" defer></script>
+<script src="/js/trilha.js?v=121" defer></script>
 <script src="/js/medir-dados.js?v=106" defer></script>
 <dialog id="mapas-importar" aria-labelledby="mapas-titulo">
   <header><h2 id="mapas-titulo">Importar e alinhar mapa</h2>
@@ -718,12 +725,12 @@
   </footer>
 </dialog>
 <script src="/js/scrawl-painel.js?v=106" defer></script>
-<script type="module" src="/js/mapas-ui.mjs?v=120"></script>
+<script type="module" src="/js/mapas-ui.mjs?v=121"></script>
 <script defer src="/js/documentos-pdf.js?v=115"></script>
-<script src="/js/mesa-fluxo.js?v=120" defer></script>
+<script src="/js/mesa-fluxo.js?v=121" defer></script>
 <script defer src="/js/mesa-preparo.js?v=111"></script>
-<script defer src="/js/atlas-notes.js?v=120"></script>
-<script defer src="/js/backup-portatil.js?v=120"></script>
+<script defer src="/js/atlas-notes.js?v=121"></script>
+<script defer src="/js/backup-portatil.js?v=121"></script>
 <script defer src="/js/mesa-demo.js?v=110"></script>
 <script defer src="/js/primeiros-passos.js?v=115"></script>
 </body>

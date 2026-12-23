@@ -839,3 +839,12 @@ body.live-mode #table-top,body.live-mode #nav,body.live-mode .drawer,body.live-m
 .ready-scene-list li{display:flex;align-items:center;gap:6px;padding:6px;border:1px solid var(--line);border-radius:8px}
 .ready-scene-list li div{display:grid;min-width:0;overflow-wrap:anywhere;flex:1}
 .ready-scene-list li small{color:var(--muted)}
+
+/* v121 quick actions: controls remain in the selected-token floating toolbar. */
+#token-tools:not([hidden]){flex-wrap:wrap;justify-content:center}
+#tt-hp-direct:not([hidden]){display:flex;align-items:center;gap:.25rem;min-width:0;flex-shrink:0}
+#tt-hp-direct-current{font-size:.8rem;font-variant-numeric:tabular-nums;color:var(--ok,#8ce6b1)}
+#tt-hp-direct-input{width:5.2rem;min-width:0;min-height:38px;padding:.35rem;color:var(--ink);background:var(--panel2);border:1px solid var(--line);border-radius:8px;font:inherit}
+#tt-hp-direct button{min-width:38px;min-height:38px;padding:.25rem}
+#table-audio-enable{letter-spacing:normal;font-size:.8rem;white-space:nowrap;min-width:44px}
+#tt-aura:not([hidden]){min-height:40px;white-space:nowrap}

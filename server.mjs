@@ -1,7 +1,9 @@
+import {cleanImagesIn} from './lib/image-upload.mjs';
 import {missingPresetModules} from './public/js/plugins-presets.mjs';
 import {ATLAS_PER_MAP,ATLAS_PER_ROOM,atlasPoint,atlasFields,normalizeAtlas,atlasNotes,atlasStore,atlasCopy,atlasTotal} from './lib/atlas-notes.mjs';
 import {mergeSheetEdits} from './lib/sheet-edits.mjs';
 import {lerUvtt,ajustarUvtt} from './public/js/mapas-formato.mjs';
+import {atomicWrite,rasterStore,durableGroupCommit} from "./lib/durable-store.mjs";
 import {createCheckpoints} from './lib/checkpoints-master.mjs';
 import {createPortableBackup,PORTABLE_MAX} from './lib/backup-portatil.mjs';
 import {accessOf,accessSummary,privateSeatRequired,isInvited,rotateInvite,newRequest,getRequest,cancelRequest,decideRequest,pendingRequests,discardRequests} from './lib/sala-acesso.mjs';
@@ -70,6 +72,7 @@ let storageBlocked = process.env.FRONTIERS_REQUIRE_PERSISTENT === "1" &&
 let roomsLoaded = 0;
 let lastSavedAt = null;
 const DATA_FILE = arquivoDados(DATA_DIR);
+const diskRaster = rasterStore(DATA_DIR);
 const roomDocuments = createRoomDocuments(DATA_DIR);
 const portableBackups = createPortableBackup(DATA_DIR);
 const checkpoints = createCheckpoints(DATA_DIR);
@@ -77,8 +80,8 @@ const community = createCommunity(DATA_DIR, { reviewers: process.env.FRONTIERS_C
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
 const VERSION = "1.0.0";
-const RELEASE = "v120";
-const PRE_UPGRADE_DB = path.join(DATA_DIR,"frontiers-v2.pre-v120.json");
+const RELEASE = "v121";
+const PRE_UPGRADE_DB = path.join(DATA_DIR,`frontiers-v2.pre-${RELEASE}.json`);
 let backupBeforeUpgrade = false;
 async function protectUpgrade(){
   if(!RAILWAY_MOUNT||storageBlocked||!fs.existsSync(DATA_FILE))return;
@@ -233,11 +236,11 @@ const ehMestre = (m) => m && m.role === "mestre";
 // Fila de escrita: saves nunca se atropelam. Escrita atômica tmp+rename+fsync.
 // Formato antigo/desconhecido no volume: ignora e começa limpo (sem migrar).
 
-let filaEscrita = Promise.resolve();
-
-function persistir() {
-  const tarefa = filaEscrita.then(async () => {
-    const dados = JSON.stringify({
+// Agrupa gravações concorrentes em até 25 ms de espera antes do snapshot.
+// Resposta ao cliente só sai após todos os bytes do grupo estarem duráveis.
+const groupStore = durableGroupCommit(async () => {
+    if (storageBlocked) throw new Error("persistência protegida");
+    const dados = await diskRaster.encode({
       format: FORMAT,
       version: 1,
       savedAt: now(),
@@ -247,34 +250,9 @@ function persistir() {
       social: socialState,
       accountSessions: [...sessoesConta].filter(([,v])=>v.expiresAt>Date.now()),
     });
-    if (storageBlocked) throw new Error("persistência protegida");
-    await fsp.mkdir(DATA_DIR, { recursive: true });
-    const tmp = `${DATA_FILE}.tmp-${process.pid}-${crypto.randomBytes(4).toString("hex")}`;
-    try {
-      const fh = await fsp.open(tmp, "wx", 0o600);
-      try {
-        await fh.writeFile(dados);
-        await fh.sync();
-      } finally {
-        await fh.close();
-      }
-      await fsp.rename(tmp, DATA_FILE);
-    } catch (err) {
-      await fsp.unlink(tmp).catch(() => {});
-      throw err;
-    }
-    // fsync do diretório (best effort: nem todo FS aceita)
-    try {
-      const dh = await fsp.open(DATA_DIR, "r");
-      try { await dh.sync(); } finally { await dh.close(); }
-    } catch { /* segue */ }
-    dirty = false;
-    lastSavedAt = now();
-  });
-  // A fila continua viva mesmo se uma escrita falhar.
-  filaEscrita = tarefa.catch(() => {});
-  return tarefa;
-}
+    await atomicWrite(DATA_FILE,dados);
+  },{onDirty:value=>{dirty=value;},onSaved:time=>{lastSavedAt=time;}});
+function persistir() { return groupStore.request(); }
 
 async function garantirPersistido() {
   try {
@@ -303,7 +281,7 @@ function carregar() {
     return;
   }
   try {
-    const dados = JSON.parse(bruto);
+    const dados = diskRaster.decode(bruto);
     if (!isObj(dados) || dados.format !== FORMAT || !Array.isArray(dados.rooms)) {
       throw new Error("formato desconhecido");
     }
@@ -2430,8 +2408,8 @@ const POWERS_STABLE_FORMS = new Set(["EU", "ZONA", "ELO", "MURO", "SER"]);
 const POWERS_AUDIT_TTL = 20 * 60 * 1000;
 const powersRooms = new WeakMap();
 let powersCatalog;
-// Identidades de exibição da sala são públicas. Esta capacidade separada
-// protege exclusivamente o novo transporte, sem alterar a entrada legada.
+// Identidades de exibição são públicas; autorização usa a capacidade aleatória
+// vinculada ao lugar, nunca o memberId sozinho.
 function emitirSegredoPoder(member) {
   const token = crypto.randomBytes(32).toString("base64url");
   const previous=member.powersSeatHash;
@@ -2458,7 +2436,12 @@ function newestSeatDigest(req,member){
   const h=digest(token);
   return crypto.timingSafeEqual(Buffer.from(h,"hex"),Buffer.from(expected,"hex"))?h:null;
 }
+function seatStreamValid(member,client){
+  const h=client.seatDigest;
+  return Boolean(h && [member.powersSeatHash,...(member.profileOwnerId?member.powersSeatHashes||[]:[])].includes(h));
+}
 function authorityStreamValid(room,member,client){
+  if(!seatStreamValid(member,client))return false;
   if(!room.gmAuthority||member.id!==room.gmAuthority.seat)return true;
   const session=client.studioSession?sessoesConta.get(client.studioSession):null;
   const claimedOwner=client.authorityOwner;
@@ -2572,7 +2555,8 @@ async function studioLibraryAction(req,res,room,member,type,payload){
       for(const [id,prior] of before){if(prior.length)studioPersonal.set(id,prior);else studioPersonal.delete(id);}
     });
     for(const c of sseClients.get(room.code)||[]){
-      if(c.powersVerified&&recipients.has(studioPrincipal(c.studioGuest,c.studioSession)))enviarSse(c,"studio-library",{changed:true});
+      const member=membro(room,c.memberId);
+      if(member&&!member.kicked&&authorityStreamValid(room,member,c)&&recipients.has(studioPrincipal(c.studioGuest,c.studioSession)))enviarSse(c,"studio-library",{changed:true});
     }
     return {granted:recipients.size};
   });
@@ -2979,6 +2963,21 @@ function sortearRolagem(member, payload) {
     return { sides, count, results };
   });
   if (totalDados > 200) throw bad("Dados demais numa rolagem só (máx. 200).");
+  // Vantagem/desvantagem escolhe o resultado BASE antes de explodir.
+  // Quando há d20, o botão da mesa sempre se aplica ao primeiro d20, mesmo
+  // que a expressão também tenha dados de bônus (p.ex. 1d20+1d4).
+  // Chamadores antigos sem d20 continuam usando o primeiro grupo.
+  let advantageGroupIndex = null, advantageRolls = null;
+  if (vantagem) {
+    advantageGroupIndex = dice.findIndex(g => g.sides === 20);
+    if (advantageGroupIndex < 0) advantageGroupIndex = 0;
+    const grupo = dice[advantageGroupIndex];
+    const original = grupo.results[0];
+    const extra = crypto.randomInt(1, grupo.sides + 1);
+    grupo.results[0] = vantagem === "vantagem"
+      ? Math.max(original, extra) : Math.min(original, extra);
+    advantageRolls = [original, extra];
+  }
   // Dados explosivos: máximo rola de novo e soma, com limite configurável.
   let exploding = 0;
   if (bruto.exploding) {
@@ -3013,14 +3012,9 @@ function sortearRolagem(member, payload) {
     total: 0,
     createdAt: now(),
   };
-  if (vantagem) {
-    // Vantagem/desvantagem: rola o primeiro dado de novo e fica com o melhor/pior.
-    const primeiro = dice[0];
-    const extra = crypto.randomInt(1, primeiro.sides + 1);
-    const original = primeiro.results[0];
-    primeiro.results[0] = vantagem === "vantagem"
-      ? Math.max(original, extra) : Math.min(original, extra);
-    roll.advantageRolls = [original, extra];
+  if (advantageRolls) {
+    roll.advantageGroupIndex = advantageGroupIndex;
+    roll.advantageRolls = advantageRolls;
   }
   // Total = soma das faces de cima + modificador = registro. Sempre.
   roll.total = dice.reduce((s, g) => s + g.results.reduce((a, b) => a + b, 0), 0) + modifier;
@@ -3047,7 +3041,7 @@ function registrarRolagem(room, member, roll, textoChat) {
   roll.revision = room.revision;
   // Crítico com efeito (plugin): 20/1 natural no d20 ganha destaque.
   if (normalizarPlugins(room.plugins).crit) {
-    const d20s = roll.dice.filter((g) => g.sides === 20).flatMap((g) => g.results);
+    const d20s = roll.dice.filter((g) => g.sides === 20).flatMap((g) => g.results.slice(0, g.baseCount ?? g.results.length));
     roll.crit = d20s.includes(20) ? "critico" : d20s.includes(1) ? "falha" : null;
   }
   gravarRolagemOficial(room,roll);
@@ -3058,7 +3052,7 @@ function registrarRolagem(room, member, roll, textoChat) {
   };
   room.chat.push(msg);
   if (room.chat.length > MAX_CHAT) room.chat.splice(0, room.chat.length - MAX_CHAT);
-  const dadosTxt = roll.dice.map((g) => `${g.count}d${g.sides}`).join(" + ");
+  const dadosTxt = roll.dice.map((g) => `${g.baseCount ?? g.count}d${g.sides}`).join(" + ");
   registrarHistorico(room, "rolagem",
     `🎲 ${member.name} rolou ${roll.label || dadosTxt}: ${roll.total}.`,
     roll.mode === "publica" ? {} : { onlyIds: [member.id], secret: true });
@@ -3647,7 +3641,8 @@ function aplicarAcao(room, member, type, payload) {
         if (!mestre && token.ownerId && token.ownerId !== member.id) {
           throw forbidden("Jogador só adiciona token dele ou sem dono.");
         }
-        token.ownerId = token.ownerId ?? null;
+        token.ownerId = mestre ? token.ownerId ?? null : member.id;
+        if(!mestre&&token.sheetId!=null&&token.sheetId!==member.id)throw forbidden("Jogador só vincula a própria ficha.");
         token.npcPhrase = str(token.npcPhrase ?? token.frase, 140) || null; delete token.frase;
         token.npcPhraseVisible = !!token.npcPhraseVisible && !!token.npcPhrase;
         if (!mestre) { delete token.npcPhrase; token.npcPhraseVisible = false; }
@@ -3691,8 +3686,8 @@ function aplicarAcao(room, member, type, payload) {
       if (!existente) throw notFound("Token não encontrado.");
       if (!mestre) {
         if (existente.layer === "secreta") throw forbidden("Token da camada secreta é só do mestre.");
-        if (existente.ownerId && existente.ownerId !== member.id) {
-          throw forbidden("Jogador só move/remove token dele ou sem dono.");
+        if (existente.ownerId !== member.id) {
+          throw forbidden("Jogador só move/remove token dele.");
         }
       }
       if (type === "token.remove") {
@@ -3709,10 +3704,10 @@ function aplicarAcao(room, member, type, payload) {
       }
       // token.move: mescla os campos enviados (x, y, nome, etc.)
       const { id: _ignora, ...campos } = clone(bruto);
-      if (!mestre && campos.ownerId !== undefined &&
-          campos.ownerId !== null && campos.ownerId !== member.id) {
+      if (!mestre && campos.ownerId !== undefined && campos.ownerId !== member.id) {
         throw forbidden("Jogador não passa token para outra pessoa.");
       }
+      if(!mestre&&campos.sheetId!==undefined&&campos.sheetId!==null&&campos.sheetId!==member.id)throw forbidden("Jogador só vincula a própria ficha.");
       const camadaAnterior = existente.layer;
       if (campos.layer !== undefined || campos.camada !== undefined || campos.secret !== undefined) {
         const novaCamada = camadaDe({ ...existente, ...campos });
@@ -3770,7 +3765,7 @@ function aplicarAcao(room, member, type, payload) {
         const ehDoTurno = !!atual;
         if (!ehDoTurno && !mestre)
           throw bad("Não é o turno desse token — espera tua vez na iniciativa.");
-        if (ehDoTurno && payload.force !== true) {
+        if (ehDoTurno && (!mestre || payload.force !== true)) {
           const limite = normalizarMoveLimit(room.moveLimit);
           room.moveLimit = limite;
           const dx = (num(campos.x) ?? existente.x ?? 0) - (existente.x ?? 0);
@@ -3858,6 +3853,7 @@ function aplicarAcao(room, member, type, payload) {
         throw forbidden("Só o dono do token e o mestre mexem na vida dele.");
       }
       const ligada = vidaDaFicha(room, token);
+      if(!mestre&&ligada&&ligada.ownerId!==member.id)throw forbidden("Só o dono da ficha e o mestre alteram a vida vinculada.");
       sincronizarVidaDoToken(room, token); // parte do valor certo da ficha
       const bruto = isObj(payload.hp) ? payload.hp : payload;
       const hpBefore = clone(token.hp ?? null);
@@ -6820,6 +6816,7 @@ async function rotaApi(req, res, url, partes) {
         dataDir: DATA_DIR, origin: DATA_DIR_ORIGEM,
         fileExists: fs.existsSync(DATA_FILE),
         roomsLoaded, loadError, lastSavedAt, dirty, backupBeforeUpgrade,
+        commitsSinceBoot: groupStore.stats().commits,
         writeProtected: storageBlocked, usingDeclaredVolume: dentroDoVolume(DATA_DIR, RAILWAY_MOUNT),
       },
     });
@@ -6903,6 +6900,7 @@ async function rotaApi(req, res, url, partes) {
     if(!room){
       if (rooms.size >= 1000) throw new HttpError(503, "Muitas mesas abertas agora.", "lotado");
       if (body.setup!==undefined&&!isObj(body.setup))throw bad("Configuração de mesa inválida.");
+      if (body.setup) await cleanImagesIn(body.setup);
       const setup=setupOf(body.setup);
       if(body.setup){
         if(!SYSTEMS.includes(body.setup.system)||setup.system==="custom"&&!setup.customSystem)throw bad("Escolha ou informe um sistema para a mesa.");
@@ -7202,6 +7200,7 @@ async function rotaApi(req, res, url, partes) {
         throw new HttpError(422, `Biblioteca cheia (${MAX_BIBLIOTECA_ITENS} itens). Apaga algo antes.`,
           "biblioteca_cheia");
       }
+      await cleanImagesIn(body.data);
       const item = normalizarItemBiblioteca({ ...body, id: uid(), createdAt: now() });
       if (!item) {
         throw bad("Item inválido: confira o tipo (token, mapa, música, pista ou prop) e o conteúdo.");
@@ -7327,6 +7326,8 @@ async function rotaApi(req, res, url, partes) {
       const raw = await lerCorpo(req,versionId===null?PORTABLE_MAX:4096);
       const saved = versionId===null?null:await checkpoints.load(room.code,account.id,versionId,authorize);
       const data = await portableBackups.decodePackage(saved?.data||raw,account.id);
+      try { await cleanImagesIn(data.campaign); if(data.setup) await cleanImagesIn(data.setup); }
+      catch(e) { throw new HttpError(e.status||400,e.message,e.code); }
       authorize();
       if (rooms.size + pendingPortableRoomCodes.size >= 1000) throw new HttpError(503,"Muitas mesas abertas agora.","lotado");
       copy = novaSala("Cópia da campanha",{on:false,description:"",slots:null});
@@ -7456,6 +7457,11 @@ async function rotaApi(req, res, url, partes) {
   if (partes.length === 4 && partes[1] === "rooms") {
     const room = salaOu404(partes[2]);
     const acao = partes[3];
+    if(req.method!=="GET"&&req.method!=="HEAD"){
+      if(["cross-site","same-site"].includes(req.headers["sec-fetch-site"]))throw forbidden("Abra pelo Frontiers.");
+      if(req.headers.origin){let host;try{host=new URL(req.headers.origin).host;}catch{}
+        if(host!==req.headers.host)throw forbidden("Abra pelo Frontiers.");}
+    }
 
     if(acao==="gm-transfer"&&req.method==="POST"){
       if(["cross-site","same-site"].includes(req.headers["sec-fetch-site"]))throw forbidden("Abra pelo Frontiers.");
@@ -7576,6 +7582,7 @@ async function rotaApi(req, res, url, partes) {
           const name=str(body.name,80),draft=body.setup;
           if(!name||!isObj(draft)||!SYSTEMS.includes(draft.system)||!Object.hasOwn(TABLE_KINDS,draft.kind))
             throw bad("Confira o nome, tipo e sistema da mesa.");
+          if(draft.cover!==undefined) await cleanImagesIn(draft,{existing:[room.tableSetup?.cover]});
           const metadata=setupOf({...draft,cover:draft.cover===undefined?room.tableSetup?.cover:draft.cover});
           if(metadata.system==="custom"&&!metadata.customSystem)throw bad("Informe o nome do sistema próprio.");
           if(draft.cover&&!metadata.cover)throw bad("Não consegui validar a capa.");
@@ -7685,7 +7692,7 @@ async function rotaApi(req, res, url, partes) {
 
     if (acao === "state" && req.method === "GET") {
       const member = membroOu403(room, url.searchParams.get("member") || url.searchParams.get("memberId"));
-      if(privateSeatRequired(room)&&!sessaoPoderConfirmada(req,member))throw new HttpError(403,"Confirme seu lugar nesta mesa.","access_seat");
+      if(!sessaoPoderConfirmada(req,member))throw new HttpError(403,"Confirme seu lugar nesta mesa.","access_seat");
       requireTransferAuthority(req,room,member);
       const state = estadoPara(member, room, sessaoPoderConfirmada(req, member));
       if (url.searchParams.get("format") === "compact") return responderJson(res, 200, { ok: true, state });
@@ -7697,9 +7704,10 @@ async function rotaApi(req, res, url, partes) {
       const member = membroOu403(room, url.searchParams.get("member") || url.searchParams.get("memberId"));
       requireTransferAuthority(req,room,member);
       const powersVerified = sessaoPoderConfirmada(req, member);
-      if(privateSeatRequired(room)&&!powersVerified)throw new HttpError(403,"Confirme seu lugar nesta mesa.","access_seat");
+      if(!powersVerified)throw new HttpError(403,"Confirme seu lugar nesta mesa.","access_seat");
       const guest = powersVerified ? ensureStudioGuest(req,res) : null;
       const client = { res, memberId: member.id, powersVerified, studioGuest:guest,
+        seatDigest:digest(cookieValue(req,"fvtt_powers")),
         authorityOwner:contaDaSessao(req)?.id||null,latestSeatDigest:newestSeatDigest(req,member),
         studioSession: powersVerified ? studioSessionHash(req) : null };
       res.writeHead(200, {
@@ -7719,6 +7727,7 @@ async function rotaApi(req, res, url, partes) {
       enviarSse(client, "state", estadoPara(member, room, client.powersVerified));
       if (primeiraConexao) avisarPresenca(room);
       const heartbeat = setInterval(() => {
+        if(member.kicked||!authorityStreamValid(room,member,client)){res.end();return;}
         try { res.write(": ping\n\n"); } catch { /* fecha no close */ }
       }, 25000);
       req.on("close", () => {
@@ -7745,7 +7754,7 @@ async function rotaApi(req, res, url, partes) {
 
       const member = membroOu403(room, body.memberId || body.member);
       requireTransferAuthority(req,room,member);
-      if(privateSeatRequired(room)&&!sessaoPoderConfirmada(req,member))throw new HttpError(403,"Confirme seu lugar nesta mesa.","access_seat");
+      if(!sessaoPoderConfirmada(req,member))throw new HttpError(403,"Confirme seu lugar nesta mesa.","access_seat");
       const type = str(body.type, 40);
       if (!type) throw bad("Ação sem type.");
       const payload = isObj(body.payload) ? body.payload : {};
@@ -7902,6 +7911,18 @@ async function rotaApi(req, res, url, partes) {
         throw forbidden("Só o mestre faz isso nesta mesa.");
       }
 
+      // Validate all client image entry routes before applying changes; legacy disk data is not modified on load.
+      if (["map.set","scene.importMap","token.add","token.move","prop.add","handout.add","bestiary.add",
+           "bestiary.spawnBatch","worldmap.set","worldmap.region.add","campaign.import","sheet.save"].includes(type)) {
+        const portrait=room.sheets?.[member.id]?.retrato;
+        const existing=type==="sheet.save"?[portrait?.imagem,portrait?.origem]:type==="map.set"?[room.map?.image]:[];
+        const maxLength=type==="scene.importMap"?LIMITE_IMAGEM_DATA: /^(token\.|prop\.|bestiary\.)/.test(type)?900000: type==="handout.add"?6*1024*1024: type.startsWith("worldmap.")?4000000: type==="sheet.save"?900000: undefined;
+        await cleanImagesIn(payload,{existing,strictMap:type==="scene.importMap",maxLength});
+        // Image decode yields to the event loop; revalidate the authenticated actor, role and room epoch.
+        if(member.kicked||!sessaoPoderConfirmada(req,member))throw new HttpError(403,"Confirme seu lugar nesta mesa.","access_seat");
+        requireTransferAuthority(req,room,member);
+        if(ACOES_MESTRE.has(type)&&!ehMestre(member))throw forbidden("Só o mestre faz isso nesta mesa.");
+      }
       const tabuleiroAntes = room.boardEpoch ?? null;
       const acaoDeTabuleiro = ACAO_DE_TABULEIRO.test(type);
       if (acaoDeTabuleiro) validarEpocaDoTabuleiro(room, body);

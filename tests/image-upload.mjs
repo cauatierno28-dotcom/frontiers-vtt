@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {mkdtemp,rm,readFile} from 'node:fs/promises';
+import {runInNewContext} from 'node:vm';
+import {once} from 'node:events';
+import {createRequire} from 'node:module';
+import {cleanImage} from '../lib/image-upload.mjs';
+const require=createRequire(import.meta.url),sharp=require('sharp');
+const a={exports:{}};runInNewContext(await readFile(new URL('../public/js/assets.js',import.meta.url),'utf8'),{module:a});const art=a.exports;
+const png=await sharp({create:{width:32,height:24,channels:4,background:{r:20,g:80,b:90,alpha:.5}}}).png().toBuffer();
+const img='data:image/png;base64,'+png.toString('base64');
+const bogus='data:image/png;base64,'+Buffer.from('not an image').toString('base64');
+const wrong='data:image/jpeg;base64,'+png.toString('base64');
+const trunc='data:image/png;base64,'+png.subarray(0,26).toString('base64');
+const svg=art.dataUrl(art.svgProp(art.PROPS[0].id,art.ESTILOS_PROP[0].id));
+for(const v of [bogus,wrong,trunc,'data:image/svg+xml;charset=utf-8,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg"><text x="1">untrusted</text></svg>')])await assert.rejects(cleanImage(v),e=>e.status===400);
+assert.equal(await cleanImage(svg),svg);
+const marker=Buffer.from('BENIGN_TRAILING_MARKER');
+const rebuilt=await cleanImage('data:image/png;base64,'+Buffer.concat([png,marker]).toString('base64'));
+const bytes=Buffer.from(rebuilt.split(',')[1],'base64');
+assert(!bytes.includes(marker));
+assert.equal((await sharp(bytes).metadata()).width,32);
+const over=await sharp({create:{width:4097,height:1,channels:3,background:'red'}}).png().toBuffer();
+await assert.rejects(cleanImage('data:image/png;base64,'+over.toString('base64')),e=>e.status===400);
+const dir=await mkdtemp('/tmp/fvtt-upload-test-');
+const srv=spawn(process.execPath,['server.mjs'],{cwd:new URL('../',import.meta.url),env:{...process.env,HOST:'127.0.0.1',PORT:'19871',DATA_DIR:dir},stdio:['ignore','pipe','inherit']});
+try{
+ await new Promise((r,j)=>{srv.stdout.on('data',d=>{if(String(d).includes('ouvindo'))r()});srv.on('exit',j)});
+ const base='http://127.0.0.1:19871';
+ async function post(path,body,cookie){const r=await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json',...(cookie?{cookie}:{})},body:JSON.stringify(body)});return {status:r.status,j:await r.json(),cookie:r.headers.getSetCookie().map(c=>c.split(';')[0]).join('; ')}}
+ const gm=await post('/api/rooms',{name:'upload QA',memberName:'GM'});assert.equal(gm.status,201);
+ const path='/api/rooms/'+gm.j.code+'/action';
+ const act=async(type,payload)=>{const state=await (await fetch(base+'/api/rooms/'+gm.j.code+'/state?format=compact&member='+gm.j.memberId,{headers:{cookie:gm.cookie}})).json();return post(path,{memberId:gm.j.memberId,type,payload,boardEpoch:state.state?.boardEpoch??null},gm.cookie)};
+ for(const payload of [{image:bogus,grid:{size:64}},{image:wrong,grid:{size:64}},{image:trunc,grid:{size:64}}])assert.equal((await act('map.set',payload)).status,400);
+ assert.equal((await act('map.set',{image:img,grid:{size:64}})).status,200);
+ const badToken=await act('token.add',{id:'test',name:'test',image:bogus,x:20,y:20});assert.equal(badToken.status,400);
+ assert.equal((await act('token.add',{id:'test',name:'test',image:img,x:20,y:20})).status,200);
+ assert.equal((await act('token.move',{id:'test',image:bogus,x:30,y:30})).status,400);
+ assert.equal((await act('token.move',{id:'test',image:svg,x:30,y:30})).status,200);
+ assert.equal((await act('sheet.save',{sheet:{nome:'bad',retrato:{tipo:'imagem',imagem:bogus},blocos:[]}})).status,400);
+ assert.equal((await act('sheet.save',{sheet:{nome:'ok',retrato:{tipo:'imagem',imagem:img,origem:img},blocos:[]}})).status,200);
+ const scene={name:'upload scene',image:img,grid:{size:64,offsetX:0,offsetY:0},walls:[],doors:[],open:true};
+ assert.equal((await act('scene.importMap',{...scene,image:trunc})).status,400);
+ assert.equal((await act('scene.importMap',scene)).status,200);
+ assert.equal((await act('plugin.set',{plugin:'export',on:true})).status,200);
+ const saved=await act('campaign.export',{});assert.equal(saved.status,200);
+ const campaign=saved.j.campaign;
+ assert.equal((await act('campaign.import',{campaign:{...campaign,map:{...campaign.map,image:bogus}}})).status,400);
+ assert.equal((await act('campaign.import',{campaign})).status,200);
+
+ console.log('PASS invalid magic, mismatched MIME, truncated PNG and untrusted SVG; trailing marker stripped; dimensions bounded; built-in SVG; map/token/sheet/scene/backup ingress; valid backup reimported.');
+}finally{srv.kill();await once(srv,'exit');await rm(dir,{recursive:true,force:true})}

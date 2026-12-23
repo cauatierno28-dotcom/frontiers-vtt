@@ -1,0 +1,31 @@
+RESULTADO DE QA — prévia 23/12/2026, sobre o servidor v120 de SHA 368d53b2958b64108e39e20d562746452fa013ed
+
+npm ci (Sharp 0.35.6): OK.
+npm test: 6 suítes passaram.
+- 26 verificações de identidade HTTP/SSE, ataques de identidade negados em salas abertas,
+  convidados legítimos, espectador, convite protegido, recuperação legítima do mestre,
+  reconexão, legado sem cookie recusado;
+- dados D4–D100, vantagem/desvantagem aplicada ao D20, explosões do dado mantido,
+  crítico natural, rolagens públicas/reservadas/cegas;
+- imagens: formato real, MIME falso, truncamento, dimensões, SVG não oficial,
+  limpeza de bytes excedentes, mapa/token/ficha/cena e backup;
+- persistência: commits de 25 ms agrupados, atomicidade, falha de escrita,
+  corrupção de blob recusada, preservação do estado após SIGKILL;
+- 24 mensagens concorrentes, uma escrita; 9.859 bytes no JSON com imagem já
+  normalizada de 62.363 bytes compartilhada e guardada separadamente;
+- 4 mesas, 8 jogadores + 1 mestre por mesa, 480 ações, 4.320 eventos recebidos,
+  15 gravações duráveis, estados finais conferidos e reinício abrupto após ACK,
+  latência local p50 40,3 ms e p95 54,7 ms (varia por execução).
+
+Teste visual Chromium headless (desktop e emulação de celular 390×844):
+- criação de mesa por mestre convidado; entrada por jogador em sessão separada;
+- PV -5 e +6 sincronizados; ficha fechada inerte; clique local de áudio acionado;
+- recarregamento do jogador com papel e PV preservados;
+- centralizar personagem; arrastar token próprio por gesto e sincronizar com mestre;
+- sem erros JS da página nesse roteiro.
+
+Não é certificação de hardware real, FPS, Safari/Firefox ou áudio de YouTube.
+Nenhum teste de carga, migração ou exploração foi executado no Railway.
+Pendências: tráfego/cache HTTP de blobs com autorização por cena e papel; elevação;
+validação de tempo prolongado em produção de teste; névoa é visual, não oculta a
+imagem integral do próprio mapa do cliente. Rollback exige seguir docs/storage-v121.md.

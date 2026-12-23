@@ -1,4 +1,4 @@
-import {lerUvtt,ajustarUvtt,gradePeloNome,tipoRaster,LIMITE_IMAGEM_DATA,LIMITE_ARQUIVO,LADO_MAX} from './mapas-formato.mjs?v=120';
+import {lerUvtt,ajustarUvtt,gradePeloNome,tipoRaster,LIMITE_IMAGEM_DATA,LIMITE_ARQUIVO,LADO_MAX} from './mapas-formato.mjs?v=121';
 const T=s=>window.FrontiersIdioma?.t(s)||s;
 const $=id=>document.getElementById(id);
 const dialog=$('mapas-importar'), input=$('mapas-arquivo'),drop=$('mapas-soltar'), form=$('mapas-form'), status=$('mapas-status');
@@ -26,7 +26,7 @@ function analyzeRaster(source) {
       function cancel(){finish(null);}
       cancelScan=cancel;
       try{
-        w=new Worker(new URL('./grade-visual-worker.mjs?v=120',import.meta.url),{type:'module'});
+        w=new Worker(new URL('./grade-visual-worker.mjs?v=121',import.meta.url),{type:'module'});
         timer=setTimeout(cancel,2600);
         w.onmessage=e=>finish(e.data);w.onerror=e=>{e.preventDefault();cancel();};
         w.postMessage({raster,mapWidth:source.width,mapHeight:source.height},[raster.data.buffer]);

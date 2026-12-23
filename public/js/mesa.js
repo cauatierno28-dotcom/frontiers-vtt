@@ -95,7 +95,7 @@
   }
   function canMove(t) {
     if (isSpectator()) return false;
-    return isMaster() || t.ownerId === me().id || !t.ownerId;
+    return !!t && (isMaster() || t.ownerId === me().id);
   }
   /* condições: só dono e mestre mexem (servidor valida igual) */
   function canCondition(t) {
@@ -1683,6 +1683,7 @@
   }
   function select(id) {
     var escolhaNova=id!==selectedId;
+    if (escolhaNova) $('#tt-hp-direct-input').value = '';
     if(escolhaNova){
       $('#token-tools').classList.remove('touch-expanded');
       $('#tt-more-mobile').setAttribute('aria-expanded','false');
@@ -1705,6 +1706,11 @@
       $('#tt-bigger').hidden = $('#tt-smaller').hidden = !mine;
       $('#tt-conditions').hidden = !canCondition(t);
       $('#tt-hp').hidden = !canHp(t);
+      var quickHp = hpOf(t);
+      $('#tt-hp-direct').hidden = !canHp(t) || !quickHp;
+      if (quickHp && $('#tt-hp-direct-current').textContent !== quickHp.current + '/' + quickHp.max)
+        $('#tt-hp-direct-current').textContent = quickHp.current + '/' + quickHp.max;
+      $('#tt-aura').hidden = !isMaster() || !pluginOn('vfx');
       $('#tt-light').hidden = !canLight(t);
       $('#tt-npc').hidden = !isMaster();
       var luzSel = lightOf(t);
@@ -3005,7 +3011,7 @@
     var tokensLivres = (S().tokens || []).filter(function (t) {
       if (naLista[t.id]) return false;
       return master || (t.layer !== 'secret' && t.layer !== 'secreta' &&
-        (!t.ownerId || t.ownerId === me().id));
+        t.ownerId === me().id);
     });
     var sig = JSON.stringify([ini, groupData(), S().clocks || [], S().macros || [], S().macroUses || [],
       (S().tokens || []).map(function (t) { return t.id + t.name + (t.hp ? t.hp.current + '/' + t.hp.max : '') + (t.defense != null ? 'd' + t.defense : ''); }), JSON.stringify(S().plugins || {}), JSON.stringify(S().areas || []),
@@ -8371,6 +8377,16 @@
       var r = $('#stage').getBoundingClientRect(); zoomAt(r.width / 2, r.height / 2, 0.77);
     });
     $('#room-chip').addEventListener('click', function () { shareRoomLink(false); });
+    $('#table-audio-enable').addEventListener('click', function () {
+      // A trusted click is local to each browser. Don't modify room playback or volume.
+      musicMuted = false; syncMute();
+      if (musicSrc) $('#music-audio').play().catch(function () {});
+      if (ambienceSrc) $('#ambience-audio').play().catch(function () {});
+      document.dispatchEvent(new Event('frontiers:audio-enable'));
+      if (window.FrontiersPoderesSom) window.FrontiersPoderesSom.unlock();
+      // The YouTube iframe can still require its own gesture; the visible player provides it.
+      App.toast(UI('Áudio local solicitado. Se o YouTube bloquear, aperte Tocar no player.'));
+    });
     $('#music-mute').addEventListener('click', function () {
       musicMuted = !musicMuted; syncMute();
       if (!musicMuted) {
@@ -8470,6 +8486,33 @@
           });
           select(null);
         }).catch(function () {});
+    });
+    $('#tt-hp-direct').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var token = currentToken(selectedId), input = $('#tt-hp-direct-input');
+      if (!token || !canHp(token) || !hpOf(token) || input.disabled) return;
+      var raw = input.value.trim().replace(/^−/, '-');
+      if (!/^[+-][1-9]\d{0,3}$/.test(raw)) {
+        App.toast(UI('Digite +10 para curar ou -5 para causar dano.')); input.focus(); return;
+      }
+      var delta = Number(raw), id = token.id, submit = this.querySelector('button');
+      input.disabled = submit.disabled = true;
+      ajustarVida({ delta: delta }, delta > 0 ? 'curar' : 'aplicar dano').then(function (r) {
+        input.disabled = submit.disabled = false;
+        if (selectedId !== id) return;
+        if (r && r.hp) {
+          input.value = '';
+          $('#tt-hp-direct-current').textContent = r.hp.current + '/' + r.hp.max;
+          App.toast('PV: ' + r.hp.current + '/' + r.hp.max);
+        }
+      });
+    });
+    $('#tt-aura').addEventListener('click', function () {
+      var t = currentToken(selectedId), button = this;
+      if (!t || !isMaster() || !pluginOn('vfx')) return;
+      button.disabled = true;
+      fixarVfx('luz-3', {tokenId:t.id}, {layout:'aura',tint:'violeta',scale:1}, {seconds:60,private:false,lifetime:null})
+        .finally(function(){ button.disabled = false; });
     });
     $('#tt-conditions').addEventListener('click', function () {
       conditionOpen = !conditionOpen;

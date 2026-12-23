@@ -2,6 +2,15 @@
 (function () {
   'use strict';
   var pairs = [
+    ['Ativar áudio','Enable audio'],
+    ['Ativar áudio da mesa','Enable table audio'],
+    ['Alterar pontos de vida','Change hit points'],
+    ['Alteração de PV com sinal, por exemplo menos 5 ou mais 10','Signed HP change, for example minus 5 or plus 10'],
+    ['Aplicar alteração de PV','Apply HP change'],
+    ['Aura','Aura'],
+    ['Fixar uma aura visual por 1 minuto','Pin a visual aura for 1 minute'],
+    ['Digite +10 para curar ou -5 para causar dano.','Enter +10 to heal or -5 to deal damage.'],
+    ['Áudio local solicitado. Se o YouTube bloquear, aperte Tocar no player.','Local audio requested. If YouTube blocks playback, press Play in the player.'],
     ['Modo leve neste aparelho','Light mode on this device'],
     ['Pausa animações decorativas sem mudar a visão, os dados nem os controles dos outros.','Pauses decorative animations without changing vision, dice or anyone else’s controls.'],
     ['Detectar pelas linhas','Detect from image'],

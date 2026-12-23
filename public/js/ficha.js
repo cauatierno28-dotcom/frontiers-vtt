@@ -316,6 +316,8 @@ if (typeof document !== 'undefined') {
     if (gaveta) return gaveta;
     gaveta = document.createElement('aside');
     gaveta.className = 'fch-gaveta';
+    gaveta.inert = true;
+    gaveta.setAttribute('aria-hidden', 'true');
     gaveta.setAttribute('aria-label', 'Ficha do personagem');
     gaveta.innerHTML = '<div class="fch-conteudo"></div>';
     document.body.appendChild(gaveta);
@@ -492,6 +494,8 @@ if (typeof document !== 'undefined') {
     garantirGaveta();
     visao = visaoInicial || 'ficha';
     if (!gaveta.classList.contains('aberta')) focoAntesDaFicha = document.activeElement;
+    gaveta.inert = false;
+    gaveta.removeAttribute('aria-hidden');
     gaveta.classList.add('aberta');
     render();
     const fecharBtn = gaveta.querySelector('[data-acao="fechar"]');
@@ -506,6 +510,11 @@ if (typeof document !== 'undefined') {
       const voltar = anterior?.isConnected && anterior.getClientRects().length
         ? anterior : document.getElementById('nav-sheet');
       voltar?.focus({preventScroll:true});
+    }
+    if (gaveta) {
+      if (gaveta.contains(document.activeElement)) document.activeElement.blur();
+      gaveta.inert = true;
+      gaveta.setAttribute('aria-hidden', 'true');
     }
     focoAntesDaFicha = null;
   }

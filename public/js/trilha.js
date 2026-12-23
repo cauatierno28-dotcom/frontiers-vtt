@@ -293,6 +293,13 @@
     else aplicar();
     update();
   });
+  document.addEventListener('frontiers:audio-enable',function(){
+    syncRoom();
+    if(!room||index<0)return;
+    // Keep the official player visible so a blocked autoplay has a direct, legal recovery.
+    panel.hidden=false;toggle.setAttribute('aria-expanded','true');
+    listening=true;selection();aplicar();
+  });
   toggle.addEventListener('click',function(){
     syncRoom();if(!panel.hidden){dismiss(true);return;}
     panel.hidden=false;toggle.setAttribute('aria-expanded','true');if(isMaster())field.focus({preventScroll:true});else listen.focus({preventScroll:true});selection();

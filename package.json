@@ -1,7 +1,7 @@
 {
-  "description": "Frontiers VTT — mesa virtual livre, sem login, servidor Node sem dependências (HTTP + SSE).",
+  "description": "Frontiers VTT — mesa virtual com convidados autenticados, HTTP + SSE.",
   "engines": {
-    "node": ">=18"
+    "node": ">=20.9.0"
   },
   "main": "server.mjs",
   "name": "frontiers-vtt",
@@ -10,8 +10,12 @@
     "build": "echo Frontiers VTT sem etapa de build",
     "dev": "node --watch server.mjs",
     "start": "node server.mjs",
-    "test": "node tools/test-servidor.mjs && node tools/test-dados.mjs && node tools/test-ficha.mjs && node tools/test-assets.mjs && node tools/test-mesa.mjs && node tools/test-qr.mjs && node tools/test-dados3d.mjs && node tools/test-efeitos-visuais.mjs && node tools/test-dados-colecao.mjs && node tools/test-combat-movement.mjs && node tools/test-fog-editor.mjs && node tools/test-fog-vector.mjs && node tools/test-vfx-world.mjs && node tools/test-fisica-dados.cjs && node tools/test-persistencia-volume.mjs"
+    "test": "node tools/test-v121.mjs",
+    "test:browser": "node tools/test-v121-browser.cjs"
   },
   "type": "module",
-  "version": "1.0.0"
+  "version": "1.0.0",
+  "dependencies": {
+    "sharp": "0.35.6"
+  }
 }

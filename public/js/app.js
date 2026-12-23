@@ -1010,7 +1010,14 @@
         var initial;
         try{initial=await fetchJSON(stateUrl,{cache:'no-store',signal:AbortSignal.timeout(12000)});}
         catch(err){
-          if(err?.data?.code!=='access_seat'||!prev.hostKey||session!==prev)throw err;
+          if(err?.data?.code!=='access_seat'||session!==prev)throw err;
+          if(!prev.hostKey){
+            // A conta autenticada pode recuperar seu lugar; memberId público nunca serve como chave.
+            if(await loadAccount()){
+              try { await resumeProfileRoom(code); return; } catch (_) { /* convidado sem vínculo pode voltar pela entrada normal */ }
+            }
+            throw err;
+          }
           await fetchJSON('/api/rooms/'+encodeURIComponent(code)+'/restore-seat',{
             method:'POST',signal:AbortSignal.timeout(6500),body:JSON.stringify({memberId:prev.memberId,hostKey:prev.hostKey})
           });
@@ -1047,6 +1054,7 @@
       }
     }
     showGate(code);
+    if(prev?.memberId) $('#gate-error').textContent = T('Não consegui confirmar seu lugar anterior. Entre pela sua conta vinculada ou peça um novo lugar ao mestre.');
     window.FrontiersAccess?.resumeWait(code);
   }
 
