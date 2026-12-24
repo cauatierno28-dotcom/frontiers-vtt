@@ -1,0 +1,50 @@
+/* Melhorias de barras e ícones — animações elegantes */
+.fx-barfill {
+  transition: width 0.45s cubic-bezier(0.22, 0.8, 0.28, 1);
+  position: relative;
+  overflow: hidden;
+}
+
+.fx-barfill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.28) 50%, transparent 100%);
+  animation: bar-shimmer 3.2s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes bar-shimmer {
+  0% { transform: translateX(-120%); }
+  100% { transform: translateX(120%); }
+}
+
+.fx-bar-icon {
+  animation: icon-breathe 2.6s ease-in-out infinite;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+@keyframes icon-breathe {
+  0%, 100% {
+    transform: translateY(-50%) scale(1);
+    box-shadow: 0 8px 20px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.35),
+                0 0 10px color-mix(in srgb, currentColor 25%, transparent);
+  }
+  50% {
+    transform: translateY(-50%) scale(1.07);
+    box-shadow: 0 10px 26px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.42),
+                0 0 16px color-mix(in srgb, currentColor 40%, transparent);
+  }
+}
+
+.fx-bar-icon:hover {
+  animation-play-state: paused;
+  transform: translateY(-50%) scale(1.1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fx-barfill::after,
+  .fx-bar-icon {
+    animation: none;
+  }
+}
