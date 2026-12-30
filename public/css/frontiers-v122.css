@@ -1,0 +1,551 @@
+/* Frontiers v122 — Céu de fronteira
+   One calm, consistent material system: night ink, brass light, violet
+   secondary actions. This sheet only defines appearance; existing world,
+   fog, tokens, gestures, stacking order and responsive geometry remain intact. */
+:root{
+  --bg:#090c18;
+  --bg2:#14192b;
+  --panel:#172034;
+  --panel2:#222a40;
+  --deep:#17192f;
+  --ink:#f6f2fb;
+  --muted:#b9c2d8;
+  --line:#49536f;
+  --copper:#d8b285;
+  --copper2:#ffdfae;
+  --purple:#8e78d0;
+  --purple2:#d2bdff;
+  --ok:#99e2c4;
+  --danger:#ffc0c2;
+  --h-field:#10182a;
+  --h-night:#0d1424;
+  --h-brass:#e7bb86;
+  --fv-ink:#f6f2fb;
+  --fv-muted:#bac4db;
+  --fv-title:#fff5e1;
+  --fv-line:#52607b;
+  --fv-line-soft:#45526e;
+  --fv-glow:#cfb9ff;
+  --fv-brass:#f1c88f;
+  --fv-panel:linear-gradient(145deg,#20293f,#151d30 72%);
+  --fv-raised:linear-gradient(150deg,#2b3650,#202a40);
+  --fv-control:linear-gradient(145deg,#253248,#1a2438);
+  --fv-hover:#34415e;
+  --fv-focus:#e5d2ff;
+  --fv-shadow:0 10px 27px #03050eb0,0 0 0 1px #080d1975;
+  --fv-shadow-sm:0 5px 17px #02050c80,inset 0 1px #e2e9ff10;
+  color-scheme:dark;
+}
+body{
+  background:
+    radial-gradient(ellipse at 9% 3%,#35476741,transparent 57%),
+    radial-gradient(ellipse at 92% 0%,#58416c50,transparent 57%),
+    linear-gradient(150deg,#141d30 0%,#0c1120 49%,#151428 100%);
+  color:var(--fv-ink);
+}
+/* Accessible, predictable states. Outline is extra feedback (not color alone). */
+:where(button,a,input,select,textarea,summary):focus-visible{
+  outline:2px solid var(--fv-focus);
+  outline-offset:2px;
+}
+.btn:not(.primary):not(.ghost):not(.danger){
+  background:var(--fv-control);
+  color:var(--fv-ink);
+  border-color:var(--fv-line);
+  box-shadow:inset 0 1px #e7ebfd0d;
+}
+.btn.ghost{background-color:transparent;color:#e5dbf8;border-color:#59617c}
+.btn.primary{
+  background:linear-gradient(132deg,#ffe0ad 0%,#e2ae75 70%,#cf925b 100%);
+  color:#251e22;
+  border-color:#efceab;
+  box-shadow:0 4px 16px #dba66733,inset 0 1px #fff3d298;
+  font-weight:750;
+}
+.btn.danger{
+  color:#ffd0d2;
+  border-color:#a2637a;
+  background:#3b253b;
+}
+.btn[disabled]{
+  opacity:.57;
+  box-shadow:none;
+}
+.btn:active:not(:disabled){
+  transform:none;
+  box-shadow:inset 0 2px 5px #05091694;
+}
+label :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),select,textarea){
+  background:#0d1527;
+  color:var(--fv-ink);
+  border-color:#596785;
+}
+label :is(input,select,textarea)::placeholder{color:#9ba9c4;opacity:1}
+label :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),select,textarea):focus{
+  border-color:#d0b9fc;
+  box-shadow:0 0 0 2px #b597e84c;
+}
+label :is(input[type=checkbox],input[type=radio],input[type=range]){accent-color:#d8b68d}
+label :is(input,select,textarea):disabled{opacity:.6}
+label{color:#c8cfe1}
+.muted{color:var(--fv-muted)}
+/* LANDING / invitation / account */
+.home-mast{
+  border-bottom-color:#96abc033;
+}
+.home-sign{color:var(--fv-title)}
+.home-sign small,.home-kicker,.home-path-heading>span{color:#eacfa7}
+#home .home-head h1{color:#fff6e5;text-shadow:0 8px 30px #0004}
+.home-head h1 em{
+  color:#f1c78f;
+  text-shadow:0 0 36px #dbab7a29;
+}
+.home-head .home-kicker i{
+  background:#ffd99e;
+  box-shadow:0 0 12px #ffd89a65;
+}
+.tagline{color:#cdd5e7}
+.home-meta span{
+  color:#e2dbf4;
+  background:#1b254063;
+  border-color:#8492b359;
+}
+.home-chart{
+  background:#101a2b;
+  border-color:#ae997f;
+  box-shadow:0 24px 52px #02050e9e,0 0 0 1px #edd0a923,0 0 38px #7e69a62b;
+}
+.home-chart figcaption{
+  background:#1b2338;
+  color:#ffe0ae;
+  border-top-color:#726b80;
+}
+.home-path-heading{border-bottom-color:#68789465}
+.home-path-heading h2,.overview-heading h2,.home-map-pack h2{color:#fff0d7}
+#home .path-card{
+  background:var(--fv-panel);
+  border-color:#586886;
+  box-shadow:var(--fv-shadow-sm);
+}
+#home #card-create{
+  background:linear-gradient(145deg,#3d3646,#242a3e 72%);
+  border-color:#b49373;
+}
+#home #card-public{
+  background:linear-gradient(150deg,#223644,#1c2938 77%);
+  border-color:#678d93;
+}
+#home .path-card.open{
+  border-color:#efd0a4;
+  box-shadow:0 12px 30px #02050e92,0 0 0 1px #f6cb8f25;
+}
+#home #card-create .path-head svg{background:#302b3f;border-color:#b59671;color:#ffd99f}
+#home #card-join .path-head svg{background:#24243f;border-color:#897eb9;color:#d8c7ff}
+#home #card-public .path-head svg{background:#19343d;border-color:#6a9f9a;color:#baeadb}
+#home .path-title{color:#faf4ff}
+#home .path-sub{color:#c2cce0}
+.path-body{border-top-color:#5160798c}
+.home-foot{color:#bac4d7;border-top-color:#73829f4d}
+.home-foot span:first-child{color:#e7c79a}
+#last-table{
+  background:var(--fv-panel);
+  border-color:#8e7f85;
+  box-shadow:var(--fv-shadow-sm);
+}
+#home :is(.overview-shot,.overview-features article,.overview-faq,.public-room){
+  background:var(--fv-panel);
+  border-color:var(--fv-line);
+}
+.overview-features article h3{color:#f2e9fa}
+.overview-features article p,.overview-faq p,.overview-shot figcaption{color:var(--fv-muted)}
+.home-map-pack{
+  background:radial-gradient(ellipse at 0% 0%,#47364d 0%,#202c43 70%);
+  border-color:#87728d;
+  box-shadow:var(--fv-shadow-sm);
+}
+.pack-tokens a{
+  background:#222b43;
+  border-color:#6c6d8d;
+  color:#ffeccc;
+}
+#gate{
+  background:linear-gradient(90deg,#0a1121e8,#10172ac7),url('/art/carta-horizonte.svg') center/cover no-repeat;
+}
+.gate-card{
+  background:var(--fv-panel);
+  border-color:#b29c86;
+  box-shadow:0 17px 50px #030813d1,0 0 0 1px #ffdeb41c;
+}
+#gate h1{color:#fff2d8}
+.gate-card .gate-home{color:#f0cea5}
+#profile-dialog .pf-hero{
+  background:radial-gradient(ellipse at 0% 0%,#57456790,transparent 58%),var(--fv-panel);
+  border-color:#9986ae;
+}
+#profile-dialog .pf-providers{background:#1d2a3e;border-color:#536583}
+/* PLAYING SURFACE
+   Fixed, decorative wallpaper only. No animations, filters, canvases, DOM or
+   event listeners. The canvas contains grid/objects on top; an opaque
+   uploaded map is never tinted by this image. Transparent pixels show space. */
+#table{
+  background-color:#0b1020;
+  --mesa-ouro:#f3cfa2;
+  --mesa-gelo:#a8e4df;
+  --mesa-rubi:#ffc1c2;
+  --mesa-painel:#172034;
+  --mesa-borda:#56627d;
+}
+#stage{
+  background-color:#0b1020;
+  background-image:
+    linear-gradient(180deg,#04091438 0%,transparent 24%,transparent 70%,#04091430 100%),
+    url('/art/galaxy-v122.svg');
+  background-size:cover;
+  background-position:center;
+  background-repeat:no-repeat;
+}
+#map-canvas{
+  /* Canvas may be transparent; only the subtle edge sets off finite map bounds. */
+  box-shadow:0 0 0 1px #b7c9e646,0 10px 25px #03060d66;
+}
+#table .mesa-moldura i{border-color:#dfc18a95}
+#table .mesa-arranque{
+  background:radial-gradient(ellipse at 5% 0%,#38405b,#182338ed 70%);
+  border-color:#b29a7e;
+  box-shadow:var(--fv-shadow),0 0 24px #d1b0ff1d;
+}
+#table .mesa-arranque-selo{
+  color:#ffdb9e;
+  background:radial-gradient(ellipse at 50% 52%,#77598b70,#28304c);
+}
+#table .mesa-arranque-kicker{color:#f0d4ac}
+#empty-map p{
+  color:#f2ebf8;
+  border-color:#9ba7c15f;
+}
+#table .mesa-bussola{
+  background:#18243af2;
+  color:#f5d4a5;
+  border-color:#887f86;
+}
+#table-top .mesa-identidade{
+  color:var(--fv-title);
+  border-color:#ae8e72;
+  background:linear-gradient(115deg,#39344a,#232b40 70%);
+  box-shadow:var(--fv-shadow-sm);
+}
+#table-top .mesa-identidade small{color:#efc89c}
+#table-top :is(.chip,.presence-dot){
+  color:#eee9f8;
+  background:#17243af2;
+  border-color:#647694;
+}
+#table #room-chip{
+  color:#ffe1ad;
+  background:#1b2840;
+  border-color:#8c8196;
+}
+#table-top .presence-dot i{background:#1d3847;color:#b9e9da}
+#table-top .presence-dot.master i{background:#332c43;color:#ffe3af}
+#table-online-count{color:#c3edd6}
+#table #table-audio-enable{border-color:#a38875;color:#ffe1b8}
+#table #sync-room{font-variant-numeric:tabular-nums}
+/* Floating controls: opaque engineered materials instead of expensive blur.
+   Never alter their layout/hit areas. */
+#table :is(#main-nav,#token-tools,#prop-tools,#draw-tools,#measure-tools,#react-bar,#ability-hotbar){
+  background:#172236f5;
+  border-color:#687c9a;
+  box-shadow:var(--fv-shadow);
+  backdrop-filter:none;
+}
+#table :is(#measure-box,#zoom-box)[data-board-tools]{
+  background:#142138f5;
+  border-color:#627595;
+  box-shadow:var(--fv-shadow-sm);
+}
+#table .board-group-toggle{
+  background:var(--fv-raised);
+  color:#f1ebfb;
+  border-color:#677b9c;
+}
+#table .board-group-toggle svg{color:#d4c7ff}
+#table .board-group-toggle[aria-expanded=true]{
+  background:#353751;
+  box-shadow:inset 0 0 0 1px #bfa5f6;
+}
+#table .icon-btn{
+  background:var(--fv-control);
+  color:#e9e6f7;
+  border-color:#5e7192;
+  box-shadow:inset 0 1px #dce8ff10;
+}
+#table .icon-btn:is(.active,[aria-pressed=true]):not(.danger){
+  background:linear-gradient(150deg,#51465f,#363855);
+  color:#ffe6b5;
+  border-color:#e3bb8a;
+  box-shadow:inset 0 -2px #f8cd8d,0 0 0 1px #c4a87f28;
+}
+#table .icon-btn.danger{
+  color:#ffc8d1;
+  border-color:#935d73;
+  background:#3a293e;
+}
+#table .icon-btn:active:not(:disabled){
+  box-shadow:inset 0 2px 5px #020615a0;
+}
+#table #main-nav{
+  background:linear-gradient(180deg,#25334b,#152137);
+  border-color:#9c8d9e;
+  box-shadow:0 8px 24px #030812b0,inset 0 1px #e6d1c524;
+}
+#main-nav .nav-btn{
+  color:#cbd3e7;
+  border-color:transparent;
+}
+#table #main-nav .nav-btn.active{
+  color:#ffedc8;
+  background:linear-gradient(145deg,#554560,#363a55);
+  box-shadow:inset 0 -2px #f3cd96,inset 0 0 0 1px #baa2d192;
+}
+#table #main-nav .nav-btn.active::before{color:#ffe5b7}
+#table .board-group-tools .icon-btn:not([hidden])[aria-pressed=true]::after{color:#ffe2ad}
+#table :is(#trilha-toggle,#scrawl-toggle){
+  background:var(--fv-control);
+  border-color:#6f8d9c;
+  color:#ccf1e5;
+}
+#table :is(#trilha-toggle,#scrawl-toggle)[aria-expanded=true]{
+  border-color:#a4dbc3;
+  background:#264a4f;
+  color:#e4fff0;
+}
+#table #combat-bar{
+  background:linear-gradient(145deg,#3a344b,#26344a);
+  color:#fff0d9;
+  border-color:#a68a81;
+}
+#table #combat-bar.own-turn{
+  background:linear-gradient(130deg,#5d4851,#333b51 74%);
+  border-color:#ffc98f;
+  box-shadow:0 0 0 1px #f3d3a870,0 0 21px #dfac6e3e;
+}
+/* Readable, consistent panels while keeping content and scroll geometry. */
+#table :is(.drawer,#condition-panel,#hp-panel,#light-panel,#npc-panel,#trilha-panel,#scrawl-painel,#powers-panel){
+  background:var(--fv-panel);
+  color:var(--fv-ink);
+  border-color:#6e7e9e;
+  box-shadow:var(--fv-shadow);
+  backdrop-filter:none;
+}
+#table :is(.drawer-head,#trilha-panel .trilha-cabecalho,#scrawl-painel header){
+  background:linear-gradient(120deg,#34364f,#25334b);
+  border-bottom-color:#73819b60;
+}
+#table #drawer-more>.drawer-head{
+  background:linear-gradient(120deg,#363951,#26334b);
+}
+.horizonte-heading h2{color:#fff0da}
+.horizonte-heading>span{color:#e9cba4}
+#table .hub-section h3{color:#ffe1b6}
+#more-scroll .hub-tabs button{
+  background:#26324b;
+  color:#e5e9fa;
+  border-color:#657997;
+}
+#more-scroll .hub-tabs button[aria-pressed=true]{
+  color:#fff2d3;
+  background:#52435b;
+  border-color:#e1bc91;
+  box-shadow:inset 0 -2px #e8c38c;
+}
+#table #table-preferences{border-color:#73839f8f;background:#172238}
+#table #table-preferences summary{color:#e9ddff}
+#table #chat-form :is(#chat-input,#chat-to){
+  background:#101a2c;
+  color:#f8f1ff;
+  border-color:#617391;
+}
+#chat-log .msg{
+  background:#1a2a40;
+  border-color:#4f6584;
+  color:#f1edf8;
+}
+#chat-log .msg.whisper{
+  background:#302943;
+  border-color:#8c78ae;
+}
+#chat-log .msg .from{color:#a4e2d4}
+#chat-log .msg .card-title{color:#ffe0ac}
+#table .ini-row{
+  background:#1e2b40;
+  color:#eeeaf8;
+  border-color:#596b89;
+}
+#table .ini-row.current{
+  background:linear-gradient(128deg,#494154,#28374f 70%);
+  border-color:#dab68c;
+  box-shadow:inset 2px 0 #ffe1a9;
+}
+/* Token feedback changes only outlines / label shells, not art, size or location.
+   User-customized HP/status bar colors and all VFX stay owned by their engines. */
+#table .token.selected{
+  outline-color:#ffe6b7;
+  box-shadow:0 0 0 2px #e9d4ff98,0 4px 13px #02040c76;
+}
+#table .token.ini-current.selected{
+  outline-color:#ffe4aa;
+  box-shadow:0 0 0 4px #d9a76b6b,0 0 16px #f1bd8157;
+}
+#table .token.grid-snapped{outline-color:#b4f0d5}
+#table .token-name{
+  background:#131f35f5;
+  border-color:#97a9c8;
+  color:#fff3df;
+}
+#table .token-status-chip{background:#182238;color:#edebfa}
+#table #ability-hotbar :is(.ability-shortcut,#ability-hotbar-config){
+  background:var(--fv-control);
+  border-color:#7e86aa;
+}
+#table #token-tools-name,#table #prop-tools-name{color:#ffe6b9}
+/* Sidecar tools retain their own semantic colors but share panel materials. */
+#profile-dialog,#mapas-importar,
+.atlas-dialog,.fch-gaveta,.dados-bandeja{
+  background:var(--fv-panel);
+  color:var(--fv-ink);
+  border-color:#887c9b;
+  box-shadow:var(--fv-shadow);
+}
+#profile-dialog::backdrop,#mapas-importar::backdrop,.atlas-dialog::backdrop{background:#050916db}
+#mapas-importar > :is(header,footer),.dados-topo{
+  background:linear-gradient(135deg,#33364d,#26354d);
+  border-color:#7f82a0;
+}
+#mapas-soltar{
+  background:#17243a;
+  border-color:#b09387;
+}
+.fch-titulo{color:#fff0dd}
+.dados-total:not(.dados-total-critico){color:#fff3e4}
+.dados-icone-btn{color:#dfd9f4}
+.dados-expressao :is(input,button){
+  background:#182238;
+  border-color:#6f7f9e;
+  color:#f7effc;
+}
+.dados-expressao button{background:#344463}
+#toast{
+  background:#29374df5;
+  color:#fff2dc;
+  border-color:#9a8caa;
+  box-shadow:0 8px 24px #030712b5;
+}
+/* Subtle pressed/hover feedback, no perpetual or transform/layout animations.
+   Restrict hover treatment to devices with a real hover mouse. */
+@media (hover:hover) and (pointer:fine){
+  .btn:not(.primary):not(.danger):not(:disabled):hover{
+    background-color:var(--fv-hover);
+    background-image:none;
+    border-color:#b3a6d8;
+    color:#ffffff;
+    transform:none;
+  }
+  .btn.primary:not(:disabled):hover{
+    background:linear-gradient(128deg,#ffe9c2,#edbd87);
+    color:#1d1820;
+    border-color:#ffe1b8;
+    transform:none;
+  }
+  .btn.danger:not(:disabled):hover{
+    background:#583847;
+    border-color:#d398a6;
+    transform:none;
+  }
+  #home .path-card .path-head:hover{background:#baa4f414}
+  #table .icon-btn:not(:disabled):not(.danger):not(.active):not([aria-pressed=true]):hover,
+  #table .board-group-toggle:not(:disabled):hover{
+    background:var(--fv-hover);
+    color:white;
+    border-color:#b6a6d8;
+  }
+  #table #main-nav .nav-btn:not(.active):hover{color:#fff;background:#34415d}
+  #more-scroll .hub-tabs button:not([aria-pressed=true]):hover{background:#354462;color:white}
+  #table .icon-btn.danger:not(:disabled):hover{background:#5b384b;color:#ffe1e4}
+  .pack-tokens a:hover{border-color:#f2c48a}
+}
+@media (prefers-reduced-motion:no-preference){
+  html:not([data-h-motion=reduce]):not([data-table-lite]) :is(.btn,.board-group-toggle,#main-nav .nav-btn,#table .icon-btn,.pack-tokens a){
+    transition:background-color .13s ease,border-color .13s ease,color .13s ease;
+  }
+}
+/* Modo leve keeps a readily visible night field and grid, but skips wallpaper
+   decoding/composition and avoids decorative shadow/filter costs. */
+html[data-table-lite] #stage{
+  background-image:radial-gradient(ellipse at 75% 15%,#25304e 0%,transparent 58%),radial-gradient(ellipse at 10% 84%,#193244 0%,transparent 55%),linear-gradient(160deg,#151b32,#0b1020);
+}
+html[data-table-lite] #table :is(#main-nav,.drawer,#token-tools,#prop-tools,#ability-hotbar,#zoom-box,#measure-box,#trilha-panel,#scrawl-painel,#powers-panel,#map-canvas),
+html[data-table-lite] #table .icon-btn{
+  box-shadow:none;
+  backdrop-filter:none;
+  transition:none;
+}
+html[data-table-lite] #table :is(.btn,.board-group-toggle,#main-nav .nav-btn,.icon-btn) svg{animation:none!important;transition:none!important}
+html[data-table-lite] #table .icon-btn:is(.active,[aria-pressed=true]):not(.danger),
+html[data-table-lite] #table #main-nav .nav-btn.active{box-shadow:inset 0 -2px #f8cd8d}
+html[data-h-motion=reduce] :is(.btn,.board-group-toggle,#main-nav .nav-btn,#table .icon-btn,.pack-tokens a){
+  transition:none!important;
+  animation:none!important;
+}
+@media (prefers-reduced-motion:reduce){
+  :is(.btn,.board-group-toggle,#main-nav .nav-btn,#table .icon-btn,.pack-tokens a){
+    transition:none!important;
+    animation:none!important;
+  }
+}
+
+/* Optional, per-device interface audio: one ordinary control with a visible
+   on/off state. Home controls wrap instead of chopping a label on phones. */
+.home-foot{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+}
+#home .ui-sound-toggle.btn,
+#table #table-preferences .ui-sound-toggle.btn{
+  justify-content:flex-start;
+  gap:.45rem;
+  padding:.35rem .62rem;
+  border-radius:10px;
+  min-height:36px;
+  font-size:.77rem;
+  line-height:1.26;
+  color:#d9e0f3;
+  background:#1e2a40;
+  border-color:#697c9b;
+}
+#table #table-preferences .ui-sound-toggle.btn{width:100%;margin:.25rem 0}
+.ui-sound-toggle::before{
+  content:"";
+  flex:none;
+  width:.64rem;
+  height:.64rem;
+  border-radius:50%;
+  background:#7e8fae;
+  box-shadow:0 0 0 1px #aebbd36b;
+}
+#home .ui-sound-toggle[aria-pressed=true],
+#table #table-preferences .ui-sound-toggle[aria-pressed=true]{
+  color:#eafff4;
+  border-color:#91ccbb;
+  background:#28463e;
+}
+.ui-sound-toggle[aria-pressed=true]::before{
+  background:#b3f9d6;
+  box-shadow:0 0 0 1px #abdfd7;
+}
+@media(max-width:600px){
+  #home .home-foot{gap:.5rem .45rem}
+  #home .home-foot>span{flex:1 1 100%}
+  #home .ui-sound-toggle.btn,#table #table-preferences .ui-sound-toggle.btn{min-height:44px}
+}

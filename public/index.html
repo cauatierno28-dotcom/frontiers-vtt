@@ -20,12 +20,12 @@
 <link rel="icon" href="/art/selo-frontiers.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/css/app.css?v=121">
 <link rel="stylesheet" href="/css/atalhos.css?v=1">
-<link rel="stylesheet" href="/css/fog-tools.css?v=115">
+<link rel="stylesheet" href="/css/fog-tools.css?v=122">
 <link rel="stylesheet" href="/css/mapas-importar.css?v=977">
 <link rel="stylesheet" href="/css/scrawl-painel.css?v=977">
 <link rel="stylesheet" href="/css/vfx-moldes.css?v=3">
 <link rel="stylesheet" href="/css/poderes.css?v=4">
-<link rel="stylesheet" href="/css/estudio-vtt.css?v=121">
+<link rel="stylesheet" href="/css/estudio-vtt.css?v=122">
 <link rel="stylesheet" href="/css/perfil.css?v=981">
 <link rel="stylesheet" href="/css/mobile.css?v=121">
 <link rel="stylesheet" href="/css/ficha.css?v=121">
@@ -39,7 +39,7 @@
 <link rel="stylesheet" href="/css/frontiers-105.css?v=106">
 <link rel="stylesheet" href="/css/mesa-fluxo.css?v=109">
 <link rel="stylesheet" href="/css/comunidade.css?v=106">
-<script src="/js/idioma.js?v=121" defer></script>
+<script src="/js/idioma.js?v=122" defer></script>
 <script src="/js/horizonte-luz.js?v=121" defer></script>
 <link rel="stylesheet" href="/css/documentos-pdf.css?v=111">
 <link rel="stylesheet" href="/css/mesa-preparo.css?v=109">
@@ -51,6 +51,7 @@
 <link rel="stylesheet" href="/css/primeiros-passos.css?v=112">
 <link rel="stylesheet" href="/css/plugins-presets.css?v=121">
 <link rel="stylesheet" href="/css/atlas-notes.css?v=121">
+<link rel="stylesheet" href="/css/frontiers-v122.css?v=122">
 </head>
 <body>
 
@@ -238,7 +239,7 @@
       <li><a href="/art/token-cavaleiro.png" download><img src="/art/token-cavaleiro.webp" alt="" width="256" height="256" loading="lazy">Cavaleiro</a></li>
     </ul>
   </section>
-    <footer class="home-foot"><span>FRONTIERS VTT</span><button type="button" class="h-motion-button" id="home-motion" aria-label="Animações da interface" aria-pressed="true"><i aria-hidden="true"></i><span>Animações da interface</span></button></footer>
+    <footer class="home-foot"><span>FRONTIERS VTT</span><button type="button" class="h-motion-button" id="home-motion" aria-label="Animações da interface" aria-pressed="true"><i aria-hidden="true"></i><span>Animações da interface</span></button><button type="button" class="btn ui-sound-toggle" data-ui-sound aria-pressed="false" aria-label="Sons da interface"><span>Sons da interface</span></button></footer>
 </main>
 
 <!-- ============ PORTA DA SALA (/sala/CODE) ============ -->
@@ -531,6 +532,7 @@
     <button type="button" class="btn profile-more" data-open-profile>Meu perfil e minhas mesas</button>
     <div class="lite-setting"><button type="button" class="btn" id="table-lite" aria-pressed="false" aria-describedby="table-lite-note">Modo leve neste aparelho</button><p class="muted" id="table-lite-note">Pausa animações decorativas sem mudar a visão, os dados nem os controles dos outros.</p></div>
     <button type="button" class="h-motion-button" id="table-motion" aria-label="Animações da interface" aria-pressed="true"><i aria-hidden="true"></i><span>Animações da interface</span></button>
+    <button type="button" class="btn ui-sound-toggle" data-ui-sound aria-pressed="false" aria-label="Sons da interface"><span>Sons da interface</span></button>
     </details>
     <div class="drawer-scroll" id="more-scroll"><!-- mesa.js monta conforme o papel --></div>
   </aside>
@@ -672,9 +674,10 @@
 <script src="/js/poderes-materiais.js?v=1" defer></script>
 <script src="/js/poderes-motor.js?v=3" defer></script>
 <script src="/js/poderes-som.js?v=1" defer></script>
-<script src="/js/poderes.js?v=121" defer></script>
+<script src="/js/interface-som.js?v=122" defer></script>
+<script src="/js/poderes.js?v=122" defer></script>
 <script src="/js/mais-essencial.js?v=121" defer></script>
-<script src="/js/mesa.js?v=121" defer></script>
+<script src="/js/mesa.js?v=122" defer></script>
 <script type="module" src="/js/plugins-presets-ui.mjs?v=121"></script>
 <script src="/js/toque-dicas.js?v=113" defer></script>
 <script src="/js/ficha.js?v=121" defer></script>

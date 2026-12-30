@@ -217,7 +217,16 @@ function projectileTrail(c,a,b,R,t,ms,colors,f,restruck){
   const u=f.reduced?.92:U(age/base),offset=(j-(t.count-1)/2)*R*.26*t.spread;
   const tail=Math.min(.64,Math.max(.08,(R*(restruck?2.01:1.52))/length)),begin=Math.max(0,u-tail);
   const path=v=>{
-   const w=Math.sin(P*v),d=offset*w+Math.sin(v*T*2.8+ms*.014+j)*R*(restruck?.038:.054)*w;
+   // Long- and short-range geometry is deterministic for every client. A
+   // straight shot does not wiggle with time; separated lanes converge on the
+   // same destination. Sweep is an arc, drift two bounded zigzag turns.
+   const w=Math.sin(P*v), amplitude=Math.min(R*1.12,length*.24)*t.spread;
+   let bend=0;
+   if(t.motion==='sweep')bend=w*amplitude;
+   else if(t.motion==='drift'){const leg=v*6,tri=1-4*Math.abs(leg-Math.floor(leg)-.5);bend=tri*w*amplitude*.46;}
+   else if(t.motion==='orbit')bend=Math.sin(T*v)*w*amplitude*.57;
+   else if(t.motion==='gather')bend=w*amplitude*.3;
+   const d=offset*w+bend;
    return p(mix(a.x,b.x,v)-dy*d,mix(a.y,b.y,v)+dx*d);
   };
   const head=path(u),back=path(begin),gradient=c.createLinearGradient(back.x,back.y,head.x+dx*.01,head.y+dy*.01);
@@ -283,7 +292,7 @@ function tracks(c,recipe,f){
      const max=main*1.93,distance=Math.max(1,Math.hypot(b.x-a.x,b.y-a.y));
      const hit=p(mix(a.x,b.x,Math.min(1,max/distance)),mix(a.y,b.y,Math.min(1,max/distance)));
      if(punch&&recipe.material==='fire'){
-       punch.render(c,a,hit,{time:u*punch.duration,scale:main*.6,quality:q,reduced:f.reduced,alpha:t.glow});
+       punch.render(c,a,hit,{time:u*punch.duration,scale:main*.6,quality:q,reduced:f.reduced,alpha:t.glow,palette:colors,smoke:recipe.tracks.some(t=>t.kind==='smoke')});
      }else{
        const blow=U(snap,.42,.63),v=u<blow?S(u/blow):1-.45*S((u-blow)/(1-blow)),head=p(mix(a.x,hit.x,v),mix(a.y,hit.y,v)); 
        const prev=p(mix(a.x,hit.x,Math.max(0,v-.37)),mix(a.y,hit.y,Math.max(0,v-.37)));
@@ -294,7 +303,7 @@ function tracks(c,recipe,f){
      continue;
    }
    if(t.kind==='impact'){contact(c,b,main*.88*reach,colors,u,angle,q,style,t.count>1);continue;}
-   if(t.kind==='ring'){radial(c,t.kind==='ring'&&recipe.form==='EU'?a:b,main,colors,u,angle,t.kind==='ring'?T:1.94*t.spread,t.glow,q,Math.min(3,t.count));continue;}
+   if(t.kind==='ring'){radial(c,t.kind==='ring'&&recipe.form==='EU'?a:b,main,colors,u,angle,t.kind==='ring'?T:1.94*t.spread,t.glow,q,t.count);continue;}
    if(t.kind==='projectile'){
       projectileTrail(c,summoned?focusMuzzle(a,b,R):a,b,R,t,ms,colors,frame,summoned);
       continue;
@@ -320,7 +329,7 @@ function tracks(c,recipe,f){
      }
      continue;
    }
-   const n=Math.min(q==='low'?5:12,2+t.count*2);
+   const n=t.kind==='shower'?t.count:Math.min(q==='low'?5:12,2+t.count*2);
    for(let i=0;i<n;i++){
      const k=(i+.5)/n, an=i*2.399+a.x*.0008,rn=main*Math.sqrt(k)*t.spread;
      const x=b.x+Math.cos(an)*rn,y=b.y+Math.sin(an)*rn*.73;

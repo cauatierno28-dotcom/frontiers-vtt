@@ -2,6 +2,10 @@
 (function () {
   'use strict';
   var pairs = [
+    ['Sons da interface','Interface sounds'],
+    ['Sons da interface: ligados','Interface sounds: on'],
+    ['Sons da interface: desligados','Interface sounds: off'],
+    ['Sons indisponíveis neste aparelho','Sounds unavailable on this device'],
     ['Ativar áudio','Enable audio'],
     ['Ativar áudio da mesa','Enable table audio'],
     ['Alterar pontos de vida','Change hit points'],

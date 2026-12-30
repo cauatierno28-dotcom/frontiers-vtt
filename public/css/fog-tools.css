@@ -44,3 +44,120 @@
 #fog-region-list .fog-region-title { flex: 1 1 6rem; min-width: 0; overflow-wrap: anywhere; color: #f0e6ff; }
 #fog-region-list small { display: block; color: #cdb5ef; }
 #fog-layer-state{flex:1 0 100%;line-height:1.35;font-size:.8rem;color:#eadbff}
+
+/* Fog workbench: two clear actions, one shape, and progressive disclosure.
+   All controls remain the original server-authorized actions. */
+#table #fog-tools[data-qol] {
+  display:grid; grid-template-columns:minmax(0,1fr); align-items:stretch;
+  width:min(31rem,calc(100% - 2rem)); max-height: min(66dvh,36rem);
+  padding:.75rem; gap:.55rem; overflow:auto; overscroll-behavior:contain;
+  background:linear-gradient(145deg,rgba(31,23,54,.98),rgba(12,11,28,.98));
+  border:1px solid rgba(174,146,248,.32); border-radius:17px;
+  box-shadow:0 15px 35px #080513ac,inset 0 1px 0 #e8d8ff14;
+}
+#table #fog-tools[hidden], #fog-tools[data-qol] [hidden] { display:none!important; }
+#fog-tools .fog-qol-header {display:flex;gap:.45rem;align-items:center;min-width:0}
+#fog-tools .fog-qol-title {display:grid;gap:.15rem;line-height:1.1;flex:1;min-width:0}
+#fog-tools .fog-qol-title strong {font-size:1.02rem;color:#f0eaff}
+#fog-tools .fog-qol-kicker {font-size:.63rem;font-weight:750;letter-spacing:.11em;color:#bca9df}
+#fog-tools .fog-qol-action {display:inline-flex;align-items:center;justify-content:center;gap:.35rem;width:auto;min-width:44px;min-height:44px;height:auto;padding:.45rem .68rem;line-height:1.2;font-size:.82rem;font-weight:700;white-space:normal}
+#fog-tools .fog-qol-action::after {display:none}
+#fog-tools .fog-qol-action svg {flex:none;width:19px;height:19px}
+#fog-tools .fog-qol-btn,#fog-tools #fog-regions-btn {min-height:44px;padding:.4rem .66rem;line-height:1.2}
+#fog-tools #fog-close {width:44px;height:44px;flex:none}
+#fog-tools .fog-qol-status {display:flex;align-items:center;border:1px solid #8883ad2e;border-radius:8px;padding:.45rem .65rem;background:#08091770}
+#fog-tools #fog-layer-state {display:flex;align-items:center;gap:.45rem;font-size:.8rem}
+#fog-tools #fog-layer-state::before {content:"";width:8px;height:8px;border-radius:50%;flex:none;background:#aaa0ba}
+#fog-tools #fog-layer-state[data-state=on]::before {background:#8bf3cf;box-shadow:0 0 9px #8bf3cf77}
+#fog-tools .fog-is-preview #fog-layer-state::before {background:#73deff}
+#fog-tools .fog-qol-primary {display:grid;grid-template-columns:1.1fr minmax(0,.9fr);gap:.5rem;align-items:end}
+#fog-tools .fog-qol-modes {display:grid;grid-template-columns:1fr 1fr;gap:.25rem}
+#fog-tools .fog-qol-modes .fog-qol-action {color:#e8ddfa}
+#fog-tools [data-fog-mode=reveal].active {color:#a9f7e4;background:#1e463e;border-color:#6fceb6}
+#fog-tools [data-fog-mode=hide].active {color:#ffbcae;background:#542f3e;border-color:#e7958d}
+#fog-tools .fog-qol-shape {display:grid;gap:.22rem;font-size:.74rem;color:#ddd0f5;min-width:0}
+#fog-tools .fog-qol-shape select {width:100%;min-width:0;font-size:.86rem}
+#fog-tools .fog-qol-settings {display:grid;grid-template-columns:repeat(auto-fit,minmax(8rem,1fr));gap:.5rem}
+#fog-tools .fog-setting {min-width:0;background:#151227;border:1px solid #ab91df26;border-radius:.65rem;padding:.5rem}
+#fog-tools .fog-setting input {height:32px;touch-action:pan-y}
+#fog-tools .fog-qol-size-head {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.15rem .35rem}
+#fog-tools #fog-radius {color:#baf1df;font-variant-numeric:tabular-nums}
+#fog-tools .fog-qol-presets {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.24rem}
+#fog-tools .fog-qol-presets button {font-size:.72rem;padding:.1rem .26rem;min-width:0;min-height:44px}
+#fog-tools .fog-qol-presets button[aria-pressed=true] {border-color:#b4a2f4;background:#382859;color:#fff}
+#fog-tools .fog-qol-tools {display:flex;align-items:center;flex-wrap:wrap;gap:.32rem}
+#fog-tools #fog-toggle {flex:1 1 auto}
+#fog-tools #fog-hint {font-size:.77rem;line-height:1.4;text-align:left;padding:.12rem;color:#d3c4ec}
+#fog-tools #fog-sync {font-size:.75rem;text-align:left;margin:0;padding-inline:.15rem}
+#fog-tools #fog-region-list li {padding:.36rem;background:#131125;border:1px solid #ab91df22;border-radius:8px}
+#fog-tools #fog-region-list button {min-height:44px}
+#fog-tools .fog-qol-advanced {border-top:1px solid #a58cdb32;padding-top:.22rem}
+#fog-tools .fog-qol-advanced summary {font-size:.77rem;color:#d6c5ed;cursor:pointer;padding:.3rem .15rem;min-height:28px}
+#fog-tools .fog-qol-advanced small {display:block;margin:.3rem 0;color:#dbc7c7;font-size:.76rem;line-height:1.4}
+#fog-tools .fog-qol-advanced #fog-clear {width:100%;color:#ffbcb1;background:#49283c;border-color:#ab6271}
+#fog-tools.fog-is-preview {border-color:#69cce6}
+#fog-tools.fog-is-preview .fog-qol-settings, #fog-tools.fog-is-preview .fog-qol-primary, #fog-tools.fog-is-preview .fog-qol-tools {display:none}
+#fog-tools.fog-is-preview #fog-preview {background:#173d4b;color:#baf6ff;border-color:#78d8ef}
+#fog-guide-canvas {position:absolute;inset:0;pointer-events:none;z-index:7;width:100%;height:100%;display:block}
+#fog-guide-canvas[hidden] {display:none}
+@media(max-width:700px) {
+  #table #fog-tools[data-qol] {padding:.55rem;gap:.4rem;max-height:46dvh}
+  #fog-tools .fog-qol-primary {grid-template-columns:1fr}
+  #fog-tools .fog-qol-shape {grid-template-columns:auto minmax(0,1fr);align-items:center}
+  #fog-tools .fog-qol-header #fog-preview{font-size:.76rem;padding-inline:.4rem}
+}
+@media(max-width:360px) {
+  #fog-tools .fog-qol-settings {grid-template-columns:1fr}
+}
+
+/* Pointer motion is a single transform updated during paint.
+   Its 16 CSS px center remains readable at every camera zoom level. */
+#ping-layer .ping-marker {
+  animation:none;width:0;height:0;opacity:1;display:block;
+  will-change:transform,opacity;transition:opacity .32s ease-out;
+}
+#ping-layer .ping-marker.ping-fading {opacity:0}
+#ping-layer .ping-content {
+  position:absolute;left:0;top:0;width:16px;height:16px;
+  display:grid;place-items:center;transform-origin:center;
+  transform:translate(-50%,-50%) scale(var(--ping-inverse,1));
+}
+#ping-layer .ping-dot {
+  width:12px;height:12px;border:2px solid #fff;
+  box-sizing:border-box;box-shadow:0 0 14px var(--ping-cor,#a68bff),0 2px 5px #000;
+}
+#ping-layer .ping-ring {
+  width:22px;height:22px;border:2px solid var(--ping-cor,#a68bff);box-sizing:border-box;
+  animation:frontiers-pointer-pulse 1.25s cubic-bezier(.15,.55,.2,1) infinite;
+}
+#ping-layer .ping-ring.r2 {animation-delay:.625s}
+#ping-layer .ping-name {
+  top:23px;padding:.22rem .55rem;max-width:13rem;overflow:hidden;text-overflow:ellipsis;
+  font-size:12px;font-weight:700;letter-spacing:.02em;background:#100c1fee;
+  border:1px solid var(--ping-cor,#a68bff);color:#fff;box-shadow:0 3px 15px #05040dbb;
+}
+#ping-layer .ping-secret .ping-name {border-style:dashed}
+@keyframes frontiers-pointer-pulse {
+  0% {transform:scale(.65);opacity:1}
+  100% {transform:scale(2.45);opacity:0}
+}
+@media(prefers-reduced-motion:reduce) {
+  #ping-layer .ping-marker {transition:none}
+  #ping-layer .ping-ring {animation:none;opacity:.55}
+  #ping-layer .ping-ring.r2 {display:none}
+}
+#table #fog-tools [data-fog-mode=reveal].active {color:#a9f7e4;background:#1e463e;border-color:#6fceb6}
+#table #fog-tools [data-fog-mode=hide].active {color:#ffbcae;background:#542f3e;border-color:#e7958d}
+#table #fog-tools.fog-is-preview #fog-preview {background:#173d4b;color:#baf6ff;border-color:#78d8ef}
+[data-table-lite] #ping-layer .ping-marker {transition:none}
+[data-table-lite] #ping-layer .ping-ring {animation:none;opacity:.55}
+[data-table-lite] #ping-layer .ping-ring.r2 {display:none}
+
+/* Dock the workbench away from the middle of the board on wide displays.
+   Compact mode leaves reveal/hide, shape, undo and preview accessible. */
+#fog-tools .fog-compact-button {min-width:44px;width:44px;flex:none;font-size:1.15rem;padding:.15rem;}
+#fog-tools.fog-compact:not(.fog-is-preview) :is(.fog-qol-settings,.fog-qol-advanced,#fog-hint){display:none}
+#fog-tools.fog-compact:not(.fog-is-preview) {gap:.35rem}
+@media(min-width:901px) {
+  #table #fog-tools[data-qol]{left:calc(12px + env(safe-area-inset-left,0px));top:calc(8rem + var(--safe-t));bottom:auto;transform:none;width:min(30rem,39vw);max-height:calc(100dvh - 14rem - var(--safe-t) - var(--safe-b));}
+}

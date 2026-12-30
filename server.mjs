@@ -80,7 +80,7 @@ const community = createCommunity(DATA_DIR, { reviewers: process.env.FRONTIERS_C
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
 const VERSION = "1.0.0";
-const RELEASE = "v121";
+const RELEASE = "v122";
 const PRE_UPGRADE_DB = path.join(DATA_DIR,`frontiers-v2.pre-${RELEASE}.json`);
 let backupBeforeUpgrade = false;
 async function protectUpgrade(){
