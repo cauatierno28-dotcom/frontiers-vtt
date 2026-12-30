@@ -21,7 +21,7 @@
 <link rel="stylesheet" href="/css/app.css?v=121">
 <link rel="stylesheet" href="/css/atalhos.css?v=1">
 <link rel="stylesheet" href="/css/fog-tools.css?v=122">
-<link rel="stylesheet" href="/css/mapas-importar.css?v=977">
+<link rel="stylesheet" href="/css/mapas-importar.css?v=123">
 <link rel="stylesheet" href="/css/scrawl-painel.css?v=977">
 <link rel="stylesheet" href="/css/vfx-moldes.css?v=3">
 <link rel="stylesheet" href="/css/poderes.css?v=4">
@@ -39,7 +39,7 @@
 <link rel="stylesheet" href="/css/frontiers-105.css?v=106">
 <link rel="stylesheet" href="/css/mesa-fluxo.css?v=109">
 <link rel="stylesheet" href="/css/comunidade.css?v=106">
-<script src="/js/idioma.js?v=122" defer></script>
+<script src="/js/idioma.js?v=123" defer></script>
 <script src="/js/horizonte-luz.js?v=121" defer></script>
 <link rel="stylesheet" href="/css/documentos-pdf.css?v=111">
 <link rel="stylesheet" href="/css/mesa-preparo.css?v=109">
@@ -51,7 +51,7 @@
 <link rel="stylesheet" href="/css/primeiros-passos.css?v=112">
 <link rel="stylesheet" href="/css/plugins-presets.css?v=121">
 <link rel="stylesheet" href="/css/atlas-notes.css?v=121">
-<link rel="stylesheet" href="/css/frontiers-v122.css?v=122">
+<link rel="stylesheet" href="/css/frontiers-v122.css?v=123">
 </head>
 <body>
 
@@ -677,7 +677,7 @@
 <script src="/js/interface-som.js?v=122" defer></script>
 <script src="/js/poderes.js?v=122" defer></script>
 <script src="/js/mais-essencial.js?v=121" defer></script>
-<script src="/js/mesa.js?v=122" defer></script>
+<script src="/js/mesa.js?v=123" defer></script>
 <script type="module" src="/js/plugins-presets-ui.mjs?v=121"></script>
 <script src="/js/toque-dicas.js?v=113" defer></script>
 <script src="/js/ficha.js?v=121" defer></script>
@@ -695,28 +695,40 @@
     <button id="mapas-fechar" class="btn ghost" type="button" aria-label="Fechar importador">Fechar</button>
   </header>
   <div class="mapas-corpo">
-  <p>Escolha o arquivo exportado. A mesa só muda se você escolher abrir a nova cena.</p>
+  <p>Importe a imagem e a grade será alinhada automaticamente quando houver linhas reconhecíveis. A mesa só muda quando você abrir a nova cena.</p>
   <label id="mapas-soltar" for="mapas-arquivo">Solte ou escolha um PNG, WebP, JPG ou UVTT
     <input id="mapas-arquivo" type="file" accept=".png,.webp,.jpg,.jpeg,.uvtt,.dd2vtt,.df2vtt,.json">
   </label>
   <p id="mapas-status" role="status" aria-live="polite"></p>
   <div id="mapas-prancheta" hidden>
     <div id="mapas-calibrar" class="mapas-botoes">
-      <button type="button" class="btn" id="mapas-detectar">Detectar pelas linhas</button>
-      <button type="button" class="btn" id="mapas-auto" hidden>Restaurar grade automática</button>
       <button type="button" class="btn" id="mapas-medir" aria-pressed="false">Medir uma casa</button>
-      <button type="button" class="btn ghost" id="mapas-zerar">Zerar deslocamento</button>
+      <button type="button" class="btn ghost" id="mapas-auto" hidden>Restaurar grade automática</button>
       <span id="mapas-guia">Arraste a grade para encaixar nas linhas do desenho.</span>
     </div>
     <div class="mapas-tela"><canvas id="mapas-previa" aria-label="Prévia do mapa, grade, paredes e portas" role="img"></canvas></div>
   </div>
   <form id="mapas-form" hidden>
     <label>Nome da cena<input id="mapas-nome" maxlength="64" required></label>
-    <div class="mapas-grade">
-      <label>Pixels por casa<input id="mapas-grade" type="number" min="8" max="512" step="0.01" value="64" required></label>
-      <label>Deslocamento X<input id="mapas-x" type="number" min="-512" max="512" step="0.01" value="0" required></label>
-      <label>Deslocamento Y<input id="mapas-y" type="number" min="-512" max="512" step="0.01" value="0" required></label>
-    </div>
+    <details id="mapas-ajustes">
+      <summary>Ajuste fino da grade</summary>
+      <div class="mapas-grade">
+        <label>Pixels por casa<input id="mapas-grade" type="number" min="8" max="512" step="0.01" value="64" required></label>
+        <label>Deslocamento X<input id="mapas-x" type="number" min="-512" max="512" step="0.01" value="0" required></label>
+        <label>Deslocamento Y<input id="mapas-y" type="number" min="-512" max="512" step="0.01" value="0" required></label>
+      </div>
+      <div id="mapas-ajustes-livres">
+        <div class="mapas-botoes">
+          <button type="button" class="btn" id="mapas-detectar">Detectar pelas linhas</button>
+          <button type="button" class="btn ghost" id="mapas-zerar">Zerar deslocamento</button>
+        </div>
+        <div class="mapas-botoes mapas-contagem">
+          <label>Colunas do mapa<input id="mapas-colunas" type="text" maxlength="3" inputmode="numeric"></label>
+          <button type="button" class="btn" id="mapas-encaixar">Encaixar pela largura</button>
+        </div>
+        <label class="mapas-extensao">Casas entre os dois pontos<select id="mapas-distancia"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="5">5</option><option value="10">10</option></select></label>
+      </div>
+    </details>
     <label><input id="mapas-grade-visivel" type="checkbox" checked> Mostrar grade</label>
     <label><input id="mapas-visao" type="checkbox"> Ligar visão dinâmica ao abrir</label>
     <label><input id="mapas-nevoa" type="checkbox"> Começar com névoa cobrindo tudo</label>
@@ -728,7 +740,7 @@
   </footer>
 </dialog>
 <script src="/js/scrawl-painel.js?v=106" defer></script>
-<script type="module" src="/js/mapas-ui.mjs?v=121"></script>
+<script type="module" src="/js/mapas-ui.mjs?v=123"></script>
 <script defer src="/js/documentos-pdf.js?v=115"></script>
 <script src="/js/mesa-fluxo.js?v=121" defer></script>
 <script defer src="/js/mesa-preparo.js?v=111"></script>

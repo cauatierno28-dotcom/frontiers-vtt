@@ -34,3 +34,16 @@
 #mapas-importar > footer button{min-height:36px}
 .mapas-corpo{min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 clamp(10px,2.5vw,20px) 10px}
 @media(max-width:500px){#mapas-importar > footer button{font-size:11px;padding:4px 8px}}
+
+/* Detection is the main flow; dimensions are optional for imported maps. */
+#mapas-status[data-kind="ok"]{color:#a6efd1;border-left:3px solid #69c4aa;padding:.45rem .65rem;background:#467e6e1a;border-radius:0 7px 7px 0}
+#mapas-status[data-kind="warn"]{color:#ffdcac;border-left:3px solid #eac281;padding:.45rem .65rem;background:#d39a3a15;border-radius:0 7px 7px 0}
+#mapas-status[data-kind="busy"]{color:#c7e1ff}
+#mapas-ajustes{border:1px solid #76628d65;border-radius:8px;padding:.5rem .65rem}
+#mapas-ajustes summary{cursor:pointer;font-size:.86rem;font-weight:600;color:inherit}
+#mapas-ajustes[open] summary{margin-bottom:.5rem}
+#mapas-form .mapas-contagem{align-items:flex-end}
+.mapas-contagem label{flex:1;min-width:100px}
+#mapas-form .mapas-contagem input{display:block;max-width:100%;min-height:35px}
+.mapas-extensao{display:flex;align-items:center;gap:.5rem;font-size:.86rem}
+.mapas-extensao select{padding:.3rem .5rem;background:#211931;color:inherit;border-radius:6px;border:1px solid #765993}

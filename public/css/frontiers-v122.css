@@ -1,4 +1,4 @@
-/* Frontiers v122 — Céu de fronteira
+/* Frontiers v123 — Mesa e contorno
    One calm, consistent material system: night ink, brass light, violet
    secondary actions. This sheet only defines appearance; existing world,
    fog, tokens, gestures, stacking order and responsive geometry remain intact. */
@@ -184,11 +184,11 @@ label{color:#c8cfe1}
 }
 #profile-dialog .pf-providers{background:#1d2a3e;border-color:#536583}
 /* PLAYING SURFACE
-   Fixed, decorative wallpaper only. No animations, filters, canvases, DOM or
-   event listeners. The canvas contains grid/objects on top; an opaque
-   uploaded map is never tinted by this image. Transparent pixels show space. */
+   Keep the editable world entirely opaque. A discreet, non-galactic texture
+   lives behind it and cannot show inside the grid or an imported map. The
+   decorative layer is composited independently of game canvas drawings. */
 #table{
-  background-color:#0b1020;
+  background-color:#10141c;
   --mesa-ouro:#f3cfa2;
   --mesa-gelo:#a8e4df;
   --mesa-rubi:#ffc1c2;
@@ -196,17 +196,44 @@ label{color:#c8cfe1}
   --mesa-borda:#56627d;
 }
 #stage{
-  background-color:#0b1020;
-  background-image:
-    linear-gradient(180deg,#04091438 0%,transparent 24%,transparent 70%,#04091430 100%),
-    url('/art/galaxy-v122.svg');
-  background-size:cover;
-  background-position:center;
-  background-repeat:no-repeat;
+  background:#10141c;
+}
+#stage::before{
+  content:"";
+  position:absolute;
+  inset:-64px;
+  pointer-events:none;
+  background:repeating-linear-gradient(135deg,transparent 0 27px,rgba(169,181,199,.055) 27px 28px,transparent 28px 56px);
+  /* Subpixel steps (~2.5Hz) keep this decoration from continuously
+     recompositing the entire viewport on software-rendered devices. */
+  animation:fv-table-surround 22s steps(56,end) infinite;
+}
+/* Drawing, aiming and moving the tabletop always receive priority. */
+#stage:is(:active,.panning,.pinging,.drawing,.measuring,.drawing-map,.fogging,.powers-aim,.vfx-aiming)::before{
+  animation-play-state:paused;
+}
+@keyframes fv-table-surround{
+  from{transform:translate3d(0,0,0)}
+  to{transform:translate3d(39.598px,39.598px,0)}
+}
+#world{
+  /* Same underlying neutral surface for partially transparent map files. */
+  background:#252a32;
+  outline:1px solid #75808e;
+  border-radius:0;
 }
 #map-canvas{
-  /* Canvas may be transparent; only the subtle edge sets off finite map bounds. */
-  box-shadow:0 0 0 1px #b7c9e646,0 10px 25px #03060d66;
+  background:#252a32;
+  border-radius:0;
+  box-shadow:0 5px 26px #03060d77;
+}
+html[data-h-motion=reduce] #stage::before,
+html[data-table-lite] #stage::before{
+  animation:none;
+  transform:none;
+}
+@media(prefers-reduced-motion:reduce){
+  #stage::before{animation:none;transform:none}
 }
 #table .mesa-moldura i{border-color:#dfc18a95}
 #table .mesa-arranque{
@@ -478,11 +505,8 @@ label{color:#c8cfe1}
     transition:background-color .13s ease,border-color .13s ease,color .13s ease;
   }
 }
-/* Modo leve keeps a readily visible night field and grid, but skips wallpaper
-   decoding/composition and avoids decorative shadow/filter costs. */
-html[data-table-lite] #stage{
-  background-image:radial-gradient(ellipse at 75% 15%,#25304e 0%,transparent 58%),radial-gradient(ellipse at 10% 84%,#193244 0%,transparent 55%),linear-gradient(160deg,#151b32,#0b1020);
-}
+/* Modo leve keeps the same neutral surface and stationary surround. */
+html[data-table-lite] #stage{background:#10141c}
 html[data-table-lite] #table :is(#main-nav,.drawer,#token-tools,#prop-tools,#ability-hotbar,#zoom-box,#measure-box,#trilha-panel,#scrawl-painel,#powers-panel,#map-canvas),
 html[data-table-lite] #table .icon-btn{
   box-shadow:none;

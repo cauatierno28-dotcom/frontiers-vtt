@@ -441,21 +441,14 @@
     if (sigMapa === mapSig) return;
     mapSig = sigMapa;
     var ctx = c.getContext('2d'), g = grid();
+    // The map is the solid playing surface. Only the area outside the world
+    // shows the animated stage backdrop, even when a PNG has transparent pixels.
     ctx.clearRect(0, 0, world.w, world.h);
+    ctx.fillStyle = '#252a32';
+    ctx.fillRect(0, 0, world.w, world.h);
     if (mapImg) ctx.drawImage(mapImg, 0, 0, world.w, world.h);
-    else {
-      // O cenário cósmico está no palco, não no canvas: a grade vazia deixa
-      // passar o fundo leve e mantém todas as coordenadas do mundo intactas.
-      ctx.save();
-      ctx.strokeStyle='#ccae7fb3';ctx.lineWidth=1.35;ctx.lineCap='square';ctx.beginPath();
-      var pad=9,l=30;
-      [[pad,pad,1,1],[world.w-pad,pad,-1,1],[pad,world.h-pad,1,-1],[world.w-pad,world.h-pad,-1,-1]].forEach(function(v){
-        ctx.moveTo(v[0]+v[2]*l,v[1]);ctx.lineTo(v[0],v[1]);ctx.lineTo(v[0],v[1]+v[3]*l);
-      });
-      ctx.stroke();ctx.restore();
-    }
     if (g.visible && g.size >= 8) {
-      ctx.strokeStyle = mapImg?'rgba(238,243,236,.20)':'rgba(215,229,249,.32)'; ctx.lineWidth = 1 / Math.max(view.scale, .35);
+      ctx.strokeStyle = mapImg?'rgba(238,243,236,.20)':'rgba(195,207,223,.29)'; ctx.lineWidth = 1 / Math.max(view.scale, .35);
       ctx.beginPath();
       for (var gx = g.offsetX % g.size; gx <= world.w; gx += g.size) { ctx.moveTo(gx, 0); ctx.lineTo(gx, world.h); }
       for (var gy = g.offsetY % g.size; gy <= world.h; gy += g.size) { ctx.moveTo(0, gy); ctx.lineTo(world.w, gy); }

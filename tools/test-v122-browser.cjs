@@ -9,15 +9,15 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),{spa
   const errors=[];const contexts=[];
   const newPage=async(viewport,mobile=false)=>{const p=await browser.newPage({viewport,isMobile:mobile,hasTouch:mobile,serviceWorkers:'block'});p.setDefaultTimeout(15000);p.on('pageerror',x=>errors.push(x.message));return p};
   const gm=await newPage({width:1440,height:900});
-  await gm.goto(url);if(process.env.FVTT_QA_SHOTS)await gm.screenshot({path:process.env.FVTT_QA_SHOTS+'/home.png'});assert.equal(await gm.locator('link[href="/css/frontiers-v122.css?v=122"]').count(),1);
+  await gm.goto(url);if(process.env.FVTT_QA_SHOTS)await gm.screenshot({path:process.env.FVTT_QA_SHOTS+'/home.png'});assert.equal(await gm.locator('link[href="/css/frontiers-v122.css?v=123"]').count(),1);
   await gm.locator('[data-toggle=create]').click();await gm.locator('#form-create [name=room]').fill('QA v122');await gm.locator('#form-create [name=player]').fill('GM QA');await gm.locator('#form-create button[type=submit]').click();await gm.locator('#created-enter').waitFor();
   const code=(await gm.locator('#created-code').textContent()).trim();await gm.locator('#created-enter').click();await gm.locator('#empty-grid').click();await gm.waitForFunction(()=>App.state()?.you?.role==='mestre'&&!!App.state()?.map);
   const pc=await newPage({width:1280,height:800});await pc.goto(url+'/sala/'+code);await pc.locator('#form-gate [name=player]').fill('PC QA');await pc.locator('#form-gate button[type=submit]').click();await pc.waitForFunction(()=>App.state()?.you?.role==='jogador');
   console.log('PASS entrada mestre e jogador separados');
-  // Verify visual behind a blank grid, not just a decorative CSS declaration.
+  // Verify the blank grid is opaque with non-galactic decoration only outside it.
   const bg=await gm.locator('#stage').evaluate(el=>({background:getComputedStyle(el).backgroundImage,pseudo:getComputedStyle(el,'::before').backgroundImage,canvasAlpha:document.querySelector('#map-canvas').getContext('2d').getImageData(11,11,1,1).data[3]}));
   if(process.env.FVTT_QA_SHOTS)await gm.screenshot({path:process.env.FVTT_QA_SHOTS+'/table.png'});
-  console.log('GALAXY',JSON.stringify(bg).slice(0,500));assert(bg.background!=='none'||bg.pseudo!=='none');assert(bg.canvasAlpha<255);
+  console.log('SURROUND',JSON.stringify(bg).slice(0,500));assert(bg.pseudo!=='none');assert(!JSON.stringify(bg).includes('galaxy'));assert.equal(bg.canvasAlpha,255);
   const showAction=async(p,id)=>{if(!await p.locator(id).isVisible())await p.locator('#board-actions').click();await p.locator(id).click()};
   // Local fast pointer + bounded outgoing messages; peer receives actual network event.
   const sendTimes=[];gm.on('request',r=>{try{const b=r.postDataJSON();if(b?.type==='ping')sendTimes.push(Date.now());}catch{}});

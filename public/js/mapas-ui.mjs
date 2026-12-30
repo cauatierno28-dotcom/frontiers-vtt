@@ -1,18 +1,20 @@
-import {lerUvtt,ajustarUvtt,gradePeloNome,tipoRaster,LIMITE_IMAGEM_DATA,LIMITE_ARQUIVO,LADO_MAX} from './mapas-formato.mjs?v=121';
+import {lerUvtt,ajustarUvtt,gradePeloNome,tipoRaster,LIMITE_IMAGEM_DATA,LIMITE_ARQUIVO,LADO_MAX} from './mapas-formato.mjs?v=123';
 const T=s=>window.FrontiersIdioma?.t(s)||s;
 const $=id=>document.getElementById(id);
 const dialog=$('mapas-importar'), input=$('mapas-arquivo'),drop=$('mapas-soltar'), form=$('mapas-form'), status=$('mapas-status');
 const mapName=$('mapas-nome'), size=$('mapas-grade'), sx=$('mapas-x'), sy=$('mapas-y'), grid=$('mapas-grade-visivel'), sight=$('mapas-visao'), cover=$('mapas-nevoa'), canvas=$('mapas-previa');
 const controls=[$('mapas-salvar'),$('mapas-abrir')];
 const board=$('mapas-prancheta'), measure=$('mapas-medir'), reset=$('mapas-zerar'), guide=$('mapas-guia'), restore=$('mapas-auto'), detectButton=$('mapas-detectar');
+const advanced=$('mapas-ajustes'),cols=$('mapas-colunas'),span=$('mapas-distancia');
 const intro='Arraste a grade sobre o desenho ou use “Medir uma casa”.';
 let draft=null,busy=false,generation=0,entry=null,originRoom=null,locked=false,hint='';
 let marking=false, anchor=null, dragging=null, cancelScan=null;
-const detectedHint='Grade sugerida pelas linhas da imagem. Confira na prévia antes de abrir.';
+const detectedHint='Grade alinhada automaticamente pelas linhas da imagem.';
+const fallbackHint='Não encontrei linhas de grade confiáveis. Se a imagem já tem grade, use “Medir uma casa”. Se não tem, mantenha a grade padrão ou ajuste pela largura.';
 function stopScan() { if(cancelScan)cancelScan(); }
 function analyzeRaster(source) {
   try{
-    const c=document.createElement('canvas'),k=Math.min(1,1152/Math.max(source.width,source.height));
+    const c=document.createElement('canvas'),k=Math.min(1,1800/Math.max(source.width,source.height));
     c.width=Math.max(1,Math.round(source.width*k));c.height=Math.max(1,Math.round(source.height*k));
     const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(source,0,0,c.width,c.height);
     const raster=ctx.getImageData(0,0,c.width,c.height);
@@ -26,8 +28,8 @@ function analyzeRaster(source) {
       function cancel(){finish(null);}
       cancelScan=cancel;
       try{
-        w=new Worker(new URL('./grade-visual-worker.mjs?v=121',import.meta.url),{type:'module'});
-        timer=setTimeout(cancel,2600);
+        w=new Worker(new URL('./grade-visual-worker.mjs?v=123',import.meta.url),{type:'module'});
+        timer=setTimeout(cancel,3500);
         w.onmessage=e=>finish(e.data);w.onerror=e=>{e.preventDefault();cancel();};
         w.postMessage({raster,mapWidth:source.width,mapHeight:source.height},[raster.data.buffer]);
       }catch{cancel();}
@@ -49,9 +51,9 @@ function coord(e){
   return {x:(e.clientX-r.left)*draft.img.width/r.width,y:(e.clientY-r.top)*draft.img.height/r.height};
 }
 function fieldNumber(field,value){field.value=String(Math.round(value*100)/100);}
-function feedback(text){status.textContent=T(text);}
+function feedback(text,kind=''){status.textContent=T(text);status.dataset.kind=kind;}
 function ready(){controls.forEach(b=>b.disabled=!draft||busy);input.disabled=busy;$('mapas-fechar').disabled=busy;}
-function clear(){stopScan();draft=null;hint='';locked=false;restore.hidden=true;detectButton.disabled=false;mode(false);board.hidden=true;form.hidden=true;$('mapas-confirma').hidden=true;ready();}
+function clear(){stopScan();draft=null;hint='';locked=false;advanced.open=false;cols.value='';span.value='1';restore.hidden=true;detectButton.disabled=false;mode(false);board.hidden=true;form.hidden=true;$('mapas-confirma').hidden=true;ready();}
 function paraGrade(field, backup){return field.value!==''&&field.validity.valid?field.valueAsNumber:backup;}
 function desenhar(){
   if(!draft)return;
@@ -114,13 +116,16 @@ async function load(file){
       let auto=null;
       if(!uv){
         const named=gradePeloNome(file.name,img.naturalWidth,img.naturalHeight,imageCanvas.width,imageCanvas.height);
-        if(named)auto={...named,source:'name'};
-        else {
-          feedback('Procurando linhas de grade…');
-          const visual=await analyzeRaster(imageCanvas);
-          if(now!==generation||!dialog.open)return;
-          if(visual)auto={...visual,source:'image'};
+        feedback('Procurando linhas de grade…','busy');
+        const visual=await analyzeRaster(imageCanvas);
+        if(now!==generation||!dialog.open)return;
+        if(visual){
+          const nearZero=(offset,step)=>Math.min(offset,Math.abs(step-offset))<=1.2;
+          if(named&&Math.abs(named.gridSize-visual.gridSize)<=.15&&nearZero(visual.offsetX,visual.gridSize)&&nearZero(visual.offsetY,visual.gridSize))
+            auto={...named,source:'name'};
+          else auto={...visual,source:'image'};
         }
+        else if(named)auto={...named,source:'name'};
       }
       const geo=uv?ajustarUvtt(uv,imageCanvas.width,imageCanvas.height):{gridSize:auto?.gridSize??64,walls:[],doors:[]};
       draft={image:packed,img:imageCanvas,...geo,auto};locked=Boolean(uv);
@@ -132,8 +137,10 @@ async function load(file){
       hint=uv?T('Grade alinhada pelo arquivo UVTT.')+' '+geo.walls.length+' '+T('trecho(s) de parede e')+' '+geo.doors.length+' '+T('porta(s).')+' '+(uv.lights||uv.translucent?
         T('Luzes fixas e janelas sem bloqueio do UVTT ficam para ajustar na mesa.')+' ':'')+T('Use a visão dinâmica quando os jogadores já tiverem tokens.'):
         auto ? hintForAuto(auto)
-          : T('Não encontrei uma grade confiável. Use “Medir uma casa” para alinhar.');
-      board.hidden=false;$('mapas-calibrar').hidden=locked;mode(false,auto?'Grade pronta. Confira na prévia ou ajuste se precisar.':intro);form.hidden=false;$('mapas-confirma').hidden=false;desenhar();feedback(hint);ready();return;
+          : T(fallbackHint);
+      board.hidden=false;$('mapas-calibrar').hidden=locked;$('mapas-ajustes-livres').hidden=locked;
+      mode(false,auto?'Grade pronta. Confira na prévia ou ajuste se precisar.':intro);
+      form.hidden=false;$('mapas-confirma').hidden=false;desenhar();feedback(hint,uv||auto?'ok':'warn');ready();return;
     }
   }catch(e){if(now===generation){clear();feedback(e.message||'Não consegui ler o arquivo.');}}
 }
@@ -143,19 +150,45 @@ function open(button){
   clear();input.value='';
   feedback('Selecione ou solte o mapa exportado. O arquivo de projeto .ds não é uma imagem.');
   dialog.showModal();dialog.querySelector('.mapas-corpo').scrollTop=0;input.focus({preventScroll:true});
+  return true;
 }
 document.addEventListener('click',ev=>{
   const b=ev.target.closest?.('[data-importar-mapas]');if(b)open(b);
+});
+// A local file dropped straight onto the table follows the same preview /
+// alignment path as Dungeon Scrawl and all map buttons. No silent replacement.
+const stage=$('stage');
+const fileDrag=e=>Array.from(e.dataTransfer?.types||[]).includes('Files');
+stage?.addEventListener('dragover',e=>{
+  if(!fileDrag(e))return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect=window.App?.isMaster()&&!dialog.open?'copy':'none';
+});
+stage?.addEventListener('drop',e=>{
+  if(!fileDrag(e))return;
+  e.preventDefault();
+  if(!window.App?.isMaster()||dialog.open)return;
+  if(e.dataTransfer.files.length!==1){App.toast(T('Envie um mapa de cada vez.'));return;}
+  if(open($('empty-import')))load(e.dataTransfer.files[0]);
 });
 dialog.addEventListener('keydown',e=>{
   e.stopPropagation();
   if(e.key==='Escape'&&marking){e.preventDefault();mode(false);desenhar();}
 });
 dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
-dialog.addEventListener('close',()=>{generation++;clear();input.value='';if(entry?.isConnected&&!entry.hidden)entry.focus({preventScroll:true});});
+dialog.addEventListener('close',()=>{if(dialog.open)return;generation++;clear();input.value='';if(entry?.isConnected&&!entry.hidden)entry.focus({preventScroll:true});});
 $('mapas-fechar').addEventListener('click',()=>{if(!busy)dialog.close();});
 input.addEventListener('change',()=>load(input.files[0]));
 for(const el of [size,sx,sy,grid])el.addEventListener('input',desenhar);
+$('mapas-encaixar').addEventListener('click',()=>{
+  if(!draft||locked||busy)return;
+  const n=Number(cols.value),step=draft.img.width/n;
+  if(!Number.isInteger(n)||n<1||step<8||step>512){
+    feedback('Informe uma quantidade de colunas que resulte em casas de 8 a 512 px.','warn');return;
+  }
+  fieldNumber(size,step);sx.value=sy.value='0';grid.checked=true;
+  mode(false,'Grade encaixada na largura do mapa.');feedback('Grade encaixada na largura do mapa.','ok');desenhar();
+});
 measure.addEventListener('click',()=>{
   if(!draft||locked||busy)return;
   if(!marking)grid.checked=true;
@@ -165,11 +198,11 @@ detectButton.addEventListener('click',async()=>{
   const current=draft,now=generation;
   if(!current||locked||busy||detectButton.disabled)return;
   const original=[size.value,sx.value,sy.value,grid.checked];
-  detectButton.disabled=true;feedback('Procurando linhas de grade…');
+  detectButton.disabled=true;feedback('Procurando linhas de grade…','busy');
   const result=await analyzeRaster(current.img);
   if(draft!==current||generation!==now||!dialog.open||busy){if(draft===current)detectButton.disabled=false;return;}
   detectButton.disabled=false;
-  if(!result){feedback('Não encontrei uma grade confiável. Use “Medir uma casa” para alinhar.');return;}
+  if(!result){feedback(fallbackHint,'warn');return;}
   current.auto={...result,source:'image'};hint=hintForAuto(current.auto);
   restore.hidden=false;
   if([size.value,sx.value,sy.value,grid.checked].some((value,i)=>value!==original[i])){
@@ -180,7 +213,7 @@ restore.addEventListener('click',()=>{
   const a=draft?.auto;
   if(!a||locked||busy)return;
   fieldNumber(size,a.gridSize);fieldNumber(sx,a.offsetX);fieldNumber(sy,a.offsetY);grid.checked=true;
-  mode(false,'Grade pronta. Confira na prévia ou ajuste se precisar.');feedback(hint);desenhar();
+  mode(false,'Grade pronta. Confira na prévia ou ajuste se precisar.');feedback(hint,'ok');desenhar();
 });
 reset.addEventListener('click',()=>{
   if(!draft||locked||busy)return;
@@ -191,10 +224,15 @@ canvas.addEventListener('pointerdown',e=>{
   e.preventDefault();
   const p=coord(e);
   if(marking){
-    if(!anchor){anchor=p;guide.textContent=T('Agora clique no cruzamento vizinho, na mesma linha ou coluna.');desenhar();return;}
-    const dx=Math.abs(p.x-anchor.x),dy=Math.abs(p.y-anchor.y),step=Math.max(dx,dy);
-    if(step<8||step>512||Math.min(dx,dy)>step*.35){
-      guide.textContent=T('Use dois cruzamentos vizinhos na mesma linha ou coluna (8 a 512 px).');return;
+    if(!anchor){
+      anchor=p;
+      guide.textContent=Number(span.value)===1?T('Agora clique no cruzamento vizinho, na mesma linha ou coluna.'):
+        T('Agora clique no cruzamento após a quantidade de casas escolhida, na mesma linha ou coluna.');
+      desenhar();return;
+    }
+    const dx=Math.abs(p.x-anchor.x),dy=Math.abs(p.y-anchor.y),distance=Math.max(dx,dy),step=distance/Number(span.value);
+    if(step<8||step>512||Math.min(dx,dy)>distance*.25){
+      guide.textContent=T('Use dois cruzamentos na mesma linha ou coluna (casas de 8 a 512 px).');return;
     }
     const side=Math.round(step*100)/100;
     fieldNumber(size,side);fieldNumber(sx,wrap(anchor.x,side));fieldNumber(sy,wrap(anchor.y,side));

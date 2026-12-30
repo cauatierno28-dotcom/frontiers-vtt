@@ -2,10 +2,9 @@
    Regra (lição do cache velho): versão nova assume na hora (skipWaiting +
    clients.claim), caches antigos são apagados, /api/ NUNCA é guardado e
    navegação/HTML é rede-primeiro. Cache só como reserva offline do shell. */
-var VERSION = 'fvtt-v122-experiencia';
+var VERSION = 'fvtt-v123-grade';
 var SHELL = [
-  '/css/frontiers-v122.css?v=122',
-  '/art/galaxy-v122.svg',
+  '/css/frontiers-v122.css?v=123',
   '/js/interface-som.js?v=122',
   '/js/estudio-cena.mjs?v=122',
   '/js/estudio-render.mjs?v=122',
@@ -34,13 +33,13 @@ var SHELL = [
   '/css/app.css?v=121',
   '/css/atalhos.css?v=1',
   '/css/fog-tools.css?v=122',
-  '/css/mapas-importar.css?v=977',
+  '/css/mapas-importar.css?v=123',
   '/css/scrawl-painel.css?v=977',
   '/js/scrawl-painel.js?v=106',
-  '/js/mapas-ui.mjs?v=121',
-  '/js/mapas-formato.mjs?v=121',
-  '/js/grade-visual.mjs?v=121',
-  '/js/grade-visual-worker.mjs?v=121',
+  '/js/mapas-ui.mjs?v=123',
+  '/js/mapas-formato.mjs?v=123',
+  '/js/grade-visual.mjs?v=123',
+  '/js/grade-visual-worker.mjs?v=123',
   '/css/vfx-moldes.css?v=3',
   '/css/ficha.css?v=121',
   '/css/dados.css?v=121',
@@ -58,7 +57,7 @@ var SHELL = [
   '/js/qr.js?v=1',
   '/js/efeitos-visuais.js?v=3',
   '/js/vfx-moldes.js?v=2',
-  '/js/mesa.js?v=122',
+  '/js/mesa.js?v=123',
   '/js/poderes-vfx-dirigidos.js?v=1',
   '/js/poderes-invocacoes.js?v=1',
   '/js/poderes-materiais.js?v=1',
@@ -84,7 +83,7 @@ var SHELL = [
   '/art/token-familiar.webp',
   '/art/token-cavaleiro.webp',
   '/css/frontiers-105.css?v=106',
-  '/js/idioma.js?v=122',
+  '/js/idioma.js?v=123',
   '/art/selo-frontiers.svg',
   '/js/perfil.js?v=109',
   '/js/ficha.js?v=121',
