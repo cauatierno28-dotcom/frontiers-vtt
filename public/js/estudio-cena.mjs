@@ -2,6 +2,23 @@
 export const StudioId='ESTUDIO.01';
 const layers=['conjure','strike','slash','lash','projectile','ring','aura','barrier','shower','impact','smoke'];
 const motions=['snap','sweep','orbit','gather','drift'];
+export const StudioLayerKinds=[...layers,'beam','cone','glyph','vortex','orbit','portal','scatter','figure'];
+export const StudioShapes=['classic','orb','spear','crescent','star','diamond','petal','rune','hex','circle','flame','butterfly','feather','wing','skull','eye'];
+export const StudioAnchors=['origin','target','line'];
+export const StudioMotions=motions;
+export const StudioMaterials=['electric','fire','ice','shadow','water','spirit','light','arcane','stone','nature'];
+const v2TrackFields=['kind','motion','count','startMs','endMs','width','spread','glow','anchor','material','palette','shape','trail','particles'];
+const validPalette=p=>Array.isArray(p)&&p.length===3&&p.every(c=>typeof c==='string'&&/^#[a-f\d]{6}$/i.test(c));
+export const newLayer=(kind='glyph',overrides={})=>({kind,motion:'sweep',count:1,startMs:0,endMs:1200,width:.9,spread:.8,glow:.85,anchor:'target',material:null,palette:null,shape:'classic',trail:true,particles:true,...overrides});
+export function upgradeScene(recipe){
+ if(recipe.version===2)return readScene(recipe);
+ const r=readScene(recipe);
+ const tracks=r.tracks.map(t=>newLayer(t.kind,{...t,anchor:['projectile','lash','strike','slash','barrier'].includes(t.kind)?'line':t.kind==='conjure'||t.kind==='aura'&&r.form!=='FOCO'||t.kind==='ring'&&r.form==='EU'?'origin':'target'}));
+ let form=r.form;
+ if(['EU','FOCO'].includes(form)&&tracks.some(t=>t.anchor==='line'))form=tracks.some(t=>t.kind==='projectile')?'TIRO':tracks.some(t=>t.kind==='barrier')?'MURO':tracks.some(t=>t.kind==='lash')?'ELO':'TOQUE';
+ return readScene({...r,form,version:2,tracks});
+}
+
 export const Forms={EU:'Aura pessoal',FOCO:'Ponto do mapa',TOQUE:'Contato curto',TIRO:'Origem e alvo',CONE:'Setor do mapa',MURO:'Linha de barreira',ELO:'Ligação entre pontos'};
 const style=['electric','fire','ice','shadow','water','spirit','light','arcane','stone','nature'];
 const props=(k)=>({type:'string',enum:k});
@@ -15,21 +32,29 @@ function label(v,max){return typeof v==='string'&&v.trim()&&v.length<=max&&!/[<>
 const MAX_RECIPE_MS=2900,MAX_PLAYBACK_MS=15000;
 const MIN_FLIGHT_MS=245,MAX_FLIGHT_MS=1490;
 export function readScene(o,{playback=false}={}){
- if(!exact(o,StudioSchema.required)||o.version!==1||!label(o.name,70)||!label(o.description,260)||!Object.hasOwn(Forms,o.form)||!style.includes(o.material))throw Error('Receita de VFX inválida.');
- if(!Array.isArray(o.palette)||o.palette.length!==3||o.palette.some(c=>typeof c!=='string'||!/^#[a-f\d]{6}$/i.test(c)))throw Error('Paleta inválida.');
- if(!Number.isInteger(o.durationMs)||!between(o.durationMs,600,playback?MAX_PLAYBACK_MS:MAX_RECIPE_MS)||!Array.isArray(o.tracks)||!between(o.tracks.length,1,7))throw Error('Duração ou quantidade de camadas inválida.');
+ const v2=o?.version===2;
+ if(!exact(o,StudioSchema.required)||(!v2&&o.version!==1)||!label(o.name,70)||!label(o.description,260)||!Object.hasOwn(Forms,o.form)||!style.includes(o.material))throw Error('Receita de VFX inválida.');
+ if(!validPalette(o.palette))throw Error('Paleta inválida.');
+ const maxMs=v2?6000:MAX_RECIPE_MS,maxTracks=v2?9:7;
+ if(!Number.isInteger(o.durationMs)||!between(o.durationMs,600,playback?MAX_PLAYBACK_MS:maxMs)||!Array.isArray(o.tracks)||!between(o.tracks.length,1,maxTracks))throw Error('Duração ou quantidade de camadas inválida.');
  let weight=0;
  const parsed=o.tracks.map(t=>{
-   if(!exact(t,sceneFields.tracks.items.required)||!layers.includes(t.kind)||!motions.includes(t.motion)||!Number.isInteger(t.count)||!between(t.count,1,5)||!Number.isInteger(t.startMs)||!Number.isInteger(t.endMs)||!between(t.startMs,0,o.durationMs-120)||!between(t.endMs,t.startMs+120,o.durationMs)||!between(t.width,.25,1.65)||!between(t.spread,.12,1.55)||!between(t.glow,.1,1))throw Error('Camada de animação inválida.');
+   const allowed=v2?StudioLayerKinds:layers, maxCount=v2?['scatter','orbit','figure','glyph'].includes(t?.kind)?12:['cone','portal','vortex'].includes(t?.kind)?1:5:5;
+   if(!exact(t,v2?v2TrackFields:sceneFields.tracks.items.required)||!allowed.includes(t.kind)||!motions.includes(t.motion)||!Number.isInteger(t.count)||!between(t.count,1,maxCount)||!Number.isInteger(t.startMs)||!Number.isInteger(t.endMs)||!between(t.startMs,0,o.durationMs-120)||!between(t.endMs,t.startMs+120,o.durationMs)||!between(t.width,.25,1.65)||!between(t.spread,.12,1.55)||!between(t.glow,v2?0:.1,1))throw Error('Camada de animação inválida.');
    weight+=t.count+(t.kind==='lash'?t.count:0);
-   return {kind:t.kind,motion:t.motion,count:t.count,startMs:t.startMs,endMs:t.endMs,width:t.width,spread:t.spread,glow:t.glow};
+   const basic={kind:t.kind,motion:t.motion,count:t.count,startMs:t.startMs,endMs:t.endMs,width:t.width,spread:t.spread,glow:t.glow};
+   if(!v2)return basic;
+   if(!StudioAnchors.includes(t.anchor)||t.material!==null&&!style.includes(t.material)||t.palette!==null&&!validPalette(t.palette)||!StudioShapes.includes(t.shape)||typeof t.trail!=='boolean'||typeof t.particles!=='boolean')throw Error('Estilo ou âncora da camada inválidos.');
+   if(['projectile','lash','strike','slash','barrier','beam','cone'].includes(t.kind)&&t.anchor!=='line')throw Error('Esta camada precisa da linha entre origem e alvo.');
+   return {...basic,anchor:t.anchor,material:t.material,palette:t.palette?.map(s=>s.toLowerCase())??null,shape:t.shape,trail:t.trail,particles:t.particles};
  });
- if(weight>26)throw Error('Camadas acima do orçamento de renderização.');
- if(parsed.some(t=>t.kind==='strike')&&o.form!=='TOQUE')throw Error('O impacto de punho precisa de um gesto de contato curto.');
+ if(weight>(v2?36:26))throw Error('Camadas acima do orçamento de renderização.');
+ if(parsed.some(t=>t.kind==='strike')&&!(v2?['TOQUE','TIRO','ELO'].includes(o.form):o.form==='TOQUE'))throw Error('O impacto de punho precisa de um gesto de contato curto.');
  const main=parsed.filter(t=>t.kind==='lash');
  if(main.length&&(!['ELO','TIRO','CONE'].includes(o.form)||main.reduce((n,t)=>n+t.count,0)>5))throw Error('Chicotes precisam de uma origem e um alvo.');
- const share={version:1,name:o.name.trim(),description:o.description.trim(),form:o.form,material:o.material,palette:o.palette.map(s=>s.toLowerCase()),durationMs:o.durationMs,tracks:parsed};
- if(new TextEncoder().encode(JSON.stringify(share)).byteLength>2300)throw Error('Receita acima do tamanho permitido.');
+ if(v2&&['EU','FOCO'].includes(o.form)&&parsed.some(t=>t.anchor==='line'))throw Error('Escolha uma forma com origem e alvo para esta camada.');
+ const share={version:o.version,name:o.name.trim(),description:o.description.trim(),form:o.form,material:o.material,palette:o.palette.map(s=>s.toLowerCase()),durationMs:o.durationMs,tracks:parsed};
+ if(new TextEncoder().encode(JSON.stringify(share)).byteLength>(v2?4800:2300))throw Error('Receita acima do tamanho permitido.');
  return share;
 }
 // The recipe stays reusable. Only the flight is fitted to actual map coordinates.
@@ -40,6 +65,17 @@ export function fitCastToBoard(recipe,origin,target,grid,diagonal){
  const lo=Math.min(...shots.map(x=>x.startMs)),hi=Math.max(...shots.map(x=>x.endMs));
  const dx=target.x-origin.x,dy=target.y-origin.y;
  const distance=(diagonal==="one-cell"?Math.max(Math.abs(dx),Math.abs(dy)):Math.hypot(dx,dy))/grid;
+ if(recipe.version===2){
+  // Separate flight windows are fitted independently; an intervening portal,
+  // charge or figure keeps its own timing.
+  const groups=[];
+  for(const t of [...shots].sort((a,b)=>a.startMs-b.startMs)){const last=groups.at(-1);if(last&&t.startMs<=last.hi)last.hi=Math.max(last.hi,t.endMs);else groups.push({lo:t.startMs,hi:t.endMs});}
+  const outside=recipe.durationMs-groups.reduce((n,g)=>n+g.hi-g.lo,0);
+  const span=Math.min(MAX_FLIGHT_MS,Math.floor((MAX_PLAYBACK_MS-outside)/groups.length),Math.max(MIN_FLIGHT_MS,Math.round(110+77*distance)));
+  const warp=t=>{let shift=0;for(const g of groups){if(t<=g.lo)return t+shift;if(t<g.hi)return Math.round(g.lo+shift+(t-g.lo)*span/(g.hi-g.lo));shift+=span-(g.hi-g.lo);}return t+shift;};
+  const durationMs=Math.max(600,warp(recipe.durationMs));
+  return {...recipe,durationMs,tracks:recipe.tracks.map(t=>{const startMs=Math.min(durationMs-120,warp(t.startMs));return {...t,startMs,endMs:Math.min(durationMs,Math.max(startMs+120,warp(t.endMs)))};})};
+ }
  const keep=recipe.durationMs-(hi-lo);
  const proportional=Math.round(110+77*distance);
  // Change only travel speed. Preparation and the duration of the impact are independent.

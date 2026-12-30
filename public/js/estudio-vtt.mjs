@@ -1,5 +1,5 @@
-import {doubleWhip,StudioId,readScene,fitCastToBoard} from './estudio-cena.mjs?v=122';
-import {drawStudio} from './estudio-render.mjs?v=122';
+import {StudioId,readScene,fitCastToBoard,newLayer,upgradeScene,StudioLayerKinds,StudioShapes,StudioAnchors,StudioMaterials,StudioMotions} from './estudio-cena.mjs?v=124';
+import {drawStudio} from './estudio-render.mjs?v=124';
 import './estudio-punho.js?v=122';
 const d=document;
 const UI=s=>window.FrontiersIdioma?.t(s)||s;
@@ -7,9 +7,11 @@ const english=()=>window.FrontiersIdioma?.lang?.()==='en';
 const pt=(a,b)=>english()?b:a;
 const formLabels={EU:['Aura pessoal','Personal aura'],FOCO:['Ponto no mapa','Map point'],TOQUE:['Contato curto','Short contact'],TIRO:['Origem e alvo','Origin to target'],CONE:['Setor do mapa','Map sector'],MURO:['Linha de barreira','Barrier line'],ELO:['Ligação entre pontos','Link between points']};
 const materials={electric:['Eletricidade','Lightning'],fire:['Fogo','Fire'],ice:['Gelo','Ice'],shadow:['Sombra','Shadow'],water:['Água','Water'],spirit:['Espectral','Spectral'],light:['Luz','Light'],arcane:['Arcano','Arcane'],stone:['Pedra','Stone'],nature:['Natureza','Nature']};
-const phases={conjure:['Invocação','Conjure'],strike:['Soco','Punch'],slash:['Corte','Slash'],lash:['Chicote','Whip'],projectile:['Disparo','Projectile'],ring:['Anel','Ring'],aura:['Aura','Aura'],barrier:['Barreira','Barrier'],shower:['Chuva de partículas','Particle shower'],impact:['Impacto','Impact'],smoke:['Fumaça ou resíduo','Smoke or residue']};
+const phases={conjure:['Invocação','Conjure'],strike:['Soco','Punch'],slash:['Corte','Slash'],lash:['Chicote','Whip'],projectile:['Disparo','Projectile'],ring:['Anel','Ring'],aura:['Aura','Aura'],barrier:['Barreira','Barrier'],shower:['Chuva de partículas','Particle shower'],impact:['Impacto','Impact'],smoke:['Fumaça ou resíduo','Smoke or residue'],beam:['Feixe de energia','Energy beam'],cone:['Cone','Cone'],glyph:['Círculo rúnico','Runic glyph'],vortex:['Vórtice','Vortex'],orbit:['Órbita de formas','Orbiting shapes'],portal:['Portal','Portal'],scatter:['Dispersão de formas','Scattering shapes'],figure:['Figura mágica','Magic figure']};
 const audioArt={electric:'storm',fire:'fire',ice:'ice',shadow:'void',water:'water',spirit:'spirit',light:'light',arcane:'astral',stone:'stone',nature:'petal'};
-const paths={snap:['Reta','Straight'],sweep:['Arco','Arc'],drift:['Zigue-zague','Zigzag'],gather:['Curva suave','Gentle curve'],orbit:['Ondulada','Wave']};
+const paths={snap:['Reta','Straight'],sweep:['Arco','Arc'],drift:['Zigue-zague','Zigzag'],gather:['Curva suave','Gentle curve'],orbit:['Espiral / órbita','Spiral / orbit']};
+const shapeNames={classic:['Clássica','Classic'],orb:['Orbe','Orb'],spear:['Lança','Spear'],crescent:['Lua crescente','Crescent'],star:['Estrela','Star'],diamond:['Cristal','Crystal'],petal:['Pétala','Petal'],rune:['Runa','Rune'],hex:['Hexágono','Hexagon'],circle:['Círculo','Circle'],flame:['Chama','Flame'],butterfly:['Borboleta','Butterfly'],feather:['Pena','Feather'],wing:['Asa','Wing'],skull:['Crânio','Skull'],eye:['Olho','Eye']};
+const anchors={origin:['Origem','Origin'],target:['Alvo','Target'],line:['Percurso','Path']};
 const caption=(map,k)=>map[k]?pt(...map[k]):k;
 const sec=ms=>new Intl.NumberFormat(english()?'en':'pt-BR',{maximumFractionDigits:2}).format(ms/1000)+' s';
 const h=(tag,cls,txt)=>{const e=d.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e;};
@@ -93,18 +95,27 @@ function mount(root,bridge){
  inputMeta.append(promptLabel,chars);
  const actions=h('div','pw-row pw-studio-actions');
  const gen=h('button','btn pw-primary',UI("Criar efeito"));gen.type='submit';gen.disabled=true;
- const example=button(UI("Testar dois chicotes"),()=>{if(!state.busy){setRecipe(doubleWhip,UI("Exemplo pronto · não usa IA"),true);notice('');}});
+ const example=button(pt('＋ Criar do zero','＋ Build from scratch'),()=>{
+   if(state.busy)return;
+   input.value='';state.idea='';updateCount();
+   setRecipe({version:2,name:pt('Meu novo VFX','My new VFX'),description:pt('Composição personalizada de camadas.','Custom layer composition.'),form:'FOCO',material:'arcane',palette:['#b782ff','#563491','#f4e5ff'],durationMs:1600,tracks:[newLayer('glyph',{shape:'rune',anchor:'target',startMs:0,endMs:1600})]},pt('Criação manual','Manual creation'),true);
+   edit.open=true;layerEditor.open=true;notice(pt('Escolha uma forma, adicione camadas e ajuste a coreografia.','Choose a shape, add layers and design the choreography.'));
+ });
  const promptGuide=h('details','pw-prompt-guide');
  promptGuide.append(h('summary','',UI("Como descrever o efeito")));
  promptGuide.append(h('p','pw-muted',UI("1. Diga a ação: dispara, soca, corta, cria um escudo ou faz cair uma chuva.")));
  promptGuide.append(h('p','pw-muted',UI("2. Diga o elemento, a quantidade e, se quiser, a cor. Ex.: três projéteis elétricos azuis.")));
  promptGuide.append(h('p','pw-muted',UI("3. Diga onde termina e com qual detalhe: acerta um alvo, explode num ponto ou forma uma aura. Ex.: estilhaços no impacto, sem fumaça.")));
  promptGuide.append(h('p','pw-muted',UI("Origem e alvo você marca em Mirar no mapa. Não precisa informar quantas casas: o Estúdio calcula o percurso.")));
- promptGuide.append(h('p','pw-muted',pt('Cores precisas: "cor principal #438CFF, contorno preto, brilho branco". Use até 5 projéteis ou chicotes, e uma paleta por receita.','Exact colors: "main color #438CFF, outline black, glow white". Use up to 5 projectiles or whips, and one palette per recipe.')));
+ promptGuide.append(h('p','pw-muted',pt('Cores precisas: "cor principal #438CFF, contorno preto, brilho branco". Use até 5 projéteis ou chicotes por camada. Cada camada pode ter suas próprias cores.','Exact colors: "main color #438CFF, outline black, glow white". Use up to 5 projectiles or whips per layer. Each layer can have its own colors.')));
  promptGuide.append(h('p','pw-muted',pt('Para disparos, especifique trajetória reta, em arco ou zigue-zague. Ex.: "trajetória em arco, duração 1,5 segundos".','For shots, specify a straight, curved or zigzag path. Example: "curved path, duration 1.5 seconds".')));
- promptGuide.append(h('p','pw-muted',pt('No modo rápido, pedidos fora do repertório precisam ser ajustados; confira a receita antes de enviar.','In quick mode, requests outside the available repertoire need adjustment; inspect the recipe before sending.')));
+ promptGuide.append(h('p','pw-muted',pt('Combine ações com “depois”: cada etapa pode ter cor, forma, material e tempo próprios. O motor compõe geometria procedural e avisa quando não reconhece uma forma.','Combine actions with “then”: every stage can have its own color, shape, material and timing. The procedural engine reports unrecognized geometry.')));
  const presets=h('div','pw-row pw-prompt-examples');presets.setAttribute('aria-label',UI("Exemplos de pedidos"));
  for(const [label,text] of [
+   [pt('Portal e lanças','Portal and spears'),'Um portal roxo aparece na origem, depois três lanças de gelo azul em espiral até o inimigo, depois solta borboletas douradas.'],
+   [pt('Selo e vórtice','Seal and vortex'),'Círculo rúnico dourado ao redor de mim, depois um vórtice roxo no alvo.'],
+   [pt('Asas de sombra','Shadow wings'),'Duas asas negras atrás do token, sem fumaça.'],
+   [pt('Cone de fogo','Fire cone'),'Cone de fogo vermelho sem fumaça.'],
    [UI("Arma espectral"),'Minha arma espectral aparece e dispara dois projéteis azuis no inimigo, com faíscas no impacto.'],
    [UI("Dois chicotes"),'Dois chicotes elétricos roxos acertam o inimigo, sem fumaça.'],
    [UI("Corte de fogo"),'Uma espada dá um corte de fogo vermelho no inimigo, com brasas no impacto.'],
@@ -123,7 +134,7 @@ function mount(root,bridge){
  const previewPrivate=h('span','pw-studio-private',pt('● Só você','● Only you'));
  previewHead.append(previewHeading,previewPrivate);
  const plate=h('div','pw-plate pw-studio-plate'),canvas=h('canvas');canvas.setAttribute('aria-label',UI("Prévia privada da magia"));canvas.setAttribute('role','img');
- const empty=h('div','pw-studio-empty');empty.append(h('strong','',pt('Seu VFX começa aqui','Your VFX starts here')),h('span','',pt('Crie uma receita ou experimente os chicotes acima.','Create a recipe or try the whips above.')));
+ const empty=h('div','pw-studio-empty');empty.append(h('strong','',pt('Seu VFX começa aqui','Your VFX starts here')),h('span','',pt('Descreva uma ideia ou monte as próprias camadas.','Describe an idea or build your own layers.')));
  const progress=h('progress','pw-studio-progress');progress.max=1;progress.value=0;progress.setAttribute('aria-label',pt('Progresso da prévia','Preview progress'));
  plate.append(canvas,empty,progress);
  const title=h('h4','pw-studio-name');
@@ -144,6 +155,10 @@ function mount(root,bridge){
    window.setTimeout(()=>{if(mounted?.section===section&&!section.closest('[hidden]'))audio.play(rec);},at+60);
  }
  previewActions.append(replay,soundLabel,listen);
+ const scrub=h('input');scrub.type='range';scrub.min='0';scrub.max='1600';scrub.step='10';scrub.value='0';scrub.setAttribute('aria-label',pt('Posição da prévia','Preview position'));const scrubLabel=h('output','pw-studio-time');
+ const scrubRow=h('label','pw-studio-scrub');scrubRow.append(scrub,scrubLabel);scrubRow.hidden=true;
+ scrub.addEventListener('input',()=>{if(!state.recipe)return;cancelAnimationFrame(mounted.raf);previewRunning=false;const shown=previewScene(state.recipe),t=Math.min(shown.durationMs-1,+scrub.value);fixture(canvas,shown,t,bridge.quality?.());progress.value=t/shown.durationMs;scrubLabel.textContent=sec(t)+' / '+sec(shown.durationMs);});
+
  const summary=h('div','pw-studio-summary');
  const edit=h('details','pw-studio-editor');
  edit.append(h('summary','',pt('Ajuste fino · molde e cores','Fine tune · shape and colors')));
@@ -161,7 +176,49 @@ function mount(root,bridge){
  countLabel.append(h('span','',pt('Quantidade do gesto','Gesture count')),quantity);
  const pathLabel=h('label','pw-studio-field');const path=h('select');path.setAttribute('aria-label',pt('Trajetória do projétil','Projectile path'));
  pathLabel.append(h('span','',pt('Trajetória','Path')),path);
- const editTip=h('p','pw-muted',pt('Ajustes afetam esta prévia. Guarde a versão ajustada antes de fechar se quiser reutilizá-la. Para outros moldes, descreva uma nova cena.','Adjustments change this preview. Save the adjusted version if you want to use it later. For other shapes, describe a new scene.'));
+ const editTip=h('p','pw-muted',pt('Ajustes afetam a prévia privada. Salve a versão ajustada para reutilizá-la.','Adjustments change the private preview. Save the adjusted version for reuse.'));
+ const nameInput=h('input');nameInput.type='text';nameInput.maxLength=70;nameInput.setAttribute('aria-label',pt('Nome do efeito','Effect name'));
+ const rename=h('label','pw-studio-field');rename.append(h('span','',pt('Nome da criação','Creation name')),nameInput);
+ nameInput.addEventListener('change',()=>{const name=nameInput.value.trim();if(name)adjust({...state.recipe,name});else refresh();});
+ const layerEditor=h('details','pw-layer-editor');
+ layerEditor.append(h('summary','',pt('Compositor de camadas · criar e editar','Layer composer · build and edit')));
+ const layerControls=h('div','pw-layer-controls'),layerPick=h('select');layerPick.setAttribute('aria-label',pt('Camada selecionada','Selected layer'));
+ const addLayer=button(pt('＋ Camada','＋ Layer'),()=>addCompositionLayer()),delLayer=button(pt('Remover camada','Remove layer'),()=>removeCompositionLayer());
+ const layerActions=h('div','pw-row pw-studio-actions');layerActions.append(addLayer,delLayer);
+ const compositionForm=h('div','pw-layer-fields');
+ const fields={};
+ function layerField(id,captionText,type,values){
+   const label=h('label','pw-studio-field');label.append(h('span','',captionText));
+   const el=h(type==='select'?'select':'input');if(type==='select'){for(const [value,labelValue] of values)el.append(new Option(labelValue,value));}else{el.type=type;if(type==='number'){el.min=values[0];el.max=values[1];el.step=values[2];}}
+   el.setAttribute('aria-label',captionText);label.append(el);compositionForm.append(label);fields[id]=el;
+   el.addEventListener('change',()=>editCompositionLayer(id,el));return el;
+ }
+ layerField('kind',pt('Tipo de animação','Animation type'),'select',StudioLayerKinds.map(k=>[k,caption(phases,k)]));
+ layerField('shape',pt('Silhueta','Silhouette'),'select',StudioShapes.map(k=>[k,caption(shapeNames,k)]));
+ layerField('anchor',pt('Posição','Placement'),'select',StudioAnchors.map(k=>[k,caption(anchors,k)]));
+ layerField('material',pt('Material da camada','Layer material'),'select',[['',pt('Herdar material','Inherit material')],...StudioMaterials.map(k=>[k,caption(materials,k)])]);
+ layerField('motion',pt('Movimento','Motion'),'select',StudioMotions.map(k=>[k,caption(paths,k)]));
+ layerField('count',pt('Cópias da camada','Layer copies'),'number',[1,12,1]);
+ layerField('startMs',pt('Início (ms)','Start (ms)'),'number',[0,5880,10]);
+ layerField('endMs',pt('Fim (ms)','End (ms)'),'number',[120,6000,10]);
+ layerField('width',pt('Tamanho','Size'),'number',[.25,1.65,.05]);
+ layerField('spread',pt('Abertura','Spread'),'number',[.12,1.55,.05]);
+ layerField('glow',pt('Brilho','Glow'),'number',[0,1,.05]);
+ layerField('trail',pt('Rastro','Trail'),'checkbox');
+ layerField('particles',pt('Partículas','Particles'),'checkbox');
+ const layerColors=h('div','pw-studio-colors');const localColors=[0,1,2].map(i=>{
+  const label=h('label','pw-studio-color'),c=h('input');c.type='color';const text=[pt('Cor da camada','Layer color'),pt('Sombra da camada','Layer shadow'),pt('Núcleo da camada','Layer core')][i];c.setAttribute('aria-label',text);label.append(h('span','',text),c);layerColors.append(label);c.addEventListener('change',()=>editLayerColor(i,c.value));return c;
+ });
+ const inheritColor=button(pt('Herdar paleta principal','Inherit main palette'),()=>setLayerPalette(null));
+ const durationInput=h('input');durationInput.type='number';durationInput.min='600';durationInput.max='6000';durationInput.step='50';durationInput.setAttribute('aria-label',pt('Duração total (ms)','Total duration (ms)'));
+ const durationLabel=h('label','pw-studio-field');durationLabel.append(h('span','',pt('Duração total (ms)','Total duration (ms)')),durationInput);
+ durationInput.addEventListener('change',()=>resizeComposition(+durationInput.value));
+ const formField=h('select');formField.setAttribute('aria-label',pt('Geometria da mira','Target geometry'));for(const f of Object.keys(formLabels))formField.append(new Option(caption(formLabels,f),f));
+ const geometryLabel=h('label','pw-studio-field');geometryLabel.append(h('span','',pt('Geometria da mira','Target geometry')),formField);
+ formField.addEventListener('change',()=>adjust({...compositionScene(),form:formField.value}));
+ layerControls.append(geometryLabel,durationLabel,layerPick,layerActions,compositionForm,layerColors,inheritColor,h('p','pw-muted',pt('Até 9 camadas, 6 s e orçamento visual de 36 elementos. Cada camada pode ter ações, cores e intervalos independentes.','Up to 9 layers, 6 s and a 36-element visual budget. Each layer has independent actions, colors and timing.')));
+ layerEditor.append(layerControls);
+
  shape.addEventListener('change',()=>adjust({...state.recipe,form:shape.value}));
  quantity.addEventListener('change',()=>{
    const ix=controllable(state.recipe);
@@ -173,9 +230,9 @@ function mount(root,bridge){
    if(ix<0||state.recipe.tracks[ix].kind!=='projectile')return;
    adjust({...state.recipe,tracks:state.recipe.tracks.map((t,i)=>i===ix?{...t,motion:path.value}:t)});
  });
- refine.append(colors,shapeLabel,countLabel,pathLabel,editTip);edit.append(refine);
+ refine.append(rename,colors,shapeLabel,countLabel,pathLabel,editTip,layerEditor);edit.append(refine);
  const timeline=h('details','pw-studio-timeline');const timelineLabel=h('summary','',pt('Coreografia · fases e duração','Choreography · phases and duration'));const trackList=h('ol','pw-studio-tracks');timeline.append(timelineLabel,trackList);
- previewCard.append(previewHead,plate,title,info,summary,previewActions,edit,timeline);
+ previewCard.append(previewHead,plate,scrubRow,title,info,summary,previewActions,edit,timeline);
  const outputCard=h('section','pw-studio-card pw-studio-output');
  outputCard.append(h('h4','pw-studio-name',pt('3. Enviar ou guardar','3. Cast or save')));
  const scopeLabel=h('label','pw-studio-field');
@@ -301,7 +358,7 @@ function mount(root,bridge){
    for(const e of items)picker.append(new Option(e.recipe.name+(e.publishedAt&&libraryScope.value==='table'?UI(" · publicado"):''),e.id));
    if(items.some(e=>e.id===prev))picker.value=prev;
    libStatus.textContent=libraryScope.value==='table'?
-      UI("Pedidos gerados são salvos na mesa. Reutilizar não chama a IA."):
+      pt("As criações por texto são salvas na mesa. Reutilize e edite as camadas.","Text creations are saved to the table. Reuse and edit the layers."):
       libraries.account?UI("Cópias ficam na sua conta, até você excluir."):UI("Sem conta, as cópias ficam vinculadas a este navegador.");
    libButtons();
  }
@@ -366,10 +423,69 @@ function mount(root,bridge){
       notice(pt('Prévia ajustada. Guarde esta versão para reutilizá-la.','Preview adjusted. Save this version to use it later.'));
    }catch(err){notice(err.message||pt('Ajuste fora dos limites.','Adjustment exceeds limits.'));refresh();}
  }
+ const materialColors={electric:['#74b7ff','#34298f','#f2fcff'],fire:['#ff7947','#9c2527','#fff1ae'],ice:['#86ddff','#2e65be','#f3fdff'],shadow:['#b28de9','#2f1749','#eed9ff'],water:['#55e2de','#18567b','#d9fffb'],spirit:['#c88ef2','#473378','#f7e8ff'],light:['#ffd267','#8a5c26','#fff6cb'],arcane:['#b782ff','#563491','#f4e5ff'],stone:['#cfad85','#523b2e','#ffeccc'],nature:['#7edd82','#285949','#e3ffd6']};
+ const lineKinds=new Set(['projectile','lash','strike','slash','barrier','beam','cone']);
+ let layerIndex=0;
+ const compositionScene=()=>state.recipe.version===2?state.recipe:upgradeScene(state.recipe);
+ function compositionTarget(r,t){
+   if(lineKinds.has(t.kind)){t.anchor='line';if(!['TIRO','TOQUE','ELO','CONE','MURO'].includes(r.form))r.form=t.kind==='cone'?'CONE':t.kind==='barrier'?'MURO':t.kind==='lash'?'ELO':t.kind==='strike'||t.kind==='slash'?'TOQUE':'TIRO';
+    if(t.kind==='strike'&&!['TOQUE','TIRO','ELO'].includes(r.form))r.form='TIRO';
+    if(t.kind==='lash'&&!['ELO','TIRO','CONE'].includes(r.form))r.form='ELO';
+    if(t.kind==='projectile')r.form='TIRO';
+   }else if(t.anchor==='line'&&!['TIRO','TOQUE','ELO','CONE','MURO'].includes(r.form))t.anchor='target';
+   if(r.tracks.some(x=>x.anchor==='origin')&&r.tracks.some(x=>x.anchor==='target')&&['EU','FOCO'].includes(r.form))r.form='ELO';
+   return r;
+ }
+ function editCompositionLayer(id,el){
+   if(!state.recipe||state.pendingIdea||state.busy)return;
+   const r=structuredClone(compositionScene()),t=r.tracks[layerIndex];if(!t)return;
+   t[id]=el.type==='checkbox'?el.checked:el.type==='number'?Number(el.value):el.value||null;
+   if(id==='material'){t.palette=t.material?materialColors[t.material].slice():null;}
+   if(id==='kind'){t.count=Math.min(t.count,['scatter','orbit','glyph','figure'].includes(t.kind)?12:['cone','portal','vortex'].includes(t.kind)?1:5);if(t.shape==='classic'&&['glyph','figure','scatter'].includes(t.kind))t.shape=t.kind==='glyph'?'rune':'star';}
+   if(id==='startMs'&&t.endMs<t.startMs+120)t.endMs=Math.min(r.durationMs,t.startMs+120);
+   adjust(compositionTarget(r,t));
+ }
+ function setLayerPalette(palette){if(!state.recipe)return;const r=structuredClone(compositionScene());r.tracks[layerIndex].palette=palette;adjust(r);}
+ function editLayerColor(i,value){const r=compositionScene(),palette=(r.tracks[layerIndex].palette||r.palette).slice();palette[i]=value;setLayerPalette(palette);}
+ function addCompositionLayer(){
+   if(!state.recipe)return;
+   const r=structuredClone(compositionScene());if(r.tracks.length>=9)return;
+   const old=layerIndex;layerIndex=r.tracks.length;r.tracks.push(newLayer('scatter',{shape:'star',count:4,anchor:'target',startMs:Math.round(r.durationMs*.4),endMs:r.durationMs}));
+   try{compositionTarget(r,r.tracks[layerIndex]);readScene(r);adjust(r);}catch(e){layerIndex=old;notice(e.message);}
+ }
+ function removeCompositionLayer(){
+   if(!state.recipe)return;const r=structuredClone(compositionScene());if(r.tracks.length<=1)return;
+   r.tracks.splice(layerIndex,1);layerIndex=Math.min(layerIndex,r.tracks.length-1);adjust(r);
+ }
+ function resizeComposition(ms){
+   const r=structuredClone(compositionScene());if(!Number.isFinite(ms)||ms<600||ms>6000){notice(pt('Escolha entre 600 e 6000 ms.','Choose 600 to 6000 ms.'));refresh();return;}
+   r.tracks=r.tracks.map(t=>{const startMs=Math.min(ms-120,Math.round(t.startMs*ms/r.durationMs));return {...t,startMs,endMs:Math.min(ms,Math.max(startMs+120,Math.round(t.endMs*ms/r.durationMs)))}});r.durationMs=Math.round(ms);adjust(r);
+ }
+ layerPick.addEventListener('change',()=>{layerIndex=+layerPick.value;paintComposition();});
+ function paintComposition(){
+   const r=compositionScene();layerIndex=Math.max(0,Math.min(layerIndex,r.tracks.length-1));
+   layerPick.replaceChildren(...r.tracks.map((t,i)=>new Option((i+1)+'. '+caption(phases,t.kind)+(t.shape!=='classic'?' · '+caption(shapeNames,t.shape):''),String(i))));layerPick.value=String(layerIndex);
+   durationInput.value=r.durationMs;formField.value=r.form;
+   const t=r.tracks[layerIndex],off=state.pendingIdea||state.busy;
+   for(const [k,e] of Object.entries(fields)){if(e.type==='checkbox')e.checked=t[k];else e.value=t[k]??'';e.disabled=off;}
+   fields.anchor.disabled=off||lineKinds.has(t.kind);
+   fields.shape.disabled=off||!['projectile','beam','cone','glyph','vortex','orbit','portal','scatter','figure'].includes(t.kind);
+   fields.trail.disabled=off||!['projectile','portal','scatter','orbit'].includes(t.kind);
+   fields.particles.disabled=off||['strike','slash','smoke'].includes(t.kind);
+   fields.count.disabled=off||['strike','slash','barrier','conjure','cone','portal','vortex'].includes(t.kind);
+   fields.motion.disabled=off||['strike','slash','conjure','barrier','shower','impact','smoke','glyph','vortex','portal'].includes(t.kind);
+   fields.count.max=['scatter','orbit','glyph','figure'].includes(t.kind)?12:['cone','portal','vortex'].includes(t.kind)?1:5;
+   fields.startMs.max=r.durationMs-120;fields.endMs.max=r.durationMs;
+   localColors.forEach((e,i)=>{e.value=(t.palette||r.palette)[i];e.disabled=off;});inheritColor.disabled=off||!t.palette;
+   layerPick.disabled=durationInput.disabled=formField.disabled=off;addLayer.disabled=off||r.tracks.length>=9;delLayer.disabled=off||r.tracks.length<=1;
+ }
  function recipeDetails(){
    const r=state.recipe;empty.hidden=!!r;plate.classList.toggle('has-recipe',!!r);
    title.hidden=info.hidden=summary.hidden=edit.hidden=timeline.hidden=!r;
+   scrubRow.hidden=!r;
    if(!r)return;
+   nameInput.value=r.name;nameInput.disabled=state.busy||state.pendingIdea;paintComposition();
+   const shown=previewScene(r);scrub.max=shown.durationMs-1;if(+scrub.value>=shown.durationMs)scrub.value='0';scrubLabel.textContent=sec(+scrub.value)+' / '+sec(shown.durationMs);
    title.textContent=r.name;info.textContent=r.description;
    canvas.setAttribute('aria-label',pt('Prévia privada da magia: ','Private spell preview: ')+r.name);
    summary.replaceChildren();
@@ -417,12 +533,12 @@ function mount(root,bridge){
   const q=()=>bridge.quality?.();
   // This sound is intentionally only triggered by explicit local controls.
   if(withSound)previewSound(state.recipe);
-  if(reduced.matches){previewRunning=false;progress.value=1;fixture(canvas,shown,stillAt(shown),q());return;}
+  if(reduced.matches){previewRunning=false;progress.value=1;scrub.value=stillAt(shown);scrubLabel.textContent=sec(+scrub.value)+' / '+sec(shown.durationMs);fixture(canvas,shown,stillAt(shown),q());return;}
   previewRunning=true;progress.value=0;
   const animate=at=>{
    if(!section.isConnected||section.closest('[hidden]')||mounted?.section!==section){previewRunning=false;return;}
    const t=at-start;
-   progress.value=Math.min(1,t/shown.durationMs);
+   progress.value=Math.min(1,t/shown.durationMs);scrub.value=Math.min(shown.durationMs-1,Math.round(t));scrubLabel.textContent=sec(+scrub.value)+' / '+sec(shown.durationMs);
    fixture(canvas,shown,t<shown.durationMs?t:stillAt(shown),q());
    if(t<shown.durationMs)mounted.raf=requestAnimationFrame(animate);
    else previewRunning=false;
@@ -437,21 +553,21 @@ function mount(root,bridge){
    savedList();libButtons();paintTokenFavs();
  }
  function setRecipe(r,label,animate){
-   try{state.recipe=readScene(r);state.source=label;state.pendingIdea=false;refresh();
+   try{state.recipe=readScene(r);state.source=label;state.pendingIdea=false;layerIndex=0;refresh();
     if(animate)play(false);else {const shown=previewScene(state.recipe);fixture(canvas,shown,stillAt(shown),bridge.quality?.());}
    }catch(e){notice(e.message);}
  }
  function availability(){
   const a=state.availability;
-  gen.disabled=(!a?.available&&!a?.localAvailable)||state.busy;
+  gen.disabled=!a?.localAvailable||state.busy;
   example.disabled=state.busy;
   saved.disabled=tokenSaved.disabled=state.busy;
   presets.querySelectorAll('button').forEach(b=>{b.disabled=state.busy;});
   use.disabled=!state.recipe||state.busy||state.pendingIdea;
-  gen.textContent=a?.available?UI("Criar com IA"):UI("Criar efeito");
+  gen.textContent=state.busy?pt('Compondo…','Composing…'):pt('Compor VFX','Compose VFX');
   if(a){
-   modeTitle.textContent=a.available?UI("Criar com IA"):a.localAvailable?UI("Modo rápido"):pt('Criação indisponível','Creation unavailable');
-   cap.textContent=a.available?UI("A IA recebe só a descrição. A animação fica na prévia até você enviar."):!a.verified?UI("Entre novamente na mesa para confirmar sua sessão. Você ainda pode ver a prévia do exemplo."):a.localAvailable?pt('Descreva o gesto e o elemento. O Estúdio monta a animação com modelos prontos, sem IA e sem chave. Use “Testar dois chicotes” para ver uma prévia sem enviar à mesa.','Describe the motion and element. The Studio builds the animation from templates, with no AI or key. Choose “Test two whips” to preview it without sending it to the table.'):pt('Você ainda pode testar o exemplo em uma prévia privada.','You can still try the example in a private preview.');
+   modeTitle.textContent=a.localAvailable?pt('Compositor procedural','Procedural composer'):pt('Criação indisponível','Creation unavailable');
+   cap.textContent=a.localAvailable?pt('O motor monta formas, trajetórias e fases independentes a partir da descrição. Sem chave ou envio a uma IA externa. Use o compositor para detalhes que ainda não são reconhecidos pelo texto.','The engine assembles independent geometry, paths and phases from your description. No API key or external AI. Use the composer for details not yet recognized from text.'):!a.verified?UI("Entre novamente na mesa para confirmar sua sessão. Você ainda pode ver a prévia do exemplo."):pt('A criação por texto está indisponível. Ainda é possível compor manualmente.','Text creation is unavailable. Manual composition still works.');
   }
  }
  const updateCount=()=>{chars.textContent=input.value.length+' / 900';};
@@ -461,17 +577,17 @@ function mount(root,bridge){
    else notice('');
  });
  form.addEventListener('submit',async e=>{
-   e.preventDefault();if(state.busy||!state.availability?.available&&!state.availability?.localAvailable)return;
+   e.preventDefault();if(state.busy||!state.availability?.localAvailable)return;
    const idea=input.value.trim();if(idea.length<5){notice(UI('Escreva o que a magia faz.'));input.focus();return;}
    state.busy=true;availability();notice(UI("Criando a coreografia…"));
    try{
-     const result=await App.api(state.availability.available?'studio.generate':'studio.create',{idea});
+     const result=await App.api('studio.create',{idea});
      if(key()!==state.id||!section.isConnected||mounted?.section!==section)return;
      if(input.value.trim()!==idea){
        notice(UI("A receita anterior foi guardada, mas o texto mudou. Crie de novo para atualizar a prévia."));
        return;
      }
-     setRecipe(result.recipe,result.local?UI("Criado no modo rápido"):UI('Gerado pela IA'),true);notice(UI("Receita guardada na mesa. A animação só vai ao mapa quando você decidir."));
+     setRecipe(result.recipe,pt('Composição original de camadas','Original layer composition'),true);notice(UI("Receita guardada na mesa. A animação só vai ao mapa quando você decidir."));
      if(result.entry){libraryScope.value='table';await fetchLibrary(result.entry.id);}
    }catch(err){notice(UI(err.message)||UI("Não consegui gerar agora."));if(err.data?.code==='studio_needs_details'||err.status===422)promptGuide.open=true;}
    finally{state.busy=false;availability();if(mounted?.section===section&&section.isConnected)refresh();}

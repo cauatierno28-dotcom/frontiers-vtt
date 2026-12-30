@@ -5503,7 +5503,7 @@
   }
   var PLUGIN_INFO = [
     ['abilities', '✦ Habilidades e magias custom', 'Botão teu: dado, tabela por faixa, custo e VFX'],
-    ['vfxstudio', '✨ Estúdio VFX', 'Crie animações no botão Criar VFX. O modo rápido não precisa de chave.'],
+    ['vfxstudio', '✨ Estúdio VFX', 'Crie animações de várias camadas no botão Criar VFX, sem chave.'],
     ['combat', '⚔ Combate semi-automático', 'Mirar, rolar contra a defesa e confirmar o dano'],
     ['effects', '✨ Efeitos e dano flutuante', 'Brilho no token e número subindo'],
     ['ambush', '👁 Emboscada num clique', 'Revelar todos os escondidos de uma vez'],

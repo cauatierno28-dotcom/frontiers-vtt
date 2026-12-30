@@ -1,4 +1,4 @@
-import {PLUGIN_PRESETS,missingPresetModules} from './plugins-presets.mjs?v=1';
+import {PLUGIN_PRESETS,missingPresetModules} from './plugins-presets.mjs?v=124';
 const A=window.App, language=()=>window.FrontiersIdioma.lang()==='en'?'en':'pt';
 const t=(pt,en)=>language()==='en'?en:pt;
 const localized=(key)=>PLUGIN_PRESETS[key][language()];

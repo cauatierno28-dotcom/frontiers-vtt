@@ -10,8 +10,8 @@ export const PLUGIN_PRESETS=Object.freeze({
     ['Combate','Ataques, habilidades, bestiário, reações e retorno visual. O mestre continua confirmando as ações de combate.'],
     ['Combat','Attacks, abilities, bestiary, reactions and visual feedback. The GM still confirms combat actions.']),
   cinematic:preset(['effects','vfx','vfxstudio','crit','npctalk'],
-    ['Cinemático','Efeitos, críticos em destaque, falas de NPC e Estúdio VFX. O modo rápido funciona sem chave.'],
-    ['Cinematic','Effects, critical highlights, NPC dialogue and the VFX Studio. Quick mode needs no key.']),
+    ['Cinemático','Efeitos, críticos em destaque, falas de NPC e Estúdio VFX. O compositor funciona sem chave.'],
+    ['Cinematic','Effects, critical highlights, NPC dialogue and the VFX Studio. The composer needs no API key.']),
 });
 export function missingPresetModules(presetId, current){
   return Object.hasOwn(PLUGIN_PRESETS,presetId) ? PLUGIN_PRESETS[presetId].modules.filter(id=>current?.[id]!==true) : null;

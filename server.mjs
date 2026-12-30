@@ -13,7 +13,7 @@ import {createCommunity} from './lib/comunidade.mjs';
 import {decodeCover,setupOf,setupSummary,SYSTEMS} from './lib/sala-criacao.mjs';
 import {createOAuth,normalizarOAuth} from './lib/oauth.mjs';
 import {tipoRaster,LIMITE_IMAGEM_DATA} from './public/js/mapas-formato.mjs';
-import {createVfxLocally} from './lib/vfx-local.mjs';
+import {composeVfx} from './lib/vfx-compose.mjs';
 import {normalizeCriticals,criticalFaces} from './lib/criticos.mjs';
 import {loadSocial,useSocial} from './lib/social.mjs';
 import {TABLE_KINDS,kindOf,normalizeProfile,profileName,normalizeSessionHistory} from './lib/perfil.mjs';
@@ -80,7 +80,7 @@ const community = createCommunity(DATA_DIR, { reviewers: process.env.FRONTIERS_C
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
 const VERSION = "1.0.0";
-const RELEASE = "v123";
+const RELEASE = "v124";
 const PRE_UPGRADE_DB = path.join(DATA_DIR,`frontiers-v2.pre-${RELEASE}.json`);
 let backupBeforeUpgrade = false;
 async function protectUpgrade(){
@@ -7815,7 +7815,7 @@ async function rotaApi(req, res, url, partes) {
           rates.set(member.id,[...memberRates,at]);
         }
         try {
-          const recipe = local?createVfxLocally(payload.idea):await generateStudio(payload.idea,{room:room.code,actor:member.id,master});
+          const recipe = local?composeVfx(payload.idea):await generateStudio(payload.idea,{room:room.code,actor:member.id,master});
           const entry = await studioSerial(()=>studioSaveRoom(room,recipe));
           return responderJson(res, 200, {ok:true,type,recipe,entry,local});
         } catch (e) {

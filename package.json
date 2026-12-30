@@ -10,11 +10,12 @@
     "build": "echo Frontiers VTT sem etapa de build",
     "dev": "node --watch server.mjs",
     "start": "node server.mjs",
-    "test": "node tools/test-v123.mjs",
+    "test": "node tools/test-v124.mjs",
     "test:browser": "node tools/test-v121-browser.cjs",
     "test:browser:v122": "node tools/test-v122-browser.cjs",
     "test:grid": "node tools/test-v123-grid-browser.cjs",
     "test:surround": "node tools/test-v123-surround-browser.cjs",
+    "test:composer": "node tools/test-v124-composer-browser.cjs",
     "test:studio": "node tools/test-v122-studio-browser.cjs"
   },
   "type": "module",
